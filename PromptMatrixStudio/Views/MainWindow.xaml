@@ -1,0 +1,25 @@
+﻿<Window x:Class="PromptMatrixStudio.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="clr-namespace:PromptMatrixStudio.ViewModels"
+        xmlns:local="clr-namespace:PromptMatrixStudio.Views"
+        mc:Ignorable="d"
+        Title="MainWindow" Height="900" Width="1500">
+    <Window.DataContext>
+        <vm:MainWindowModel/>
+    </Window.DataContext>
+    <StackPanel>
+        <Menu>
+            <MenuItem Header="File(_F)"/>
+            <MenuItem Header="Edit(_E)"/>
+            <MenuItem Header="Help(_H)"/>
+        </Menu>
+        <TabControl>
+            <TabItem Header="キャラクター一覧"></TabItem>
+            <TabItem Header="交流一覧"></TabItem>
+            <TabItem Header="交流Matrix"></TabItem>
+        </TabControl>
+    </StackPanel>
+</Window>
