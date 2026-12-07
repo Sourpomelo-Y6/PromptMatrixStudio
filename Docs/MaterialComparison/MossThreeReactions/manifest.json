@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "default_language": "ja",
+  "scenes": [
+    {
+      "character_id": "heroine01",
+      "action_id": "match_partner",
+      "reaction_id": "refuse",
+      "variants": [
+        {
+          "id": "001",
+          "image": "A.png",
+          "dialogue": {
+            "ja": "「いいえ、もうお断りします。」"
+          },
+          "narration": {
+            "ja": "彼女は断るように、手のひらを前に向けた。"
+          }
+        }
+      ]
+    },
+    {
+      "character_id": "heroine01",
+      "action_id": "match_partner",
+      "reaction_id": "normal",
+      "variants": [
+        {
+          "id": "001",
+          "image": "B.png",
+          "dialogue": {
+            "ja": "はい、ゆっくりと合わせますね。"
+          },
+          "narration": {
+            "ja": "客の手の動きに合わせて、ゆっくりと手を動かす。"
+          }
+        }
+      ]
+    },
+    {
+      "character_id": "heroine01",
+      "action_id": "match_partner",
+      "reaction_id": "confused",
+      "variants": [
+        {
+          "id": "001",
+          "image": "C.png",
+          "dialogue": {
+            "ja": "ええと、この動きを真似ればいいんですか…？"
+          },
+          "narration": {
+            "ja": "戸惑いながら、客の手の動きを真似ようとして途中で動きを止める。"
+          }
+        }
+      ]
+    }
+  ]
+}

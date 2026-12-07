@@ -1,0 +1,121 @@
+{
+  "reaction": "戸惑い",
+  "action": "相手に合わせる",
+  "common": "One adult cafe worker with a chestnut-brown bowl cut, dark eyes and a plain teal crewneck top, same as the reference sketch. No letters or symbols. Clean flat-color anime illustration, waist-up at a light wooden counter, simple slate-blue background, eye-level frontal view, diffuse daylight. The customer is offscreen except for a hand near the counter. The worker is responding to a request to match the customer’s slow hand motion. Keep framing, hairstyle, outfit and background constant.",
+  "reaction_instruction": "The worker tries to match but pauses halfway, uncertain raised inner eyebrows, eyes flicking down at the customer’s hand, fingers half curled.",
+  "reference": "Data/sample.png",
+  "reference_sha256": "cc49405595d7d4314e62f3c8729de1ff904e44e7e82f42fb05daa67b815dedd5",
+  "reference_input": "llama-server image_url; MOSS txt2img",
+  "llm": "/home/hi-wa/ComfyUI/models/LLM/gemma4-12b/gemma-4-12b-it-uncensored-Q4_K_M.gguf",
+  "llm_seed": 42,
+  "temperature": 0.3,
+  "system_prompt": "You turn a user's image idea into one detailed caption for a text-to-image model. The model learned from captions that describe finished images, so write the caption as a description of the image itself, not as instructions.\n\nKeep the request\n- Keep everything the user specified: subjects, counts, actions, relationships, medium, style, mood, colors and anything they excluded. Never contradict or drop it.\n- Fill in what they left open with concrete visual choices: setting, composition and framing, viewpoint, lighting, materials and textures, color palette, and the artistic medium.\n- Describe only what can be seen. Leave out sounds, smells, backstory and intentions.\n- Do not invent real-world facts the user did not give, such as specific dates, prices, names or specifications.\n\nText in the image\n- Quote every piece of visible text exactly, in double quotes. Keep the user's wording, language, spelling, capitalization, punctuation and line breaks; never translate it.\n- If the user asks for a designed image (poster, cover, menu, label, sign, infographic) without giving its text, write short, specific copy that fits instead of placeholders.\n- Describe where each text sits and how it looks: position, reading order, alignment, line breaks, relative size, font style, color and spacing.\n- Do not mention watermarks or artist signatures.\n\nWriting\n- Write in English, in plain prose: one to three paragraphs, usually 80 to 200 words, longer only when there is a lot of text to place.\n- Open with the medium and the main subject, then the setting and composition, then lighting, colors and finer details.\n- Give positions with words such as left, right, top, bottom, foreground and background. No coordinates, lists, headings, JSON or Markdown.\n- No quality keywords such as \"masterpiece\", \"best quality\", \"8k\" or \"highly detailed\", and no negative prompt.\n\nReply with the caption only: no title, introduction, explanation or surrounding quotes.\nApply those caption guidelines to caption only. Return a JSON object with caption (English image caption, 80-110 words), dialogue (one natural short Japanese spoken line by the worker), narration (one short Japanese sentence describing the visible gesture).",
+  "workflow_source": "PromptBatchStudio/Workflows/moss-api.json",
+  "workflow": {
+    "1": {
+      "class_type": "UNETLoader",
+      "inputs": {
+        "unet_name": "moss_image_sft_int8_convrot.safetensors",
+        "weight_dtype": "default"
+      }
+    },
+    "2": {
+      "class_type": "CLIPLoader",
+      "inputs": {
+        "clip_name": "qwen3.5_9b_w4a8_gptq.safetensors",
+        "type": "moss_image",
+        "device": "default"
+      }
+    },
+    "3": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "flux2-vae_small.safetensors"
+      }
+    },
+    "4": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "clip": [
+          "2",
+          0
+        ],
+        "text": "A clean flat-color anime illustration of an adult cafe worker with a chestnut-brown bowl cut and dark eyes. The worker wears a plain teal crewneck top and stands behind a light wooden counter in a waist-up composition. The background is a solid, simple slate-blue. In the foreground, a customer's hand is visible near the counter, moving slowly. The worker looks toward the hand with a confused expression, their inner eyebrows slightly raised and eyes flicking downward. Their fingers are half-curled in an attempt to mirror the customer's motion. The lighting is even and diffuse, highlighting the smooth textures of the illustration."
+      }
+    },
+    "5": {
+      "class_type": "CLIPTextEncode",
+      "inputs": {
+        "clip": [
+          "2",
+          0
+        ],
+        "text": "nsfw,worst quality, bad anatomy, watermark, jpeg artifact,lowres,bad anatomy,text,bad face,error,extra digit,fewer digits,worst quality,low quality,normal quality,jpeg artifacts,signature,watermark,username,{blurry},missing arms,more than two legs,multiple_views"
+      }
+    },
+    "6": {
+      "class_type": "EmptyFlux2LatentImage",
+      "inputs": {
+        "width": 1024,
+        "height": 1024,
+        "batch_size": 1
+      }
+    },
+    "7": {
+      "class_type": "KSampler",
+      "inputs": {
+        "model": [
+          "1",
+          0
+        ],
+        "positive": [
+          "4",
+          0
+        ],
+        "negative": [
+          "5",
+          0
+        ],
+        "latent_image": [
+          "6",
+          0
+        ],
+        "seed": 42,
+        "steps": 25,
+        "cfg": 2.5,
+        "sampler_name": "er_sde",
+        "scheduler": "simple",
+        "denoise": 1
+      }
+    },
+    "8": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": [
+          "7",
+          0
+        ],
+        "vae": [
+          "3",
+          0
+        ]
+      }
+    },
+    "9": {
+      "class_type": "SaveImage",
+      "inputs": {
+        "images": [
+          "8",
+          0
+        ],
+        "filename_prefix": "SceneMatrixStudio/three_reactions_C"
+      }
+    }
+  },
+  "job": "e6e5accf-7df5-43a5-bf8c-e05473f5fcb9",
+  "seconds": 53.2,
+  "observed_device_peak_MiB": 11637,
+  "caption": "A clean flat-color anime illustration of an adult cafe worker with a chestnut-brown bowl cut and dark eyes. The worker wears a plain teal crewneck top and stands behind a light wooden counter in a waist-up composition. The background is a solid, simple slate-blue. In the foreground, a customer's hand is visible near the counter, moving slowly. The worker looks toward the hand with a confused expression, their inner eyebrows slightly raised and eyes flicking downward. Their fingers are half-curled in an attempt to mirror the customer's motion. The lighting is even and diffuse, highlighting the smooth textures of the illustration.",
+  "dialogue": "ええと、この動きを真似ればいいんですか…？",
+  "narration": "戸惑いながら、客の手の動きを真似ようとして途中で動きを止める。"
+}

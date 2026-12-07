@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "default_language": "ja",
+  "features": [],
+  "characters": [
+    {
+      "character_id": "heroine01",
+      "name": "",
+      "feature_ids": []
+    },
+    {
+      "character_id": "heroine02",
+      "name": "",
+      "feature_ids": []
+    }
+  ],
+  "scenes": [
+    {
+      "character_id": "heroine01",
+      "interaction_type_id": "69c19dd03d6f4b5698e0ddf4cfcca18e",
+      "action_id": "match_partner",
+      "reaction_id": "confused",
+      "variants": [
+        {
+          "id": "1c084725f16845c2ab748da81be827e3",
+          "image": "images/001_001.png",
+          "dialogue": {
+            "ja": "\u304A\u5F85\u305F\u305B\u3044\u305F\u3057\u307E\u3057\u305F\u3002\u306F\u3044\u3002\u3069\u3046\u305E\u3002"
+          },
+          "narration": {
+            "ja": "\u5F7C\u5973\u306F\u30DD\u30C3\u30C8\u3068\u30AB\u30C3\u30D7\u3092\u898B\u3064\u3081\u3001\u4E00\u77AC\u305F\u3081\u3089\u3044\u306E\u8868\u60C5\u3092\u6D6E\u304B\u3079\u305F\u3002"
+          }
+        }
+      ]
+    }
+  ]
+}

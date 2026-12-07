@@ -1,0 +1,116 @@
+{
+  "type": "手の動きをまねる",
+  "description": "客の手本を見て、担当が指先を半分曲げたまま、自分の手を同じ位置に合わせようとして戸惑う。客と担当の手を描く。",
+  "Prompt": "Full shot of a trendy cafe interior. The background features a soft, muted grayish-blue wall and a polished wooden counter. A female cafe staff member (heroine01) with short, brown hair, wearing a simple, plain teal/blue-green shirt, is positioned behind the counter. She is demonstrating something with her hands, mimicking the exact pose of a customer whose hand is visible on the counter. Her expression is one of gentle focus and slight confusion as she tries to perfectly replicate the observed hand position. Her hands are placed carefully on the counter, trying to match the customer's subtle finger bend. The lighting is soft and ambient, highlighting the subtle details of the hands and the cafe's calm atmosphere. Cinematic, photo-realistic, natural lighting.",
+  "Instructions": "heroine01\nカフェで働くスタッフ。落ち着いた日本語で話す。\n茶色の短髪、青緑の無地のシャツ。青灰色の壁と木製カウンター。\n簡潔で丁寧な日本語\n手の動きをまねる\n客の手本を見て、担当が指先を半分曲げたまま、自分の手を同じ位置に合わせようとして戸惑う。客と担当の手を描く。\n相手に合わせる × 戸惑い\n\n\n",
+  "Model": "gemma4:e4b",
+  "Checkpoint": "animagineXL40_v4Opt.safetensors",
+  "Seed": 42,
+  "Job": "9e9686fb-33c0-430b-b8db-fa91a2e7ac5e",
+  "reference": "Docs/MaterialComparison/MossThreeReactions/C.png",
+  "final_image": {
+    "job": "5082b25d-024f-4580-939b-7208319c3ed2",
+    "workflow": {
+      "1": {
+        "class_type": "UNETLoader",
+        "inputs": {
+          "unet_name": "moss_image_sft_int8_convrot.safetensors",
+          "weight_dtype": "default"
+        }
+      },
+      "2": {
+        "class_type": "CLIPLoader",
+        "inputs": {
+          "clip_name": "qwen3.5_9b_w4a8_gptq.safetensors",
+          "type": "moss_image",
+          "device": "default"
+        }
+      },
+      "3": {
+        "class_type": "VAELoader",
+        "inputs": {
+          "vae_name": "flux2-vae_small.safetensors"
+        }
+      },
+      "4": {
+        "class_type": "CLIPTextEncode",
+        "inputs": {
+          "clip": [
+            "2",
+            0
+          ],
+          "text": "A clean flat color anime illustration. Medium wide shot from across a light wooden counter. Short brown bob hairstyle, dark eyes, plain teal shirt, blue gray wall. The full face and both forearms and hands of an adult female cafe worker and the entire countertop activity fit inside the frame. The central focus is two hands echoing the same half curled finger gesture across the counter. A customer's hand enters from the left. The worker frowns slightly while looking down at the customer's fingers and holds her own fingers beside them, trying to match them. Empty counter."
+        }
+      },
+      "5": {
+        "class_type": "CLIPTextEncode",
+        "inputs": {
+          "clip": [
+            "2",
+            0
+          ],
+          "text": "nsfw,worst quality, bad anatomy, watermark, jpeg artifact,lowres,bad anatomy,text,bad face,error,extra digit,fewer digits,worst quality,low quality,normal quality,jpeg artifacts,signature,watermark,username,{blurry},missing arms,more than two legs,multiple_views"
+        }
+      },
+      "6": {
+        "class_type": "EmptyFlux2LatentImage",
+        "inputs": {
+          "width": 1024,
+          "height": 1024,
+          "batch_size": 1
+        }
+      },
+      "7": {
+        "class_type": "KSampler",
+        "inputs": {
+          "model": [
+            "1",
+            0
+          ],
+          "positive": [
+            "4",
+            0
+          ],
+          "negative": [
+            "5",
+            0
+          ],
+          "latent_image": [
+            "6",
+            0
+          ],
+          "seed": 42,
+          "steps": 25,
+          "cfg": 2.5,
+          "sampler_name": "er_sde",
+          "scheduler": "simple",
+          "denoise": 1
+        }
+      },
+      "8": {
+        "class_type": "VAEDecode",
+        "inputs": {
+          "samples": [
+            "7",
+            0
+          ],
+          "vae": [
+            "3",
+            0
+          ]
+        }
+      },
+      "9": {
+        "class_type": "SaveImage",
+        "inputs": {
+          "images": [
+            "8",
+            0
+          ],
+          "filename_prefix": "SceneMatrixStudio/types_hand"
+        }
+      }
+    },
+    "reference_usage": "appearance described in caption; MOSS txt2img"
+  }
+}

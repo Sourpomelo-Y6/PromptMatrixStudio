@@ -1,0 +1,116 @@
+{
+  "type": "お茶を注ぐ",
+  "description": "担当は取っ手の付いた白磁のティーポットを両手で持つ。客が白いカップを引いたので、注ぎ口を傾ける直前で戸惑い、止める。ポットとカップの両方を大きく描く。",
+  "Prompt": "Full shot, a café staff member (heroine01) with short brown hair, wearing a plain teal-blue shirt, is pouring tea. She is holding a white porcelain teapot with handles in both hands. In front of her is a customer with a white cup. Just before tilting the spout to pour, she suddenly stops, looking slightly flustered, with a confused and gentle expression. Focus on both the teapot and the cup. The background should feature plain grayish walls and a wooden counter.",
+  "Instructions": "heroine01\nカフェで働くスタッフ。落ち着いた日本語で話す。\n茶色の短髪、青緑の無地のシャツ。青灰色の壁と木製カウンター。\n簡潔で丁寧な日本語\nお茶を注ぐ\n担当は取っ手の付いた白磁のティーポットを両手で持つ。客が白いカップを引いたので、注ぎ口を傾ける直前で戸惑い、止める。ポットとカップの両方を大きく描く。\n相手に合わせる × 戸惑い\n\n\n",
+  "Model": "gemma4:e4b",
+  "Checkpoint": "animagineXL40_v4Opt.safetensors",
+  "Seed": 42,
+  "Job": "52cda32a-7e1a-4518-8d13-5b8f9d340d84",
+  "reference": "Docs/MaterialComparison/MossThreeReactions/C.png",
+  "final_image": {
+    "job": "10894961-35d9-4c92-90cf-fe2e7ff9debf",
+    "workflow": {
+      "1": {
+        "class_type": "UNETLoader",
+        "inputs": {
+          "unet_name": "moss_image_sft_int8_convrot.safetensors",
+          "weight_dtype": "default"
+        }
+      },
+      "2": {
+        "class_type": "CLIPLoader",
+        "inputs": {
+          "clip_name": "qwen3.5_9b_w4a8_gptq.safetensors",
+          "type": "moss_image",
+          "device": "default"
+        }
+      },
+      "3": {
+        "class_type": "VAELoader",
+        "inputs": {
+          "vae_name": "flux2-vae_small.safetensors"
+        }
+      },
+      "4": {
+        "class_type": "CLIPTextEncode",
+        "inputs": {
+          "clip": [
+            "2",
+            0
+          ],
+          "text": "A clean flat color anime illustration. Medium wide shot from across a light wooden counter. Short brown bob hairstyle, dark eyes, plain teal shirt, blue gray wall. The full face and both forearms and hands of an adult female cafe worker and the entire countertop activity fit inside the frame. A LARGE WHITE PORCELAIN TEAPOT fills the middle of the picture. Its curved spout and handle are plainly visible. The worker holds it in both hands above a separate white teacup on a saucer. She hesitates before pouring, eyebrows raised, as the customer's hand draws the cup away. Wide framing shows the entire pot and cup prominently."
+        }
+      },
+      "5": {
+        "class_type": "CLIPTextEncode",
+        "inputs": {
+          "clip": [
+            "2",
+            0
+          ],
+          "text": "nsfw,worst quality, bad anatomy, watermark, jpeg artifact,lowres,bad anatomy,text,bad face,error,extra digit,fewer digits,worst quality,low quality,normal quality,jpeg artifacts,signature,watermark,username,{blurry},missing arms,more than two legs,multiple_views"
+        }
+      },
+      "6": {
+        "class_type": "EmptyFlux2LatentImage",
+        "inputs": {
+          "width": 1024,
+          "height": 1024,
+          "batch_size": 1
+        }
+      },
+      "7": {
+        "class_type": "KSampler",
+        "inputs": {
+          "model": [
+            "1",
+            0
+          ],
+          "positive": [
+            "4",
+            0
+          ],
+          "negative": [
+            "5",
+            0
+          ],
+          "latent_image": [
+            "6",
+            0
+          ],
+          "seed": 42,
+          "steps": 25,
+          "cfg": 2.5,
+          "sampler_name": "er_sde",
+          "scheduler": "simple",
+          "denoise": 1
+        }
+      },
+      "8": {
+        "class_type": "VAEDecode",
+        "inputs": {
+          "samples": [
+            "7",
+            0
+          ],
+          "vae": [
+            "3",
+            0
+          ]
+        }
+      },
+      "9": {
+        "class_type": "SaveImage",
+        "inputs": {
+          "images": [
+            "8",
+            0
+          ],
+          "filename_prefix": "SceneMatrixStudio/types_tea"
+        }
+      }
+    },
+    "reference_usage": "appearance described in caption; MOSS txt2img"
+  }
+}
