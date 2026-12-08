@@ -1,25 +1,46 @@
-﻿<Window x:Class="PromptMatrixStudio.Views.MainWindow"
+<Window x:Class="PromptMatrixStudio.Views.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="clr-namespace:PromptMatrixStudio.ViewModels"
-        xmlns:local="clr-namespace:PromptMatrixStudio.Views"
-        mc:Ignorable="d"
-        Title="MainWindow" Height="900" Width="1500">
-    <Window.DataContext>
-        <vm:MainWindowModel/>
-    </Window.DataContext>
-    <StackPanel>
-        <Menu>
+        Title="PromptMatrixStudio" Height="900" Width="1500" MinHeight="500" MinWidth="800">
+    <Window.DataContext><vm:MainWindowModel/></Window.DataContext>
+    <DockPanel>
+        <Menu DockPanel.Dock="Top">
             <MenuItem Header="File(_F)"/>
             <MenuItem Header="Edit(_E)"/>
             <MenuItem Header="Help(_H)"/>
         </Menu>
         <TabControl>
-            <TabItem Header="キャラクター一覧"></TabItem>
-            <TabItem Header="交流一覧"></TabItem>
-            <TabItem Header="交流Matrix"></TabItem>
+            <TabItem Header="キャラクター一覧">
+                <Grid Margin="16">
+                    <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="260"/><ColumnDefinition Width="24"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="キャラクター" FontSize="18" Margin="0,0,0,12"/>
+                        <Button DockPanel.Dock="Bottom" Content="追加" Command="{Binding AddCharacter}" Padding="12,6" Margin="0,12,0,0"/>
+                        <ListBox ItemsSource="{Binding Characters}" SelectedItem="{Binding SelectedCharacter}" DisplayMemberPath="Name" AutomationProperties.Name="キャラクター一覧"/>
+                    </DockPanel>
+                    <DockPanel Grid.Column="2">
+                        <Button DockPanel.Dock="Bottom" Content="保存" Command="{Binding SaveCharacters}" HorizontalAlignment="Right" Padding="24,8" Margin="0,12,0,0"/>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel IsEnabled="{Binding HasSelection}">
+                                <TextBlock Text="キャラクター設定" FontSize="20" Margin="0,0,0,16"/>
+                                <TextBlock Text="名前"/>
+                                <TextBox Text="{Binding SelectedCharacter.Name, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,16" AutomationProperties.Name="名前"/>
+                                <TextBlock Text="外見"/>
+                                <TextBox Text="{Binding SelectedCharacter.Appearance, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" Margin="0,4,0,16" AutomationProperties.Name="外見"/>
+                                <TextBlock Text="口調"/>
+                                <TextBox Text="{Binding SelectedCharacter.Voice, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="70" Margin="0,4,0,16" AutomationProperties.Name="口調"/>
+                                <TextBlock Text="人物の説明"/>
+                                <TextBox Text="{Binding SelectedCharacter.Description, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="120" Margin="0,4,0,16" AutomationProperties.Name="人物の説明"/>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </DockPanel>
+                    <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Text="{Binding Message}" TextWrapping="Wrap" Margin="0,16,0,0"/>
+                </Grid>
+            </TabItem>
+            <TabItem Header="交流一覧"/>
+            <TabItem Header="交流Matrix"/>
         </TabControl>
-    </StackPanel>
+    </DockPanel>
 </Window>

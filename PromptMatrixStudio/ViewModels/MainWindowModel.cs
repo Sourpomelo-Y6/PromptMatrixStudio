@@ -1,31 +1,94 @@
-﻿using PromptMatrixStudio.Common;
+using PromptMatrixStudio.Common;
+using PromptMatrixStudio.Models;
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
+using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using System.Text.Json;
+using System.Windows.Input;
 
 namespace PromptMatrixStudio.ViewModels
 {
-    class MainWindowModel : ObservableObject
+    public class MainWindowModel : ObservableObject
     {
-        private string text;
-
-        public string Text
+#if DEBUG
+        private const string ConfigurationFolder = "Debug";
+#else
+        private const string ConfigurationFolder = "Release";
+#endif
+        private readonly string storagePath;
+        private bool loadFailed;
+        private Character selectedCharacter;
+        private string message;
+        public ObservableCollection<Character> Characters { get; } = new ObservableCollection<Character>();
+        public Character SelectedCharacter
         {
-            get { return this.text; }
-            set
+            get => selectedCharacter;
+            set { selectedCharacter = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasSelection)); }
+        }
+        public bool HasSelection => SelectedCharacter != null;
+        public string Message { get => message; private set { message = value; OnPropertyChanged(); } }
+        public ICommand AddCharacter { get; }
+        public ICommand SaveCharacters { get; }
+
+        public MainWindowModel() : this(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "PromptMatrixStudio", ConfigurationFolder, "characters.json")) { }
+
+        public MainWindowModel(string path)
+        {
+            storagePath = path;
+            AddCharacter = new RelayCommand(() =>
             {
-                if (this.text == value) { return; }
-                this.text = value;
-                OnPropertyChanged(nameof(Text));
+                var character = new Character();
+                Characters.Add(character);
+                SelectedCharacter = character;
+                Message = "キャラクターを追加しました。編集後に「保存」を押してください。";
+            }, () => !loadFailed);
+            SaveCharacters = new RelayCommand(Save, () => !loadFailed && Characters.Count > 0);
+            try
+            {
+                if (File.Exists(storagePath))
+                {
+                    var loaded = JsonSerializer.Deserialize<List<Character>>(File.ReadAllText(storagePath))
+                        ?? throw new InvalidDataException("キャラクターデータが空です。");
+                    if (loaded.Any(c => c == null || string.IsNullOrWhiteSpace(c.Id) || string.IsNullOrWhiteSpace(c.Name))
+                        || loaded.Select(c => c.Id).Distinct().Count() != loaded.Count)
+                        throw new InvalidDataException("キャラクターのIDまたは名前が不正です。");
+                    foreach (var character in loaded) Characters.Add(character);
+                }
+                SelectedCharacter = Characters.FirstOrDefault();
+                Message = Characters.Count == 0 ? "「追加」からキャラクターを登録してください。" : "キャラクターを読み込みました。";
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
+            {
+                loadFailed = true;
+                Message = "読み込みに失敗しました。保存データを確認してから再起動してください：" + ex.Message;
             }
         }
 
-        public MainWindowModel()
+        private void Save()
         {
-            Text = "Hello,world!";
+            var invalid = Characters.FirstOrDefault(c => string.IsNullOrWhiteSpace(c.Name));
+            if (invalid != null)
+            {
+                SelectedCharacter = invalid;
+                Message = "キャラクター名を入力してください。";
+                return;
+            }
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(storagePath)));
+                string temporaryPath = storagePath + ".tmp";
+                File.WriteAllText(temporaryPath, JsonSerializer.Serialize(Characters, new JsonSerializerOptions { WriteIndented = true }));
+                File.Move(temporaryPath, storagePath, true);
+                Message = "キャラクター一覧を保存しました。";
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Message = "保存に失敗しました：" + ex.Message;
+            }
         }
     }
 }
