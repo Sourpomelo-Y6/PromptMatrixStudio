@@ -12,11 +12,7 @@ namespace PromptMatrixStudio.ViewModels
 {
     public class MainWindowModel : ObservableObject
     {
-#if DEBUG
-        private const string ConfigurationFolder = "Debug";
-#else
-        private const string ConfigurationFolder = "Release";
-#endif
+        public InteractionTextModel InteractionText { get; }
         public MatrixModel Matrix { get; }
         public InteractionListModel InteractionList { get; }
         private readonly string storagePath;
@@ -34,14 +30,12 @@ namespace PromptMatrixStudio.ViewModels
         public ICommand AddCharacter { get; }
         public ICommand SaveCharacters { get; }
 
-        public MainWindowModel() : this(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "PromptMatrixStudio", ConfigurationFolder, "characters.json")) { }
+        public MainWindowModel() : this(Path.Combine(StudioStorage.DataDirectory, "characters.json")) { }
 
         public MainWindowModel(string path)
         {
-            storagePath = path;
-            InteractionList = new InteractionListModel(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)), "interaction-types.json"));
+            storagePath = StudioStorage.ResolveDataFile(path);
+            InteractionList = new InteractionListModel(Path.Combine(Path.GetDirectoryName(storagePath), "interaction-types.json"));
             AddCharacter = new RelayCommand(() =>
             {
                 var character = new Character();
@@ -49,8 +43,9 @@ namespace PromptMatrixStudio.ViewModels
                 SelectedCharacter = character;
                 Message = "キャラクターを追加しました。編集後に「保存」を押してください。";
             }, () => !loadFailed);
-            SaveCharacters = new RelayCommand(Save, () => !loadFailed && Characters.Count > 0);
+            SaveCharacters = new RelayCommand(() => TrySave(), () => !loadFailed && Characters.Count > 0);
             Matrix = new MatrixModel(this);
+            InteractionText = new InteractionTextModel(this, Path.Combine(Path.GetDirectoryName(storagePath), "cell-texts.json"));
             try
             {
                 if (File.Exists(storagePath))
@@ -72,14 +67,15 @@ namespace PromptMatrixStudio.ViewModels
             }
         }
 
-        private void Save()
+        public bool TrySave()
         {
+            if (loadFailed) return false;
             var invalid = Characters.FirstOrDefault(c => string.IsNullOrWhiteSpace(c.Name));
             if (invalid != null)
             {
                 SelectedCharacter = invalid;
                 Message = "キャラクター名を入力してください。";
-                return;
+                return false;
             }
             try
             {
@@ -88,10 +84,12 @@ namespace PromptMatrixStudio.ViewModels
                 File.WriteAllText(temporaryPath, JsonSerializer.Serialize(Characters, new JsonSerializerOptions { WriteIndented = true }));
                 File.Move(temporaryPath, storagePath, true);
                 Message = "キャラクター一覧を保存しました。";
+                return true;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
                 Message = "保存に失敗しました：" + ex.Message;
+                return false;
             }
         }
     }

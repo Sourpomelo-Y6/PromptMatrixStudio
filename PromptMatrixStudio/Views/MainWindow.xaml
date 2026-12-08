@@ -116,6 +116,32 @@
                     </ScrollViewer>
                 </Grid>
             </TabItem>
+            <TabItem Header="交流文章">
+                <Grid Margin="16">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="交流Matrixで選択中のセル" FontSize="20" Margin="0,0,0,12"/>
+                        <WrapPanel>
+                            <TextBlock Text="キャラクター："/><TextBlock Text="{Binding SelectedCharacter.Name}" Margin="0,0,24,0"/>
+                            <TextBlock Text="交流："/><TextBlock Text="{Binding InteractionList.SelectedInteraction.Name}" Margin="0,0,24,0"/>
+                            <TextBlock Text="{Binding Matrix.SelectedCell.Label}"/>
+                        </WrapPanel>
+                        <TextBlock Text="対象を変えるには交流Matrixでセルを選択してください。" Margin="0,8,0,16"/>
+                    </StackPanel>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <StackPanel IsEnabled="{Binding InteractionText.CanEdit}">
+                            <TextBlock Text="セリフ" FontSize="16"/>
+                            <TextBox Text="{Binding InteractionText.Current.Dialogue, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="140" Margin="0,4,0,16" AutomationProperties.Name="交流文章のセリフ"/>
+                            <TextBlock Text="描写文" FontSize="16"/>
+                            <TextBox Text="{Binding InteractionText.Current.Narration, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="200" Margin="0,4,0,16" AutomationProperties.Name="交流文章の描写文"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <StackPanel Grid.Row="2">
+                        <Button Content="文章と設定を保存" Command="{Binding InteractionText.SaveTexts}" HorizontalAlignment="Right" Padding="24,8" Margin="0,12,0,8"/>
+                        <TextBlock Text="{Binding InteractionText.Message}" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Grid>
+            </TabItem>
         </TabControl>
     </DockPanel>
 </Window>

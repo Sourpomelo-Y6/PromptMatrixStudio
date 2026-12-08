@@ -29,7 +29,7 @@ namespace PromptMatrixStudio.ViewModels
 
         public InteractionListModel(string path)
         {
-            storagePath = path;
+            storagePath = StudioStorage.ResolveDataFile(path);
             AddInteraction = new RelayCommand(() =>
             {
                 var interaction = new InteractionType();
@@ -37,7 +37,7 @@ namespace PromptMatrixStudio.ViewModels
                 SelectedInteraction = interaction;
                 Message = "交流を追加しました。編集後に「保存」を押してください。";
             }, () => !loadFailed);
-            SaveInteractions = new RelayCommand(Save, () => !loadFailed && Interactions.Count > 0);
+            SaveInteractions = new RelayCommand(() => TrySave(), () => !loadFailed && Interactions.Count > 0);
             try
             {
                 if (File.Exists(storagePath))
@@ -70,14 +70,15 @@ namespace PromptMatrixStudio.ViewModels
             && interaction.Reactions.All(r => r != null && InteractionReaction.Ids.Contains(r.Id))
             && interaction.Reactions.Select(r => r.Id).Distinct().Count() == InteractionReaction.Ids.Length;
 
-        private void Save()
+        public bool TrySave()
         {
+            if (loadFailed) return false;
             foreach (var interaction in Interactions)
             {
                 string error = string.IsNullOrWhiteSpace(interaction.Name) ? "交流名を入力してください。"
                     : !ValidActions(interaction) ? "使用する行動を1つ以上選んでください。"
                     : Interactions.Any(other => other != interaction && other.Name.Trim() == interaction.Name.Trim()) ? "同名の交流があります。別の名前を入力してください。" : null;
-                if (error != null) { SelectedInteraction = interaction; Message = error; return; }
+                if (error != null) { SelectedInteraction = interaction; Message = error; return false; }
             }
             try
             {
@@ -86,10 +87,12 @@ namespace PromptMatrixStudio.ViewModels
                 File.WriteAllText(temporaryPath, JsonSerializer.Serialize(Interactions, new JsonSerializerOptions { WriteIndented = true }));
                 File.Move(temporaryPath, storagePath, true);
                 Message = "交流一覧を保存しました。";
+                return true;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
                 Message = "保存に失敗しました：" + ex.Message;
+                return false;
             }
         }
     }
