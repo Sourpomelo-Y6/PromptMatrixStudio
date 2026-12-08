@@ -39,7 +39,37 @@
                     <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Text="{Binding Message}" TextWrapping="Wrap" Margin="0,16,0,0"/>
                 </Grid>
             </TabItem>
-            <TabItem Header="交流一覧"/>
+            <TabItem Header="交流一覧" DataContext="{Binding InteractionList}">
+                <Grid Margin="16">
+                    <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="260"/><ColumnDefinition Width="24"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="交流の種類" FontSize="18" Margin="0,0,0,12"/>
+                        <Button DockPanel.Dock="Bottom" Content="追加" Command="{Binding AddInteraction}" Padding="12,6" Margin="0,12,0,0"/>
+                        <ListBox ItemsSource="{Binding Interactions}" SelectedItem="{Binding SelectedInteraction}" DisplayMemberPath="Name" AutomationProperties.Name="交流一覧"/>
+                    </DockPanel>
+                    <DockPanel Grid.Column="2">
+                        <Button DockPanel.Dock="Bottom" Content="保存" Command="{Binding SaveInteractions}" HorizontalAlignment="Right" Padding="24,8" Margin="0,12,0,0"/>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel IsEnabled="{Binding HasSelection}">
+                                <TextBlock Text="交流の設定" FontSize="20" Margin="0,0,0,16"/>
+                                <TextBlock Text="交流名"/>
+                                <TextBox Text="{Binding SelectedInteraction.Name, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,16" AutomationProperties.Name="交流名"/>
+                                <TextBlock Text="場面・道具の説明"/>
+                                <TextBlock Text="誰が・何を使い・何をするかを入力してください。" Margin="0,4,0,4"/>
+                                <TextBox Text="{Binding SelectedInteraction.Description, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="120" Margin="0,4,0,16" AutomationProperties.Name="場面・道具の説明"/>
+                                <TextBlock Text="使用する行動" FontSize="16" Margin="0,0,0,8"/>
+                                <ItemsControl ItemsSource="{Binding SelectedInteraction.Actions}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate><CheckBox Content="{Binding Label}" IsChecked="{Binding Enabled, Mode=TwoWay}" Margin="0,4"/></DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </DockPanel>
+                    <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Text="{Binding Message}" TextWrapping="Wrap" Margin="0,16,0,0"/>
+                </Grid>
+            </TabItem>
             <TabItem Header="交流Matrix"/>
         </TabControl>
     </DockPanel>

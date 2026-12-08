@@ -17,6 +17,7 @@ namespace PromptMatrixStudio.ViewModels
 #else
         private const string ConfigurationFolder = "Release";
 #endif
+        public InteractionListModel InteractionList { get; }
         private readonly string storagePath;
         private bool loadFailed;
         private Character selectedCharacter;
@@ -39,6 +40,7 @@ namespace PromptMatrixStudio.ViewModels
         public MainWindowModel(string path)
         {
             storagePath = path;
+            InteractionList = new InteractionListModel(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)), "interaction-types.json"));
             AddCharacter = new RelayCommand(() =>
             {
                 var character = new Character();
