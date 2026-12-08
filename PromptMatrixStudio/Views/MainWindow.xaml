@@ -130,8 +130,21 @@
                     </StackPanel>
                     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
                         <StackPanel IsEnabled="{Binding InteractionText.CanEdit}">
-                            <TextBlock Text="セリフ" FontSize="16"/>
-                            <TextBox Text="{Binding InteractionText.Current.Dialogue, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="140" Margin="0,4,0,16" AutomationProperties.Name="交流文章のセリフ"/>
+                            <TextBlock Text="セリフのパターン" FontSize="16"/>
+                            <ItemsControl ItemsSource="{Binding InteractionText.Current.Dialogues}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="Gray" BorderThickness="1" Padding="10" Margin="0,8,0,0">
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Top" Content="このパターンを削除" HorizontalAlignment="Right" Padding="8,4" Margin="0,0,0,6"
+                                                        Command="{Binding DataContext.InteractionText.RemoveDialogue, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
+                                                <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" AutomationProperties.Name="セリフのパターン"/>
+                                            </DockPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button Content="セリフのパターンを追加" Command="{Binding InteractionText.AddDialogue}" HorizontalAlignment="Left" Padding="12,6" Margin="0,8,0,16"/>
                             <TextBlock Text="描写文" FontSize="16"/>
                             <TextBox Text="{Binding InteractionText.Current.Narration, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="200" Margin="0,4,0,16" AutomationProperties.Name="交流文章の描写文"/>
                         </StackPanel>

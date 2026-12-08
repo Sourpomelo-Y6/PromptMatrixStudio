@@ -1,16 +1,36 @@
 using PromptMatrixStudio.Common;
+using System.Collections.ObjectModel;
+using System.Text.Json.Serialization;
 
 namespace PromptMatrixStudio.Models
 {
+    public class DialoguePattern : ObservableObject
+    {
+        private string text = "";
+        public string Text { get => text; set { text = value; OnPropertyChanged(); } }
+    }
+
     public class CellText : ObservableObject
     {
         public string CharacterId { get; set; }
         public string InteractionId { get; set; }
         public string ActionId { get; set; }
         public string ReactionId { get; set; }
-        private string dialogue = "";
+        public ObservableCollection<DialoguePattern> Dialogues { get; set; } = new ObservableCollection<DialoguePattern>();
+
+        private string legacyDialogue;
+        // Read the original single-dialogue format without writing it again.
+        [JsonPropertyName("Dialogue")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string LegacyDialogue { get => null; set => legacyDialogue = value; }
+        public void ImportLegacyDialogue()
+        {
+            if (Dialogues != null && Dialogues.Count == 0 && legacyDialogue != null)
+                Dialogues.Add(new DialoguePattern { Text = legacyDialogue });
+            legacyDialogue = null;
+        }
+
         private string narration = "";
-        public string Dialogue { get => dialogue; set { dialogue = value; OnPropertyChanged(); } }
         public string Narration { get => narration; set { narration = value; OnPropertyChanged(); } }
     }
 }

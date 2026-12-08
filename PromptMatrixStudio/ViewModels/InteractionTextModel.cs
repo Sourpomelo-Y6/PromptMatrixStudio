@@ -22,12 +22,17 @@ namespace PromptMatrixStudio.ViewModels
         public bool CanEdit => Current != null && !loadFailed;
         public string Message { get => message; private set { message = value; OnPropertyChanged(); } }
         public ICommand SaveTexts { get; }
+        public ICommand AddDialogue { get; }
+        public ICommand RemoveDialogue { get; }
 
         public InteractionTextModel(MainWindowModel owner, string path)
         {
             this.owner = owner;
             storagePath = StudioStorage.ResolveDataFile(path);
             SaveTexts = new RelayCommand(Save, () => CanEdit);
+            AddDialogue = new RelayCommand(() => Current.Dialogues.Add(new DialoguePattern()), () => CanEdit);
+            RemoveDialogue = new RelayCommand<DialoguePattern>(pattern => Current.Dialogues.Remove(pattern),
+                pattern => CanEdit && pattern != null && Current.Dialogues.Contains(pattern));
             try
             {
                 if (File.Exists(storagePath))
@@ -38,8 +43,10 @@ namespace PromptMatrixStudio.ViewModels
                     {
                         if (entry == null || string.IsNullOrWhiteSpace(entry.CharacterId) || string.IsNullOrWhiteSpace(entry.InteractionId)
                             || !InteractionAction.Ids.Contains(entry.ActionId) || !InteractionReaction.Ids.Contains(entry.ReactionId)
+                            || entry.Dialogues == null || entry.Dialogues.Any(pattern => pattern == null)
                             || !entries.TryAdd(Key(entry), entry))
-                            throw new InvalidDataException("文章データのIDが不正、または重複しています。");
+                            throw new InvalidDataException("文章データのIDやセリフが不正、または重複しています。");
+                        entry.ImportLegacyDialogue();
                     }
                 }
                 Message = "Matrixの選択セルに対応する文章です。セルを切り替えても編集中の文章は保持されます。";
@@ -66,7 +73,11 @@ namespace PromptMatrixStudio.ViewModels
                 InteractionId = owner.InteractionList.SelectedInteraction.Id,
                 ActionId = cell.Action.Id, ReactionId = cell.Reaction.Id };
             var key = Key(entry);
-            if (!entries.TryGetValue(key, out var existing)) entries.Add(key, existing = entry);
+            if (!entries.TryGetValue(key, out var existing))
+            {
+                entry.Dialogues.Add(new DialoguePattern());
+                entries.Add(key, existing = entry);
+            }
             Current = existing;
         }
         private void Save()
