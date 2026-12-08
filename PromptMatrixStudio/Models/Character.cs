@@ -4,6 +4,8 @@ namespace PromptMatrixStudio.Models
 {
     public class Character : ObservableObject
     {
+        private string prompt = "";
+        public string Prompt { get => prompt; set { prompt = value; OnPropertyChanged(); } }
         public string Id { get; set; } = System.Guid.NewGuid().ToString("N");
         private string name = "新しいキャラクター";
         private string appearance = "";

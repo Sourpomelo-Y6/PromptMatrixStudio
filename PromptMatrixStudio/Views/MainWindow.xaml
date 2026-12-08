@@ -27,6 +27,8 @@
                                 <TextBlock Text="キャラクター設定" FontSize="20" Margin="0,0,0,16"/>
                                 <TextBlock Text="名前"/>
                                 <TextBox Text="{Binding SelectedCharacter.Name, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,16" AutomationProperties.Name="名前"/>
+                                <TextBlock Text="キャラクタープロンプト"/>
+                                <TextBox Text="{Binding SelectedCharacter.Prompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" Margin="0,4,0,16" AutomationProperties.Name="キャラクタープロンプト"/>
                                 <TextBlock Text="外見"/>
                                 <TextBox Text="{Binding SelectedCharacter.Appearance, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" Margin="0,4,0,16" AutomationProperties.Name="外見"/>
                                 <TextBlock Text="口調"/>
@@ -70,7 +72,50 @@
                     <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Text="{Binding Message}" TextWrapping="Wrap" Margin="0,16,0,0"/>
                 </Grid>
             </TabItem>
-            <TabItem Header="交流Matrix"/>
+            <TabItem Header="交流Matrix">
+                <Grid Margin="16">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="2*"/><RowDefinition Height="3*"/></Grid.RowDefinitions>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                        <TextBlock Text="キャラクター" VerticalAlignment="Center"/>
+                        <ComboBox ItemsSource="{Binding Characters}" SelectedItem="{Binding SelectedCharacter}" DisplayMemberPath="Name" Width="220" Margin="8,0,24,0"/>
+                        <TextBlock Text="交流" VerticalAlignment="Center"/>
+                        <ComboBox ItemsSource="{Binding InteractionList.Interactions}" SelectedItem="{Binding InteractionList.SelectedInteraction}" DisplayMemberPath="Name" Width="220" Margin="8,0,0,0"/>
+                    </StackPanel>
+                    <TextBlock Grid.Row="1" Text="{Binding Matrix.Hint}" Margin="0,0,0,8" TextWrapping="Wrap"/>
+                    <ListBox Grid.Row="2" ItemsSource="{Binding Matrix.Cells}" SelectedItem="{Binding Matrix.SelectedCell}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" AutomationProperties.Name="交流Matrix">
+                        <ListBox.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="6"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+                        <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" TextWrapping="Wrap" Padding="6,10"/></DataTemplate></ListBox.ItemTemplate>
+                    </ListBox>
+                    <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" Margin="0,12,0,0">
+                        <StackPanel>
+                            <TextBlock Text="{Binding Matrix.SelectedCell.Label}" FontSize="18" Margin="0,0,0,8"/>
+                            <Grid IsEnabled="{Binding Matrix.HasCell}">
+                                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,8,0">
+                                    <TextBlock Text="キャラクタープロンプト（全交流共通）" TextWrapping="Wrap"/>
+                                    <TextBox Text="{Binding SelectedCharacter.Prompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" AutomationProperties.Name="Matrixキャラクタープロンプト"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                                    <TextBlock Text="反応プロンプト（この交流内で共通）" TextWrapping="Wrap"/>
+                                    <TextBox Text="{Binding Matrix.SelectedCell.Reaction.Prompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" AutomationProperties.Name="反応プロンプト"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="行動プロンプト（この交流内で共通）" TextWrapping="Wrap"/>
+                                    <TextBox Text="{Binding Matrix.SelectedCell.Action.Prompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" AutomationProperties.Name="行動プロンプト"/>
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock Text="合成結果：キャラクター ＋ 反応 ＋ 行動" Margin="0,12,0,4"/>
+                            <TextBox Text="{Binding Matrix.CombinedPrompt, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MinHeight="80" AutomationProperties.Name="合成プロンプト"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,12,0,4">
+                                <Button Content="キャラクタープロンプトを保存" Command="{Binding SaveCharacters}" Padding="12,6" Margin="0,0,12,0"/>
+                                <Button Content="交流のプロンプトを保存" Command="{Binding InteractionList.SaveInteractions}" Padding="12,6"/>
+                            </StackPanel>
+                            <TextBlock Text="{Binding Message}" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding InteractionList.Message}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </TabItem>
         </TabControl>
     </DockPanel>
 </Window>

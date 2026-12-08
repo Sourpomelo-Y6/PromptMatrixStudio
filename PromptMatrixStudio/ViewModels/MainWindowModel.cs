@@ -17,6 +17,7 @@ namespace PromptMatrixStudio.ViewModels
 #else
         private const string ConfigurationFolder = "Release";
 #endif
+        public MatrixModel Matrix { get; }
         public InteractionListModel InteractionList { get; }
         private readonly string storagePath;
         private bool loadFailed;
@@ -49,6 +50,7 @@ namespace PromptMatrixStudio.ViewModels
                 Message = "キャラクターを追加しました。編集後に「保存」を押してください。";
             }, () => !loadFailed);
             SaveCharacters = new RelayCommand(Save, () => !loadFailed && Characters.Count > 0);
+            Matrix = new MatrixModel(this);
             try
             {
                 if (File.Exists(storagePath))

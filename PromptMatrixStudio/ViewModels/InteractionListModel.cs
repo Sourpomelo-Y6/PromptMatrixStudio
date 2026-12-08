@@ -45,7 +45,7 @@ namespace PromptMatrixStudio.ViewModels
                     var loaded = JsonSerializer.Deserialize<List<InteractionType>>(File.ReadAllText(storagePath))
                         ?? throw new InvalidDataException("交流データが空です。");
                     if (loaded.Any(t => t == null || string.IsNullOrWhiteSpace(t.Id) || string.IsNullOrWhiteSpace(t.Name)
-                        || !ValidActions(t)) || loaded.Select(t => t.Id).Distinct().Count() != loaded.Count)
+                        || !ValidActions(t) || !ValidReactions(t)) || loaded.Select(t => t.Id).Distinct().Count() != loaded.Count)
                         throw new InvalidDataException("交流のID、名前、または行動の設定が不正です。");
                     foreach (var interaction in loaded) Interactions.Add(interaction);
                 }
@@ -64,6 +64,11 @@ namespace PromptMatrixStudio.ViewModels
             && interaction.Actions.All(a => a != null && InteractionAction.Ids.Contains(a.Id))
             && interaction.Actions.Select(a => a.Id).Distinct().Count() == InteractionAction.Ids.Length
             && interaction.Actions.Any(a => a.Enabled);
+
+        private static bool ValidReactions(InteractionType interaction) => interaction.Reactions != null
+            && interaction.Reactions.Count == InteractionReaction.Ids.Length
+            && interaction.Reactions.All(r => r != null && InteractionReaction.Ids.Contains(r.Id))
+            && interaction.Reactions.Select(r => r.Id).Distinct().Count() == InteractionReaction.Ids.Length;
 
         private void Save()
         {
