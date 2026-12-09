@@ -4,6 +4,23 @@ namespace PromptMatrixStudio.Models
 {
     public class Character : ObservableObject
     {
+        public const string EmployeeType = "employee";
+        public const string CustomerOrPlayerType = "customer_or_player";
+        private string characterType = EmployeeType;
+        public string CharacterType
+        {
+            get => characterType;
+            set
+            {
+                if (characterType == value) return;
+                characterType = value;
+                OnPropertyChanged();
+            }
+        }
+
+        public static bool IsValidType(string value) =>
+            value == EmployeeType || value == CustomerOrPlayerType;
+
         private string prompt = "";
         public string Prompt { get => prompt; set { prompt = value; OnPropertyChanged(); } }
         public string Id { get; set; } = System.Guid.NewGuid().ToString("N");

@@ -27,6 +27,10 @@
                                 <TextBlock Text="キャラクター設定" FontSize="20" Margin="0,0,0,16"/>
                                 <TextBlock Text="名前"/>
                                 <TextBox Text="{Binding SelectedCharacter.Name, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,16" AutomationProperties.Name="名前"/>
+                                <TextBlock Text="キャラクターの種類"/>
+                                <ComboBox ItemsSource="{Binding CharacterTypes}" DisplayMemberPath="Value"
+                                          SelectedValuePath="Key" SelectedValue="{Binding SelectedCharacter.CharacterType, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                          Margin="0,4,0,16" AutomationProperties.Name="キャラクターの種類"/>
                                 <TextBlock Text="キャラクタープロンプト"/>
                                 <TextBox Text="{Binding SelectedCharacter.Prompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" Margin="0,4,0,16" AutomationProperties.Name="キャラクタープロンプト"/>
                                 <TextBlock Text="外見"/>

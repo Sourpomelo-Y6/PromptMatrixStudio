@@ -13,6 +13,12 @@ namespace PromptMatrixStudio.ViewModels
     public class MainWindowModel : ObservableObject
     {
         public InteractionTextModel InteractionText { get; }
+        public IReadOnlyList<KeyValuePair<string, string>> CharacterTypes { get; } =
+            new[]
+            {
+                new KeyValuePair<string, string>(Character.EmployeeType, "従業員"),
+                new KeyValuePair<string, string>(Character.CustomerOrPlayerType, "客、またはプレイヤー")
+            };
         public MatrixModel Matrix { get; }
         public InteractionListModel InteractionList { get; }
         private readonly string storagePath;
@@ -52,15 +58,15 @@ namespace PromptMatrixStudio.ViewModels
                 {
                     var loaded = JsonSerializer.Deserialize<List<Character>>(File.ReadAllText(storagePath))
                         ?? throw new InvalidDataException("キャラクターデータが空です。");
-                    if (loaded.Any(c => c == null || string.IsNullOrWhiteSpace(c.Id) || string.IsNullOrWhiteSpace(c.Name))
+                    if (loaded.Any(c => c == null || string.IsNullOrWhiteSpace(c.Id) || string.IsNullOrWhiteSpace(c.Name) || !Character.IsValidType(c.CharacterType))
                         || loaded.Select(c => c.Id).Distinct().Count() != loaded.Count)
-                        throw new InvalidDataException("キャラクターのIDまたは名前が不正です。");
+                        throw new InvalidDataException("キャラクターのID、名前、または種類が不正です。");
                     foreach (var character in loaded) Characters.Add(character);
                 }
                 SelectedCharacter = Characters.FirstOrDefault();
                 Message = Characters.Count == 0 ? "「追加」からキャラクターを登録してください。" : "キャラクターを読み込みました。";
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException)
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is JsonException || ex is InvalidDataException)
             {
                 loadFailed = true;
                 Message = "読み込みに失敗しました。保存データを確認してから再起動してください：" + ex.Message;
@@ -75,6 +81,13 @@ namespace PromptMatrixStudio.ViewModels
             {
                 SelectedCharacter = invalid;
                 Message = "キャラクター名を入力してください。";
+                return false;
+            }
+            var invalidType = Characters.FirstOrDefault(c => !Character.IsValidType(c.CharacterType));
+            if (invalidType != null)
+            {
+                SelectedCharacter = invalidType;
+                Message = "キャラクターの種類を選択してください。";
                 return false;
             }
             try
