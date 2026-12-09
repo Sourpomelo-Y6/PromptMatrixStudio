@@ -1,0 +1,75 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+
+namespace PromptMatrixStudio.Models
+{
+    public class WorkflowInput
+    {
+        public string NodeId { get; }
+        public string InputName { get; }
+        public string ClassType { get; }
+        public string Label { get; }
+        public WorkflowInput(string nodeId, string inputName, string classType)
+        {
+            NodeId = nodeId;
+            InputName = inputName;
+            ClassType = classType;
+            Label = nodeId + " / " + classType + " / " + inputName;
+        }
+    }
+
+    public class ApiWorkflow
+    {
+        public List<WorkflowInput> TextInputs { get; } = new List<WorkflowInput>();
+        public List<WorkflowInput> IntegerInputs { get; } = new List<WorkflowInput>();
+        public List<string> NodeTypes { get; } = new List<string>();
+
+        public static ApiWorkflow Read(string path)
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            var graph = document.RootElement;
+            if (graph.ValueKind == JsonValueKind.Object && graph.TryGetProperty("prompt", out var prompt))
+                graph = prompt;
+            if (graph.ValueKind != JsonValueKind.Object || !graph.EnumerateObject().Any())
+                throw new InvalidDataException("API形式のノード一覧が必要です。");
+            var result = new ApiWorkflow();
+            var nodeIds = new HashSet<string>();
+            foreach (var node in graph.EnumerateObject())
+            {
+                if (!nodeIds.Add(node.Name))
+                    throw new InvalidDataException("ノードIDが重複しています：" + node.Name);
+                if (node.Value.ValueKind != JsonValueKind.Object
+                    || !node.Value.TryGetProperty("class_type", out var type) || type.ValueKind != JsonValueKind.String
+                    || string.IsNullOrWhiteSpace(type.GetString())
+                    || !node.Value.TryGetProperty("inputs", out var inputs) || inputs.ValueKind != JsonValueKind.Object)
+                    throw new InvalidDataException("API形式で書き出したJSONを選択してください。ノード：" + node.Name);
+                result.NodeTypes.Add(type.GetString());
+                var names = new HashSet<string>();
+                foreach (var input in inputs.EnumerateObject())
+                {
+                    if (!names.Add(input.Name))
+                        throw new InvalidDataException("入力名が重複しています：" + node.Name + "/" + input.Name);
+                    var option = new WorkflowInput(node.Name, input.Name, type.GetString());
+                    if (input.Value.ValueKind == JsonValueKind.String) result.TextInputs.Add(option);
+                    if (input.Value.ValueKind == JsonValueKind.Number && input.Value.TryGetUInt64(out _))
+                        result.IntegerInputs.Add(option);
+                }
+            }
+            foreach (var node in graph.EnumerateObject())
+            {
+                foreach (var input in node.Value.GetProperty("inputs").EnumerateObject())
+                {
+                    if (input.Value.ValueKind != JsonValueKind.Array) continue;
+                    var link = input.Value.EnumerateArray().ToArray();
+                    if (link.Length != 2 || link[0].ValueKind != JsonValueKind.String
+                        || !nodeIds.Contains(link[0].GetString()) || link[1].ValueKind != JsonValueKind.Number || !link[1].TryGetInt32(out var slot) || slot < 0)
+                        throw new InvalidDataException("ノード間の接続が不正です：" + node.Name + "/" + input.Name);
+                }
+            }
+            return result;
+        }
+    }
+}

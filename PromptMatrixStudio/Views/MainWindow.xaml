@@ -262,6 +262,29 @@
                     </StackPanel>
                     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
                         <StackPanel>
+                            <StackPanel DataContext="{Binding ImageGeneration.Comfy}" Margin="0,0,0,20">
+                                <TextBlock Text="ComfyUIの接続とワークフロー" FontSize="18" Margin="0,0,0,8"/>
+                                <TextBlock Text="接続先URL"/>
+                                <DockPanel Margin="0,4,0,4">
+                                    <Button Content="接続確認" Command="{Binding CheckConnection}" DockPanel.Dock="Right" Padding="12,6" Margin="8,0,0,0"/>
+                                    <TextBox Text="{Binding ServerUrl, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="ComfyUI接続先URL"/>
+                                </DockPanel>
+                                <TextBlock Text="{Binding ConnectionMessage}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                                <Button Content="API形式ワークフローを選択" Command="{Binding PickWorkflow}" HorizontalAlignment="Left" Padding="12,6"/>
+                                <TextBlock Text="{Binding WorkflowPath}" TextWrapping="Wrap" Margin="0,4,0,12"/>
+                                <TextBlock Text="ポジティブの入力先"/>
+                                <ComboBox ItemsSource="{Binding TextInputs}" SelectedItem="{Binding PositiveInput}" DisplayMemberPath="Label" Margin="0,4,0,8" AutomationProperties.Name="ポジティブの入力先"/>
+                                <TextBlock Text="ネガティブの入力先"/>
+                                <ComboBox ItemsSource="{Binding TextInputs}" SelectedItem="{Binding NegativeInput}" DisplayMemberPath="Label" Margin="0,4,0,8" AutomationProperties.Name="ネガティブの入力先"/>
+                                <TextBlock Text="seedの入力先"/>
+                                <ComboBox ItemsSource="{Binding IntegerInputs}" SelectedItem="{Binding SeedInput}" DisplayMemberPath="Label" Margin="0,4,0,8" AutomationProperties.Name="seedの入力先"/>
+                                <WrapPanel>
+                                    <Button Content="入力先を検査" Command="{Binding ValidateWorkflow}" Padding="12,6" Margin="0,0,8,0"/>
+                                    <Button Content="接続・ワークフロー設定を保存" Command="{Binding SaveSettings}" Padding="12,6"/>
+                                </WrapPanel>
+                                <TextBlock Text="{Binding WorkflowMessage}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                                <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                            </StackPanel>
                             <TextBlock Text="基礎ポジティブプロンプト"/>
                             <TextBox Text="{Binding ImageGeneration.BasePositive, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" Margin="0,4,0,16" AutomationProperties.Name="基礎ポジティブプロンプト"/>
                             <TextBlock Text="基礎ネガティブプロンプト"/>

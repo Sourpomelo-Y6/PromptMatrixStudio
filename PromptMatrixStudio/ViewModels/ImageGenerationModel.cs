@@ -16,6 +16,8 @@ namespace PromptMatrixStudio.ViewModels
         private string baseNegative = "";
         private string message;
 
+        public ComfySetupModel Comfy { get; }
+
         public string BasePositive
         {
             get => basePositive;
@@ -59,6 +61,7 @@ namespace PromptMatrixStudio.ViewModels
         {
             this.matrix = matrix;
             storagePath = StudioStorage.ResolveDataFile(path);
+            Comfy = new ComfySetupModel(Path.Combine(Path.GetDirectoryName(storagePath), "comfy-settings.json"));
             SaveSettings = new RelayCommand(() => TrySave(), () => !loadFailed);
             try
             {
