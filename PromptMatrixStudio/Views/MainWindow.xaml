@@ -61,8 +61,17 @@
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
                                 </StackPanel>
-                                <TextBlock Text="キャラクタープロンプト"/>
-                                <TextBox Text="{Binding SelectedCharacter.Prompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" Margin="0,4,0,16" AutomationProperties.Name="キャラクタープロンプト"/>
+                                <TextBlock Text="キャラクタープロンプト" FontSize="16" Margin="0,0,0,8"/>
+                                <TextBlock Text="共通"/>
+                                <TextBox Text="{Binding SelectedCharacter.Prompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" Margin="0,4,0,16" AutomationProperties.Name="キャラクタープロンプト 共通"/>
+                                <TextBlock Text="髪型"/>
+                                <TextBox Text="{Binding SelectedCharacter.HairPrompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" Margin="0,4,0,16" AutomationProperties.Name="キャラクタープロンプト 髪型"/>
+                                <TextBlock Text="目"/>
+                                <TextBox Text="{Binding SelectedCharacter.EyesPrompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" Margin="0,4,0,16" AutomationProperties.Name="キャラクタープロンプト 目"/>
+                                <TextBlock Text="胸"/>
+                                <TextBox Text="{Binding SelectedCharacter.ChestPrompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" Margin="0,4,0,16" AutomationProperties.Name="キャラクタープロンプト 胸"/>
+                                <TextBlock Text="体型"/>
+                                <TextBox Text="{Binding SelectedCharacter.BodyPrompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" Margin="0,4,0,16" AutomationProperties.Name="キャラクタープロンプト 体型"/>
                                 <TextBlock Text="外見"/>
                                 <TextBox Text="{Binding SelectedCharacter.Appearance, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" Margin="0,4,0,16" AutomationProperties.Name="外見"/>
                                 <TextBlock Text="口調"/>
@@ -151,7 +160,16 @@
                                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
                                 <StackPanel Margin="0,0,8,0">
                                     <TextBlock Text="キャラクタープロンプト（全交流共通）" TextWrapping="Wrap"/>
-                                    <TextBox Text="{Binding SelectedCharacter.Prompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" AutomationProperties.Name="Matrixキャラクタープロンプト"/>
+                                    <TextBlock Text="共通" Margin="0,6,0,2"/>
+                                    <TextBox Text="{Binding SelectedCharacter.Prompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="55" AutomationProperties.Name="Matrixキャラクタープロンプト 共通"/>
+                                    <TextBlock Text="髪型" Margin="0,6,0,2"/>
+                                    <TextBox Text="{Binding SelectedCharacter.HairPrompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="55" AutomationProperties.Name="Matrixキャラクタープロンプト 髪型"/>
+                                    <TextBlock Text="目" Margin="0,6,0,2"/>
+                                    <TextBox Text="{Binding SelectedCharacter.EyesPrompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="55" AutomationProperties.Name="Matrixキャラクタープロンプト 目"/>
+                                    <TextBlock Text="胸" Margin="0,6,0,2"/>
+                                    <TextBox Text="{Binding SelectedCharacter.ChestPrompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="55" AutomationProperties.Name="Matrixキャラクタープロンプト 胸"/>
+                                    <TextBlock Text="体型" Margin="0,6,0,2"/>
+                                    <TextBox Text="{Binding SelectedCharacter.BodyPrompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="55" AutomationProperties.Name="Matrixキャラクタープロンプト 体型"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Margin="0,0,8,0">
                                     <TextBlock Text="反応プロンプト（この交流内で共通）" TextWrapping="Wrap"/>

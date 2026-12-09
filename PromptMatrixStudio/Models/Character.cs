@@ -29,6 +29,54 @@ namespace PromptMatrixStudio.Models
 
         private string prompt = "";
         public string Prompt { get => prompt; set { prompt = value; OnPropertyChanged(); } }
+        private string hairPrompt = "";
+        public string HairPrompt
+        {
+            get => hairPrompt;
+            set
+            {
+                if (hairPrompt == value) return;
+                hairPrompt = value;
+                OnPropertyChanged();
+            }
+        }
+
+        private string eyesPrompt = "";
+        public string EyesPrompt
+        {
+            get => eyesPrompt;
+            set
+            {
+                if (eyesPrompt == value) return;
+                eyesPrompt = value;
+                OnPropertyChanged();
+            }
+        }
+
+        private string chestPrompt = "";
+        public string ChestPrompt
+        {
+            get => chestPrompt;
+            set
+            {
+                if (chestPrompt == value) return;
+                chestPrompt = value;
+                OnPropertyChanged();
+            }
+        }
+
+        private string bodyPrompt = "";
+        public string BodyPrompt
+        {
+            get => bodyPrompt;
+            set
+            {
+                if (bodyPrompt == value) return;
+                bodyPrompt = value;
+                OnPropertyChanged();
+            }
+        }
+
         public string Id { get; set; } = System.Guid.NewGuid().ToString("N");
         private string name = "新しいキャラクター";
         private string appearance = "";

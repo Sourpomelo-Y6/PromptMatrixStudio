@@ -30,7 +30,12 @@ namespace PromptMatrixStudio.ViewModels
         }
         public bool HasCell => character != null && SelectedCell != null;
         public string CombinedPrompt => !HasCell ? "" : string.Join(", ",
-            new[] { character.Prompt, SelectedCell.Reaction.Prompt, SelectedCell.Action.Prompt }
+            new[]
+            {
+                character.Prompt, character.HairPrompt, character.EyesPrompt,
+                character.ChestPrompt, character.BodyPrompt,
+                SelectedCell.Reaction.Prompt, SelectedCell.Action.Prompt
+            }
                 .Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()));
         public string Hint => character == null || interaction == null
             ? "キャラクターと交流を選択してください。" : "セルを選び、プロンプトを入力してください。保存は各保存ボタンで行います。";
