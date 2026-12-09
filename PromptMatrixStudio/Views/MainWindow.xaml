@@ -249,6 +249,35 @@
                     </StackPanel>
                 </Grid>
             </TabItem>
+            <TabItem Header="画像生成">
+                <Grid Margin="16">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="{Binding ImageGeneration.SelectionMessage}" FontSize="18" Margin="0,0,0,8"/>
+                        <WrapPanel Margin="0,0,0,16">
+                            <TextBlock Text="キャラクター：" /><TextBlock Text="{Binding SelectedCharacter.Name}" Margin="0,0,24,0"/>
+                            <TextBlock Text="交流：" /><TextBlock Text="{Binding InteractionList.SelectedInteraction.Name}" Margin="0,0,24,0"/>
+                            <TextBlock Text="{Binding Matrix.SelectedCell.Label}"/>
+                        </WrapPanel>
+                    </StackPanel>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Text="基礎ポジティブプロンプト"/>
+                            <TextBox Text="{Binding ImageGeneration.BasePositive, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" Margin="0,4,0,16" AutomationProperties.Name="基礎ポジティブプロンプト"/>
+                            <TextBlock Text="基礎ネガティブプロンプト"/>
+                            <TextBox Text="{Binding ImageGeneration.BaseNegative, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" Margin="0,4,0,16" AutomationProperties.Name="基礎ネガティブプロンプト"/>
+                            <TextBlock Text="ポジティブ送信プレビュー（基礎 ＋ Matrix）" FontSize="16"/>
+                            <TextBox Text="{Binding ImageGeneration.PositivePreview, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="120" Margin="0,4,0,16" AutomationProperties.Name="ポジティブ送信プレビュー"/>
+                            <TextBlock Text="ネガティブ送信プレビュー" FontSize="16"/>
+                            <TextBox Text="{Binding ImageGeneration.NegativePreview, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="90" Margin="0,4,0,16" AutomationProperties.Name="ネガティブ送信プレビュー"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <StackPanel Grid.Row="2">
+                        <Button Content="基礎設定を保存" Command="{Binding ImageGeneration.SaveSettings}" HorizontalAlignment="Right" Padding="24,8" Margin="0,12,0,8"/>
+                        <TextBlock Text="{Binding ImageGeneration.Message}" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Grid>
+            </TabItem>
             <TabItem Header="設定">
                 <StackPanel Margin="24" MaxWidth="600" HorizontalAlignment="Left">
                     <TextBlock Text="テーマ" FontSize="20" Margin="0,0,0,12"/>

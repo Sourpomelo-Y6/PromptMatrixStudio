@@ -12,6 +12,7 @@ namespace PromptMatrixStudio.ViewModels
 {
     public class MainWindowModel : ObservableObject
     {
+        public ImageGenerationModel ImageGeneration { get; }
         public ThemeSettingsModel Settings { get; }
         public InteractionTextModel InteractionText { get; }
         public IReadOnlyList<KeyValuePair<string, string>> CharacterTypes { get; } =
@@ -66,6 +67,7 @@ namespace PromptMatrixStudio.ViewModels
             Matrix = new MatrixModel(this);
             InteractionText = new InteractionTextModel(this, Path.Combine(Path.GetDirectoryName(storagePath), "cell-texts.json"));
             Matrix.BindTextModel(InteractionText);
+            ImageGeneration = new ImageGenerationModel(Matrix, Path.Combine(Path.GetDirectoryName(storagePath), "generation-settings.json"));
             try
             {
                 if (File.Exists(storagePath))
