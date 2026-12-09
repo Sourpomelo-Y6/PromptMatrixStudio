@@ -12,6 +12,7 @@ namespace PromptMatrixStudio.ViewModels
 {
     public class MainWindowModel : ObservableObject
     {
+        public ThemeSettingsModel Settings { get; }
         public InteractionTextModel InteractionText { get; }
         public IReadOnlyList<KeyValuePair<string, string>> CharacterTypes { get; } =
             new[]
@@ -50,6 +51,7 @@ namespace PromptMatrixStudio.ViewModels
         public MainWindowModel(string path)
         {
             storagePath = StudioStorage.ResolveDataFile(path);
+            Settings = new ThemeSettingsModel(Path.Combine(Path.GetDirectoryName(storagePath), "settings.json"));
             FeatureList = new FeatureListModel(Path.Combine(Path.GetDirectoryName(storagePath), "features.json"));
             FeatureList.Features.CollectionChanged += (sender, args) => RefreshFeatureChoices();
             InteractionList = new InteractionListModel(Path.Combine(Path.GetDirectoryName(storagePath), "interaction-types.json"));
