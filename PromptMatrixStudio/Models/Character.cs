@@ -4,6 +4,9 @@ namespace PromptMatrixStudio.Models
 {
     public class Character : ObservableObject
     {
+        public System.Collections.ObjectModel.ObservableCollection<string> FeatureIds { get; set; } =
+            new System.Collections.ObjectModel.ObservableCollection<string>();
+
         public const string EmployeeType = "employee";
         public const string CustomerOrPlayerType = "customer_or_player";
         private string characterType = EmployeeType;

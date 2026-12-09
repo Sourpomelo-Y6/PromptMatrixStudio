@@ -19,6 +19,8 @@ namespace PromptMatrixStudio.ViewModels
                 new KeyValuePair<string, string>(Character.EmployeeType, "従業員"),
                 new KeyValuePair<string, string>(Character.CustomerOrPlayerType, "客、またはプレイヤー")
             };
+        public ObservableCollection<CharacterFeatureChoice> FeatureChoices { get; } =
+            new ObservableCollection<CharacterFeatureChoice>();
         public FeatureListModel FeatureList { get; }
         public MatrixModel Matrix { get; }
         public InteractionListModel InteractionList { get; }
@@ -30,7 +32,13 @@ namespace PromptMatrixStudio.ViewModels
         public Character SelectedCharacter
         {
             get => selectedCharacter;
-            set { selectedCharacter = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasSelection)); }
+            set
+            {
+                selectedCharacter = value;
+                RefreshFeatureChoices();
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(HasSelection));
+            }
         }
         public bool HasSelection => SelectedCharacter != null;
         public string Message { get => message; private set { message = value; OnPropertyChanged(); } }
@@ -43,6 +51,7 @@ namespace PromptMatrixStudio.ViewModels
         {
             storagePath = StudioStorage.ResolveDataFile(path);
             FeatureList = new FeatureListModel(Path.Combine(Path.GetDirectoryName(storagePath), "features.json"));
+            FeatureList.Features.CollectionChanged += (sender, args) => RefreshFeatureChoices();
             InteractionList = new InteractionListModel(Path.Combine(Path.GetDirectoryName(storagePath), "interaction-types.json"));
             AddCharacter = new RelayCommand(() =>
             {
@@ -60,9 +69,9 @@ namespace PromptMatrixStudio.ViewModels
                 {
                     var loaded = JsonSerializer.Deserialize<List<Character>>(File.ReadAllText(storagePath))
                         ?? throw new InvalidDataException("キャラクターデータが空です。");
-                    if (loaded.Any(c => c == null || string.IsNullOrWhiteSpace(c.Id) || string.IsNullOrWhiteSpace(c.Name) || !Character.IsValidType(c.CharacterType))
+                    if (loaded.Any(c => c == null || string.IsNullOrWhiteSpace(c.Id) || string.IsNullOrWhiteSpace(c.Name) || !Character.IsValidType(c.CharacterType) || !HasValidFeatures(c))
                         || loaded.Select(c => c.Id).Distinct().Count() != loaded.Count)
-                        throw new InvalidDataException("キャラクターのID、名前、または種類が不正です。");
+                        throw new InvalidDataException("キャラクターのID、名前、種類、または特徴の参照が不正です。");
                     foreach (var character in loaded) Characters.Add(character);
                 }
                 SelectedCharacter = Characters.FirstOrDefault();
@@ -73,6 +82,21 @@ namespace PromptMatrixStudio.ViewModels
                 loadFailed = true;
                 Message = "読み込みに失敗しました。保存データを確認してから再起動してください：" + ex.Message;
             }
+        }
+
+        private void RefreshFeatureChoices()
+        {
+            FeatureChoices.Clear();
+            if (SelectedCharacter == null) return;
+            foreach (var feature in FeatureList.Features)
+                FeatureChoices.Add(new CharacterFeatureChoice(SelectedCharacter, feature));
+        }
+
+        private bool HasValidFeatures(Character character)
+        {
+            return character.FeatureIds != null
+                && character.FeatureIds.Distinct().Count() == character.FeatureIds.Count
+                && character.FeatureIds.All(id => FeatureList.Features.Any(feature => feature.Id == id));
         }
 
         public bool TrySave()
@@ -90,6 +114,18 @@ namespace PromptMatrixStudio.ViewModels
             {
                 SelectedCharacter = invalidType;
                 Message = "キャラクターの種類を選択してください。";
+                return false;
+            }
+            var invalidFeatures = Characters.FirstOrDefault(c => !HasValidFeatures(c));
+            if (invalidFeatures != null)
+            {
+                SelectedCharacter = invalidFeatures;
+                Message = "未登録または重複した特徴が設定されています。";
+                return false;
+            }
+            if (!FeatureList.TrySave())
+            {
+                Message = FeatureList.Message;
                 return false;
             }
             try

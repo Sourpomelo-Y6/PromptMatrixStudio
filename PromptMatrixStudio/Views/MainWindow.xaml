@@ -31,6 +31,15 @@
                                 <ComboBox ItemsSource="{Binding CharacterTypes}" DisplayMemberPath="Value"
                                           SelectedValuePath="Key" SelectedValue="{Binding SelectedCharacter.CharacterType, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                           Margin="0,4,0,16" AutomationProperties.Name="キャラクターの種類"/>
+                                <TextBlock Text="特徴"/>
+                                <ItemsControl ItemsSource="{Binding FeatureChoices}" Margin="0,4,0,16">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <CheckBox Content="{Binding Feature.Name}" IsChecked="{Binding Assigned, Mode=TwoWay}"
+                                                      AutomationProperties.Name="{Binding Feature.Name}" Margin="0,4"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
                                 <TextBlock Text="キャラクタープロンプト"/>
                                 <TextBox Text="{Binding SelectedCharacter.Prompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" Margin="0,4,0,16" AutomationProperties.Name="キャラクタープロンプト"/>
                                 <TextBlock Text="外見"/>
