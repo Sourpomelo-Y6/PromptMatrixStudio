@@ -285,6 +285,8 @@
                                 <TextBlock Text="{Binding WorkflowMessage}" TextWrapping="Wrap" Margin="0,8,0,0"/>
                                 <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Margin="0,4,0,0"/>
                             </StackPanel>
+                            <TextBlock Text="{Binding ImageGeneration.GeneratedTarget}" FontSize="16" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                            <Image Source="{Binding ImageGeneration.GeneratedImage}" MaxHeight="400" Stretch="Uniform" HorizontalAlignment="Left" Margin="0,0,0,16" AutomationProperties.Name="前回の生成候補画像"/>
                             <TextBlock Text="基礎ポジティブプロンプト"/>
                             <TextBox Text="{Binding ImageGeneration.BasePositive, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" Margin="0,4,0,16" AutomationProperties.Name="基礎ポジティブプロンプト"/>
                             <TextBlock Text="基礎ネガティブプロンプト"/>
@@ -296,7 +298,15 @@
                         </StackPanel>
                     </ScrollViewer>
                     <StackPanel Grid.Row="2">
-                        <Button Content="基礎設定を保存" Command="{Binding ImageGeneration.SaveSettings}" HorizontalAlignment="Right" Padding="24,8" Margin="0,12,0,8"/>
+                        <WrapPanel Margin="0,12,0,8">
+                            <TextBlock Text="seed" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBox Text="{Binding ImageGeneration.Seed, UpdateSourceTrigger=PropertyChanged}" Width="210" AutomationProperties.Name="生成seed" Margin="0,0,12,0"/>
+                            <Button Content="1枚生成" Command="{Binding ImageGeneration.GenerateImage}" Padding="20,8" Margin="0,0,8,0"/>
+                            <Button Content="結果を再取得" Command="{Binding ImageGeneration.ResumeImage}" Padding="12,8" Margin="0,0,8,0"/>
+                            <Button Content="取得を停止" Command="{Binding ImageGeneration.StopWaiting}" Padding="12,8" Margin="0,0,8,0"/>
+                            <Button Content="基礎設定を保存" Command="{Binding ImageGeneration.SaveSettings}" Padding="12,8"/>
+                        </WrapPanel>
+                        <TextBlock Text="{Binding ImageGeneration.GenerationMessage}" TextWrapping="Wrap" Margin="0,0,0,8"/>
                         <TextBlock Text="{Binding ImageGeneration.Message}" TextWrapping="Wrap"/>
                     </StackPanel>
                 </Grid>

@@ -27,6 +27,36 @@ namespace PromptMatrixStudio.Models
         public List<WorkflowInput> IntegerInputs { get; } = new List<WorkflowInput>();
         public List<string> NodeTypes { get; } = new List<string>();
 
+        public static string BuildPrompt(string path, WorkflowInput positive, WorkflowInput negative,
+            WorkflowInput seedInput, string positiveText, string negativeText, ulong seed)
+        {
+            var workflow = Read(path);
+            if (positive == null || negative == null || seedInput == null
+                || !workflow.TextInputs.Any(i => i.NodeId == positive.NodeId && i.InputName == positive.InputName)
+                || !workflow.TextInputs.Any(i => i.NodeId == negative.NodeId && i.InputName == negative.InputName)
+                || !workflow.IntegerInputs.Any(i => i.NodeId == seedInput.NodeId && i.InputName == seedInput.InputName)
+                || (positive.NodeId == negative.NodeId && positive.InputName == negative.InputName))
+                throw new InvalidDataException("ワークフローの入力先を検査してください。");
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            var root = document.RootElement;
+            if (root.TryGetProperty("prompt", out var prompt)) root = prompt;
+            var graph = root.EnumerateObject().ToDictionary(node => node.Name,
+                node => node.Value.EnumerateObject().ToDictionary(property => property.Name, property => (object)property.Value.Clone()));
+            foreach (var node in graph.Values)
+            {
+                var inputs = ((JsonElement)node["inputs"]).EnumerateObject()
+                    .ToDictionary(input => input.Name, input => (object)input.Value.Clone());
+                // The button requests a single image even if the template uses a larger batch.
+                if (inputs.TryGetValue("batch_size", out var batch) && ((JsonElement)batch).ValueKind == JsonValueKind.Number)
+                    inputs["batch_size"] = 1;
+                node["inputs"] = inputs;
+            }
+            ((Dictionary<string, object>)graph[positive.NodeId]["inputs"])[positive.InputName] = positiveText;
+            ((Dictionary<string, object>)graph[negative.NodeId]["inputs"])[negative.InputName] = negativeText;
+            ((Dictionary<string, object>)graph[seedInput.NodeId]["inputs"])[seedInput.InputName] = seed;
+            return JsonSerializer.Serialize(graph);
+        }
+
         public static ApiWorkflow Read(string path)
         {
             using var document = JsonDocument.Parse(File.ReadAllText(path));

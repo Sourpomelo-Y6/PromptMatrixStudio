@@ -64,6 +64,22 @@ namespace PromptMatrixStudio.ViewModels
             RefreshPrompt();
         }
 
+        public GenerationCandidate CaptureGenerationTarget()
+        {
+            if (!HasCell || promptSettings == null)
+                throw new System.InvalidOperationException("生成するセルを選択してください。");
+            return new GenerationCandidate
+            {
+                CharacterId = character.Id, CharacterName = character.Name,
+                InteractionId = interaction.Id, InteractionName = interaction.Name,
+                ActionId = SelectedCell.Action.Id, ReactionId = SelectedCell.Reaction.Id,
+                CellLabel = SelectedCell.Label,
+                PromptSettings = System.Text.Json.JsonSerializer.Deserialize<CellPromptSettings>(
+                    System.Text.Json.JsonSerializer.Serialize(promptSettings)),
+                FeatureIds = character.FeatureIds.ToArray()
+            };
+        }
+
         public bool HasCell => character != null && SelectedCell != null;
         public string CombinedPrompt => !HasCell ? "" : string.Join(", ",
             new[]

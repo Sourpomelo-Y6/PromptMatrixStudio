@@ -29,7 +29,7 @@ namespace PromptMatrixStudio.ViewModels
         {
             this.owner = owner;
             storagePath = StudioStorage.ResolveDataFile(path);
-            SaveTexts = new RelayCommand(Save, () => CanEdit);
+            SaveTexts = new RelayCommand(() => TrySave(), () => CanEdit);
             AddDialogue = new RelayCommand(() => Current.Dialogues.Add(new DialoguePattern()), () => CanEdit);
             RemoveDialogue = new RelayCommand<DialoguePattern>(pattern => Current.Dialogues.Remove(pattern),
                 pattern => CanEdit && pattern != null && Current.Dialogues.Contains(pattern));
@@ -84,22 +84,25 @@ namespace PromptMatrixStudio.ViewModels
             }
             Current = existing;
         }
-        private void Save()
+        public bool TrySave()
         {
+            if (!CanEdit) return false;
             try
             {
                 // Newly added characters and interactions need their IDs saved as well.
-                if (!owner.TrySave()) { Message = owner.Message; return; }
-                if (!owner.InteractionList.TrySave()) { Message = owner.InteractionList.Message; return; }
+                if (!owner.TrySave()) { Message = owner.Message; return false; }
+                if (!owner.InteractionList.TrySave()) { Message = owner.InteractionList.Message; return false; }
                 Directory.CreateDirectory(Path.GetDirectoryName(storagePath));
                 var temporaryPath = storagePath + ".tmp";
                 File.WriteAllText(temporaryPath, JsonSerializer.Serialize(entries.Values.ToList(), new JsonSerializerOptions { WriteIndented = true }));
                 File.Move(temporaryPath, storagePath, true);
                 Message = "すべての編集中セルの文章・項目の除外設定と、キャラクター・交流の設定を保存しました。";
+                return true;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
                 Message = "文章の保存に失敗しました：" + ex.Message;
+                return false;
             }
         }
     }

@@ -7,7 +7,7 @@ using System.Windows.Input;
 
 namespace PromptMatrixStudio.ViewModels
 {
-    public class ImageGenerationModel : ObservableObject
+    public partial class ImageGenerationModel : ObservableObject
     {
         private readonly MatrixModel matrix;
         private readonly string storagePath;
@@ -57,7 +57,8 @@ namespace PromptMatrixStudio.ViewModels
         }
         public ICommand SaveSettings { get; }
 
-        public ImageGenerationModel(MatrixModel matrix, string path)
+        public ImageGenerationModel(MatrixModel matrix, string path, Func<bool> projectSaver = null,
+            Services.ComfyGenerationClient generationClient = null)
         {
             this.matrix = matrix;
             storagePath = StudioStorage.ResolveDataFile(path);
@@ -71,6 +72,7 @@ namespace PromptMatrixStudio.ViewModels
                         ?? throw new InvalidDataException("画像生成の基礎設定が空です。");
                     basePositive = settings.BasePositive ?? "";
                     baseNegative = settings.BaseNegative ?? "";
+                    seed = settings.Seed ?? "0";
                     Message = "基礎設定を読み込みました。";
                 }
             }
@@ -81,6 +83,7 @@ namespace PromptMatrixStudio.ViewModels
                 Message = "基礎設定の読み込みに失敗しました。保存データを確認して再起動してください：" + ex.Message;
             }
 
+            InitializeGeneration(projectSaver, generationClient);
             matrix.PropertyChanged += (sender, args) =>
             {
                 if (args.PropertyName == nameof(MatrixModel.CombinedPrompt)
@@ -89,6 +92,7 @@ namespace PromptMatrixStudio.ViewModels
                     OnPropertyChanged(nameof(PositivePreview));
                     OnPropertyChanged(nameof(HasSelection));
                     OnPropertyChanged(nameof(SelectionMessage));
+                    CommandManager.InvalidateRequerySuggested();
                 }
             };
         }
@@ -99,7 +103,7 @@ namespace PromptMatrixStudio.ViewModels
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(storagePath));
-                var settings = new GenerationSettings { BasePositive = BasePositive, BaseNegative = BaseNegative };
+                var settings = new GenerationSettings { BasePositive = BasePositive, BaseNegative = BaseNegative, Seed = Seed };
                 var temporaryPath = storagePath + ".tmp";
                 File.WriteAllText(temporaryPath, JsonSerializer.Serialize(settings,
                     new JsonSerializerOptions { WriteIndented = true }));
@@ -116,6 +120,7 @@ namespace PromptMatrixStudio.ViewModels
 
         public class GenerationSettings
         {
+            public string Seed { get; set; } = "0";
             public string BasePositive { get; set; } = "";
             public string BaseNegative { get; set; } = "";
         }

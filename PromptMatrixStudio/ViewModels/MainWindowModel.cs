@@ -67,7 +67,7 @@ namespace PromptMatrixStudio.ViewModels
             Matrix = new MatrixModel(this);
             InteractionText = new InteractionTextModel(this, Path.Combine(Path.GetDirectoryName(storagePath), "cell-texts.json"));
             Matrix.BindTextModel(InteractionText);
-            ImageGeneration = new ImageGenerationModel(Matrix, Path.Combine(Path.GetDirectoryName(storagePath), "generation-settings.json"));
+            ImageGeneration = new ImageGenerationModel(Matrix, Path.Combine(Path.GetDirectoryName(storagePath), "generation-settings.json"), InteractionText.TrySave);
             try
             {
                 if (File.Exists(storagePath))
