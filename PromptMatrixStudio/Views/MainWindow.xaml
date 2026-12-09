@@ -185,7 +185,7 @@
                                     <TextBox Text="{Binding Matrix.SelectedCell.Action.Prompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" AutomationProperties.Name="行動プロンプト"/>
                                 </StackPanel>
                             </Grid>
-                            <TextBlock Text="合成結果：キャラクター ＋ 反応 ＋ 行動" Margin="0,12,0,4"/>
+                            <TextBlock Text="合成結果：キャラクター ＋ 特徴 ＋ 反応 ＋ 行動" Margin="0,12,0,4"/>
                             <TextBox Text="{Binding Matrix.CombinedPrompt, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MinHeight="80" AutomationProperties.Name="合成プロンプト"/>
                             <StackPanel Orientation="Horizontal" Margin="0,12,0,4">
                                 <Button Content="キャラクタープロンプトを保存" Command="{Binding SaveCharacters}" Padding="12,6" Margin="0,0,12,0"/>

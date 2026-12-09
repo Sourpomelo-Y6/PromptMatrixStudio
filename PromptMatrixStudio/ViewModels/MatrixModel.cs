@@ -2,6 +2,7 @@ using PromptMatrixStudio.Common;
 using PromptMatrixStudio.Models;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
 
@@ -20,6 +21,8 @@ namespace PromptMatrixStudio.ViewModels
         private readonly MainWindowModel owner;
         private Character character;
         private InteractionType interaction;
+        private readonly List<Feature> watchedFeatures = new List<Feature>();
+        private ObservableCollection<string> assignedFeatureIds;
         private readonly List<INotifyPropertyChanged> watched = new List<INotifyPropertyChanged>();
         public ObservableCollection<MatrixCell> Cells { get; } = new ObservableCollection<MatrixCell>();
         private MatrixCell selectedCell;
@@ -58,9 +61,12 @@ namespace PromptMatrixStudio.ViewModels
                 promptSettings?.IncludeHair != false ? character.HairPrompt : "",
                 promptSettings?.IncludeEyes != false ? character.EyesPrompt : "",
                 promptSettings?.IncludeChest != false ? character.ChestPrompt : "",
-                promptSettings?.IncludeBody != false ? character.BodyPrompt : "",
-                SelectedCell.Reaction.Prompt, SelectedCell.Action.Prompt
+                promptSettings?.IncludeBody != false ? character.BodyPrompt : ""
             }
+                .Concat(owner.FeatureList.Features
+                    .Where(feature => character.FeatureIds.Contains(feature.Id))
+                    .Select(feature => feature.ImagePrompt))
+                .Concat(new[] { SelectedCell.Reaction.Prompt, SelectedCell.Action.Prompt })
                 .Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()));
         public string Hint => character == null || interaction == null
             ? "キャラクターと交流を選択してください。" : "セルを選び、プロンプトを入力してください。保存は各保存ボタンで行います。";
@@ -70,7 +76,31 @@ namespace PromptMatrixStudio.ViewModels
             this.owner = owner;
             owner.PropertyChanged += OwnerChanged;
             owner.InteractionList.PropertyChanged += OwnerChanged;
+            owner.FeatureList.Features.CollectionChanged += FeatureCatalogChanged;
+            WatchFeatureCatalog();
             Synchronize();
+        }
+
+        private void FeatureCatalogChanged(object sender, NotifyCollectionChangedEventArgs e)
+        {
+            WatchFeatureCatalog();
+            RefreshPrompt();
+        }
+
+        private void WatchFeatureCatalog()
+        {
+            foreach (var feature in watchedFeatures) feature.PropertyChanged -= ItemChanged;
+            watchedFeatures.Clear();
+            foreach (var feature in owner.FeatureList.Features)
+            {
+                watchedFeatures.Add(feature);
+                feature.PropertyChanged += ItemChanged;
+            }
+        }
+
+        private void AssignedFeaturesChanged(object sender, NotifyCollectionChangedEventArgs e)
+        {
+            RefreshPrompt();
         }
         private void OwnerChanged(object sender, PropertyChangedEventArgs e)
         {
@@ -81,7 +111,10 @@ namespace PromptMatrixStudio.ViewModels
         {
             foreach (var item in watched) item.PropertyChanged -= ItemChanged;
             watched.Clear();
+            if (assignedFeatureIds != null) assignedFeatureIds.CollectionChanged -= AssignedFeaturesChanged;
             character = owner.SelectedCharacter;
+            assignedFeatureIds = character?.FeatureIds;
+            if (assignedFeatureIds != null) assignedFeatureIds.CollectionChanged += AssignedFeaturesChanged;
             interaction = owner.InteractionList.SelectedInteraction;
             Watch(character);
             if (interaction != null)
