@@ -24,6 +24,8 @@ namespace PromptMatrixStudio.ViewModels
         private readonly List<Feature> watchedFeatures = new List<Feature>();
         private ObservableCollection<string> assignedFeatureIds;
         private readonly List<INotifyPropertyChanged> watched = new List<INotifyPropertyChanged>();
+        public ObservableCollection<FeaturePromptChoice> FeaturePromptChoices { get; } =
+            new ObservableCollection<FeaturePromptChoice>();
         public ObservableCollection<MatrixCell> Cells { get; } = new ObservableCollection<MatrixCell>();
         private MatrixCell selectedCell;
         public MatrixCell SelectedCell
@@ -46,9 +48,18 @@ namespace PromptMatrixStudio.ViewModels
 
         private void SelectPromptSettings(InteractionTextModel textModel)
         {
-            if (promptSettings != null) promptSettings.PropertyChanged -= ItemChanged;
+            if (promptSettings != null)
+            {
+                promptSettings.PropertyChanged -= ItemChanged;
+                promptSettings.ExcludedFeatureIds.CollectionChanged -= ExcludedFeaturesChanged;
+            }
             promptSettings = textModel.Current?.PromptSettings;
-            if (promptSettings != null) promptSettings.PropertyChanged += ItemChanged;
+            if (promptSettings != null)
+            {
+                promptSettings.PropertyChanged += ItemChanged;
+                promptSettings.ExcludedFeatureIds.CollectionChanged += ExcludedFeaturesChanged;
+            }
+            RefreshFeaturePromptChoices();
             OnPropertyChanged(nameof(PromptSettings));
             RefreshPrompt();
         }
@@ -64,7 +75,8 @@ namespace PromptMatrixStudio.ViewModels
                 promptSettings?.IncludeBody != false ? character.BodyPrompt : ""
             }
                 .Concat(owner.FeatureList.Features
-                    .Where(feature => character.FeatureIds.Contains(feature.Id))
+                    .Where(feature => character.FeatureIds.Contains(feature.Id)
+                        && promptSettings?.ExcludedFeatureIds.Contains(feature.Id) != true)
                     .Select(feature => feature.ImagePrompt))
                 .Concat(new[] { SelectedCell.Reaction.Prompt, SelectedCell.Action.Prompt })
                 .Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()));
@@ -84,6 +96,7 @@ namespace PromptMatrixStudio.ViewModels
         private void FeatureCatalogChanged(object sender, NotifyCollectionChangedEventArgs e)
         {
             WatchFeatureCatalog();
+            RefreshFeaturePromptChoices();
             RefreshPrompt();
         }
 
@@ -98,8 +111,23 @@ namespace PromptMatrixStudio.ViewModels
             }
         }
 
+        private void RefreshFeaturePromptChoices()
+        {
+            FeaturePromptChoices.Clear();
+            if (character == null || promptSettings == null) return;
+            foreach (var feature in owner.FeatureList.Features.Where(f => character.FeatureIds.Contains(f.Id)))
+                FeaturePromptChoices.Add(new FeaturePromptChoice(feature, promptSettings));
+        }
+
+        private void ExcludedFeaturesChanged(object sender, NotifyCollectionChangedEventArgs e)
+        {
+            RefreshFeaturePromptChoices();
+            RefreshPrompt();
+        }
+
         private void AssignedFeaturesChanged(object sender, NotifyCollectionChangedEventArgs e)
         {
+            RefreshFeaturePromptChoices();
             RefreshPrompt();
         }
         private void OwnerChanged(object sender, PropertyChangedEventArgs e)

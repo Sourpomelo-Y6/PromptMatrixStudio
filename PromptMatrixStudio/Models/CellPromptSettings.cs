@@ -4,6 +4,9 @@ namespace PromptMatrixStudio.Models
 {
     public class CellPromptSettings : ObservableObject
     {
+        public System.Collections.ObjectModel.ObservableCollection<string> ExcludedFeatureIds { get; set; } =
+            new System.Collections.ObjectModel.ObservableCollection<string>();
+
         private bool includeCommon = true;
         private bool includeHair = true;
         private bool includeEyes = true;

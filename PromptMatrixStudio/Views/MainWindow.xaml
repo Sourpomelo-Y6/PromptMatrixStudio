@@ -185,6 +185,17 @@
                                     <TextBox Text="{Binding Matrix.SelectedCell.Action.Prompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" AutomationProperties.Name="行動プロンプト"/>
                                 </StackPanel>
                             </Grid>
+                            <StackPanel IsEnabled="{Binding InteractionText.CanEdit}" Margin="0,12,0,0">
+                                <TextBlock Text="このセルで生成に含める特徴"/>
+                                <ItemsControl ItemsSource="{Binding Matrix.FeaturePromptChoices}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <CheckBox Content="{Binding Feature.Name}" IsChecked="{Binding Included, Mode=TwoWay}"
+                                                      AutomationProperties.Name="{Binding Feature.Name, StringFormat=生成に含める特徴 {0}}" Margin="0,4"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
                             <TextBlock Text="合成結果：キャラクター ＋ 特徴 ＋ 反応 ＋ 行動" Margin="0,12,0,4"/>
                             <TextBox Text="{Binding Matrix.CombinedPrompt, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MinHeight="80" AutomationProperties.Name="合成プロンプト"/>
                             <StackPanel Orientation="Horizontal" Margin="0,12,0,4">
