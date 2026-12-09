@@ -28,12 +28,37 @@ namespace PromptMatrixStudio.ViewModels
             get => selectedCell;
             set { selectedCell = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasCell)); RefreshPrompt(); }
         }
+        private CellPromptSettings promptSettings;
+        public CellPromptSettings PromptSettings => promptSettings;
+
+        public void BindTextModel(InteractionTextModel textModel)
+        {
+            textModel.PropertyChanged += (sender, args) =>
+            {
+                if (args.PropertyName == nameof(InteractionTextModel.Current))
+                    SelectPromptSettings(textModel);
+            };
+            SelectPromptSettings(textModel);
+        }
+
+        private void SelectPromptSettings(InteractionTextModel textModel)
+        {
+            if (promptSettings != null) promptSettings.PropertyChanged -= ItemChanged;
+            promptSettings = textModel.Current?.PromptSettings;
+            if (promptSettings != null) promptSettings.PropertyChanged += ItemChanged;
+            OnPropertyChanged(nameof(PromptSettings));
+            RefreshPrompt();
+        }
+
         public bool HasCell => character != null && SelectedCell != null;
         public string CombinedPrompt => !HasCell ? "" : string.Join(", ",
             new[]
             {
-                character.Prompt, character.HairPrompt, character.EyesPrompt,
-                character.ChestPrompt, character.BodyPrompt,
+                promptSettings?.IncludeCommon != false ? character.Prompt : "",
+                promptSettings?.IncludeHair != false ? character.HairPrompt : "",
+                promptSettings?.IncludeEyes != false ? character.EyesPrompt : "",
+                promptSettings?.IncludeChest != false ? character.ChestPrompt : "",
+                promptSettings?.IncludeBody != false ? character.BodyPrompt : "",
                 SelectedCell.Reaction.Prompt, SelectedCell.Action.Prompt
             }
                 .Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()));

@@ -63,6 +63,7 @@ namespace PromptMatrixStudio.ViewModels
             SaveCharacters = new RelayCommand(() => TrySave(), () => !loadFailed && Characters.Count > 0);
             Matrix = new MatrixModel(this);
             InteractionText = new InteractionTextModel(this, Path.Combine(Path.GetDirectoryName(storagePath), "cell-texts.json"));
+            Matrix.BindTextModel(InteractionText);
             try
             {
                 if (File.Exists(storagePath))

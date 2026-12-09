@@ -12,6 +12,7 @@ namespace PromptMatrixStudio.Models
 
     public class CellText : ObservableObject
     {
+        public CellPromptSettings PromptSettings { get; set; } = new CellPromptSettings();
         public string CharacterId { get; set; }
         public string InteractionId { get; set; }
         public string ActionId { get; set; }

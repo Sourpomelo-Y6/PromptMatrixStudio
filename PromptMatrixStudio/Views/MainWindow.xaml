@@ -160,15 +160,20 @@
                                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
                                 <StackPanel Margin="0,0,8,0">
                                     <TextBlock Text="キャラクタープロンプト（全交流共通）" TextWrapping="Wrap"/>
-                                    <TextBlock Text="共通" Margin="0,6,0,2"/>
+                                    <CheckBox Content="共通を生成に含める" IsChecked="{Binding Matrix.PromptSettings.IncludeCommon, Mode=TwoWay}"
+                                              IsEnabled="{Binding InteractionText.CanEdit}" Margin="0,6,0,2" AutomationProperties.Name="共通を生成に含める"/>
                                     <TextBox Text="{Binding SelectedCharacter.Prompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="55" AutomationProperties.Name="Matrixキャラクタープロンプト 共通"/>
-                                    <TextBlock Text="髪型" Margin="0,6,0,2"/>
+                                    <CheckBox Content="髪型を生成に含める" IsChecked="{Binding Matrix.PromptSettings.IncludeHair, Mode=TwoWay}"
+                                              IsEnabled="{Binding InteractionText.CanEdit}" Margin="0,6,0,2" AutomationProperties.Name="髪型を生成に含める"/>
                                     <TextBox Text="{Binding SelectedCharacter.HairPrompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="55" AutomationProperties.Name="Matrixキャラクタープロンプト 髪型"/>
-                                    <TextBlock Text="目" Margin="0,6,0,2"/>
+                                    <CheckBox Content="目を生成に含める" IsChecked="{Binding Matrix.PromptSettings.IncludeEyes, Mode=TwoWay}"
+                                              IsEnabled="{Binding InteractionText.CanEdit}" Margin="0,6,0,2" AutomationProperties.Name="目を生成に含める"/>
                                     <TextBox Text="{Binding SelectedCharacter.EyesPrompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="55" AutomationProperties.Name="Matrixキャラクタープロンプト 目"/>
-                                    <TextBlock Text="胸" Margin="0,6,0,2"/>
+                                    <CheckBox Content="胸を生成に含める" IsChecked="{Binding Matrix.PromptSettings.IncludeChest, Mode=TwoWay}"
+                                              IsEnabled="{Binding InteractionText.CanEdit}" Margin="0,6,0,2" AutomationProperties.Name="胸を生成に含める"/>
                                     <TextBox Text="{Binding SelectedCharacter.ChestPrompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="55" AutomationProperties.Name="Matrixキャラクタープロンプト 胸"/>
-                                    <TextBlock Text="体型" Margin="0,6,0,2"/>
+                                    <CheckBox Content="体型を生成に含める" IsChecked="{Binding Matrix.PromptSettings.IncludeBody, Mode=TwoWay}"
+                                              IsEnabled="{Binding InteractionText.CanEdit}" Margin="0,6,0,2" AutomationProperties.Name="体型を生成に含める"/>
                                     <TextBox Text="{Binding SelectedCharacter.BodyPrompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="55" AutomationProperties.Name="Matrixキャラクタープロンプト 体型"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Margin="0,0,8,0">
@@ -184,10 +189,12 @@
                             <TextBox Text="{Binding Matrix.CombinedPrompt, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MinHeight="80" AutomationProperties.Name="合成プロンプト"/>
                             <StackPanel Orientation="Horizontal" Margin="0,12,0,4">
                                 <Button Content="キャラクタープロンプトを保存" Command="{Binding SaveCharacters}" Padding="12,6" Margin="0,0,12,0"/>
+                                <Button Content="セルの項目設定を保存" Command="{Binding InteractionText.SaveTexts}" Padding="12,6" Margin="0,0,12,0"/>
                                 <Button Content="交流のプロンプトを保存" Command="{Binding InteractionList.SaveInteractions}" Padding="12,6"/>
                             </StackPanel>
                             <TextBlock Text="{Binding Message}" TextWrapping="Wrap"/>
                             <TextBlock Text="{Binding InteractionList.Message}" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding InteractionText.Message}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>

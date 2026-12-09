@@ -43,7 +43,7 @@ namespace PromptMatrixStudio.ViewModels
                     {
                         if (entry == null || string.IsNullOrWhiteSpace(entry.CharacterId) || string.IsNullOrWhiteSpace(entry.InteractionId)
                             || !InteractionAction.Ids.Contains(entry.ActionId) || !InteractionReaction.Ids.Contains(entry.ReactionId)
-                            || entry.Dialogues == null || entry.Dialogues.Any(pattern => pattern == null)
+                            || entry.PromptSettings == null || entry.Dialogues == null || entry.Dialogues.Any(pattern => pattern == null)
                             || !entries.TryAdd(Key(entry), entry))
                             throw new InvalidDataException("文章データのIDやセリフが不正、または重複しています。");
                         entry.ImportLegacyDialogue();
@@ -91,7 +91,7 @@ namespace PromptMatrixStudio.ViewModels
                 var temporaryPath = storagePath + ".tmp";
                 File.WriteAllText(temporaryPath, JsonSerializer.Serialize(entries.Values.ToList(), new JsonSerializerOptions { WriteIndented = true }));
                 File.Move(temporaryPath, storagePath, true);
-                Message = "すべての編集中セルの文章と、キャラクター・交流の設定を保存しました。";
+                Message = "すべての編集中セルの文章・項目の除外設定と、キャラクター・交流の設定を保存しました。";
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
