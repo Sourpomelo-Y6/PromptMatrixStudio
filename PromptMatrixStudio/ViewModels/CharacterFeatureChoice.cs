@@ -14,6 +14,18 @@ namespace PromptMatrixStudio.ViewModels
             Feature = feature;
         }
 
+        public bool Preferred
+        {
+            get => character.PreferredFeatureIds.Contains(Feature.Id);
+            set
+            {
+                if (Preferred == value) return;
+                if (value) character.PreferredFeatureIds.Add(Feature.Id);
+                else character.PreferredFeatureIds.Remove(Feature.Id);
+                OnPropertyChanged();
+            }
+        }
+
         public bool Assigned
         {
             get => character.FeatureIds.Contains(Feature.Id);

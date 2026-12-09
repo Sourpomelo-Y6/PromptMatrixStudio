@@ -96,7 +96,10 @@ namespace PromptMatrixStudio.ViewModels
         {
             return character.FeatureIds != null
                 && character.FeatureIds.Distinct().Count() == character.FeatureIds.Count
-                && character.FeatureIds.All(id => FeatureList.Features.Any(feature => feature.Id == id));
+                && character.FeatureIds.All(id => FeatureList.Features.Any(feature => feature.Id == id))
+                && character.PreferredFeatureIds != null
+                && character.PreferredFeatureIds.Distinct().Count() == character.PreferredFeatureIds.Count
+                && character.PreferredFeatureIds.All(id => FeatureList.Features.Any(feature => feature.Id == id));
         }
 
         public bool TrySave()
@@ -120,7 +123,7 @@ namespace PromptMatrixStudio.ViewModels
             if (invalidFeatures != null)
             {
                 SelectedCharacter = invalidFeatures;
-                Message = "未登録または重複した特徴が設定されています。";
+                Message = "特徴または好みの特徴に、未登録または重複したIDが設定されています。";
                 return false;
             }
             if (!FeatureList.TrySave())

@@ -40,6 +40,27 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
+                                <StackPanel>
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding SelectedCharacter.CharacterType}" Value="customer_or_player">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+                                    <TextBlock Text="好みの特徴"/>
+                                    <ItemsControl ItemsSource="{Binding FeatureChoices}" Margin="0,4,0,16">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <CheckBox Content="{Binding Feature.Name}" IsChecked="{Binding Preferred, Mode=TwoWay}"
+                                                          AutomationProperties.Name="{Binding Feature.Name, StringFormat=好みの特徴 {0}}" Margin="0,4"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
                                 <TextBlock Text="キャラクタープロンプト"/>
                                 <TextBox Text="{Binding SelectedCharacter.Prompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" Margin="0,4,0,16" AutomationProperties.Name="キャラクタープロンプト"/>
                                 <TextBlock Text="外見"/>
