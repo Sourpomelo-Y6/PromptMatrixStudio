@@ -2,6 +2,7 @@ using PromptMatrixStudio.Common;
 using PromptMatrixStudio.Models;
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 
@@ -58,6 +59,43 @@ namespace PromptMatrixStudio.Services
                 .Select(folder => Path.Combine(folder, "candidate.json"))
                 .Where(File.Exists).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
             if (path == null) return null;
+            return ReadCandidate(path);
+        }
+
+        public IReadOnlyList<GenerationCandidate> LoadCompletedForCell(string characterId, string interactionId,
+            string actionId, string reactionId, out string[] warnings)
+        {
+            var result = new List<GenerationCandidate>();
+            var errors = new List<string>();
+            if (Directory.Exists(directory))
+            {
+                foreach (var folder in Directory.EnumerateDirectories(directory)
+                    .Where(path => Guid.TryParseExact(Path.GetFileName(path), "N", out _)))
+                {
+                    var path = Path.Combine(folder, "candidate.json");
+                    if (!File.Exists(path)) continue;
+                    try
+                    {
+                        var candidate = ReadCandidate(path);
+                        if (candidate.Status == "Completed" && candidate.CharacterId == characterId
+                            && candidate.InteractionId == interactionId && candidate.ActionId == actionId
+                            && candidate.ReactionId == reactionId)
+                            result.Add(candidate);
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException
+                        || ex is JsonException || ex is InvalidDataException || ex is ArgumentException)
+                    {
+                        errors.Add(Path.GetFileName(folder) + "：" + ex.Message);
+                    }
+                }
+            }
+            warnings = errors.ToArray();
+            return result.OrderByDescending(candidate => candidate.CreatedAt)
+                .ThenBy(candidate => candidate.Id, StringComparer.Ordinal).ToArray();
+        }
+
+        private GenerationCandidate ReadCandidate(string path)
+        {
             var candidate = JsonSerializer.Deserialize<GenerationCandidate>(File.ReadAllText(StudioStorage.ResolveDataFile(path)))
                 ?? throw new InvalidDataException("生成候補の保存データが空です。");
             if (Path.GetDirectoryName(path) != Folder(candidate)

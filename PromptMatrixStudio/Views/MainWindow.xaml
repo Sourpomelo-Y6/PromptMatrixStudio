@@ -311,6 +311,52 @@
                     </StackPanel>
                 </Grid>
             </TabItem>
+            <TabItem Header="生成画像一覧">
+                <Grid Margin="16">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="260"/><ColumnDefinition Width="24"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <StackPanel Grid.ColumnSpan="3" Margin="0,0,0,12">
+                        <WrapPanel>
+                            <TextBlock Text="キャラクター："/><TextBlock Text="{Binding SelectedCharacter.Name}" Margin="0,0,24,0"/>
+                            <TextBlock Text="交流："/><TextBlock Text="{Binding InteractionList.SelectedInteraction.Name}" Margin="0,0,24,0"/>
+                            <TextBlock Text="{Binding Matrix.SelectedCell.Label}"/>
+                        </WrapPanel>
+                    </StackPanel>
+                    <DockPanel Grid.Row="1">
+                        <Button DockPanel.Dock="Bottom" Content="再読込" Command="{Binding ImageGallery.RefreshCandidates}" Padding="12,6" Margin="0,12,0,0"/>
+                        <ListBox ItemsSource="{Binding ImageGallery.Candidates}" SelectedItem="{Binding ImageGallery.SelectedCandidate}"
+                                 HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="生成画像一覧">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="4,8">
+                                        <Image Source="{Binding Thumbnail}" Width="180" Height="120" Stretch="Uniform"/>
+                                        <TextBlock Text="{Binding CreatedAtLabel}" Margin="0,6,0,0"/>
+                                        <TextBlock Text="{Binding SeedLabel}"/>
+                                        <TextBlock Text="{Binding ImageError}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                    <ScrollViewer Grid.Row="1" Grid.Column="2" VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <Image Source="{Binding ImageGallery.Preview}" MaxHeight="500" Stretch="Uniform" AutomationProperties.Name="生成候補の拡大画像"/>
+                            <TextBlock Text="{Binding ImageGallery.PreviewMessage}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                            <StackPanel IsEnabled="{Binding ImageGallery.HasSelection}" Margin="0,12,0,0">
+                                <TextBlock Text="生成日時"/>
+                                <TextBlock Text="{Binding ImageGallery.SelectedCandidate.CreatedAtLabel}" Margin="0,4,0,12"/>
+                                <TextBlock Text="seed"/>
+                                <TextBox Text="{Binding ImageGallery.SelectedCandidate.Candidate.Seed, Mode=OneWay}" IsReadOnly="True" Margin="0,4,0,12" AutomationProperties.Name="候補のseed"/>
+                                <TextBlock Text="使用ポジティブプロンプト"/>
+                                <TextBox Text="{Binding ImageGallery.SelectedCandidate.Candidate.Positive, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="90" Margin="0,4,0,12" AutomationProperties.Name="候補のポジティブプロンプト"/>
+                                <TextBlock Text="使用ネガティブプロンプト"/>
+                                <TextBox Text="{Binding ImageGallery.SelectedCandidate.Candidate.Negative, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="70" Margin="0,4,0,12" AutomationProperties.Name="候補のネガティブプロンプト"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <TextBlock Grid.Row="2" Grid.ColumnSpan="3" Text="{Binding ImageGallery.Message}" TextWrapping="Wrap" Margin="0,12,0,0"/>
+                </Grid>
+            </TabItem>
             <TabItem Header="設定">
                 <StackPanel Margin="24" MaxWidth="600" HorizontalAlignment="Left">
                     <TextBlock Text="テーマ" FontSize="20" Margin="0,0,0,12"/>
