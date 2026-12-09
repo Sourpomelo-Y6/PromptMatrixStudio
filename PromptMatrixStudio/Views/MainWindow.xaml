@@ -45,6 +45,30 @@
                     <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Text="{Binding Message}" TextWrapping="Wrap" Margin="0,16,0,0"/>
                 </Grid>
             </TabItem>
+            <TabItem Header="特徴一覧" DataContext="{Binding FeatureList}">
+                <Grid Margin="16">
+                    <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="260"/><ColumnDefinition Width="24"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="特徴" FontSize="18" Margin="0,0,0,12"/>
+                        <Button DockPanel.Dock="Bottom" Content="追加" Command="{Binding AddFeature}" Padding="12,6" Margin="0,12,0,0"/>
+                        <ListBox ItemsSource="{Binding Features}" SelectedItem="{Binding SelectedFeature}" DisplayMemberPath="Name" AutomationProperties.Name="特徴一覧"/>
+                    </DockPanel>
+                    <DockPanel Grid.Column="2">
+                        <Button DockPanel.Dock="Bottom" Content="保存" Command="{Binding SaveFeatures}" HorizontalAlignment="Right" Padding="24,8" Margin="0,12,0,0"/>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel IsEnabled="{Binding HasSelection}">
+                                <TextBlock Text="特徴の設定" FontSize="20" Margin="0,0,0,16"/>
+                                <TextBlock Text="特徴名"/>
+                                <TextBox Text="{Binding SelectedFeature.Name, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,16" AutomationProperties.Name="特徴名"/>
+                                <TextBlock Text="画像用追加プロンプト（任意）"/>
+                                <TextBox Text="{Binding SelectedFeature.ImagePrompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="120" Margin="0,4,0,16" AutomationProperties.Name="特徴の画像用追加プロンプト"/>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </DockPanel>
+                    <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Text="{Binding Message}" TextWrapping="Wrap" Margin="0,16,0,0"/>
+                </Grid>
+            </TabItem>
             <TabItem Header="交流一覧" DataContext="{Binding InteractionList}">
                 <Grid Margin="16">
                     <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>

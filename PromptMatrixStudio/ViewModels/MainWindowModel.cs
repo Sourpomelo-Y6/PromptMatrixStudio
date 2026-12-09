@@ -19,6 +19,7 @@ namespace PromptMatrixStudio.ViewModels
                 new KeyValuePair<string, string>(Character.EmployeeType, "従業員"),
                 new KeyValuePair<string, string>(Character.CustomerOrPlayerType, "客、またはプレイヤー")
             };
+        public FeatureListModel FeatureList { get; }
         public MatrixModel Matrix { get; }
         public InteractionListModel InteractionList { get; }
         private readonly string storagePath;
@@ -41,6 +42,7 @@ namespace PromptMatrixStudio.ViewModels
         public MainWindowModel(string path)
         {
             storagePath = StudioStorage.ResolveDataFile(path);
+            FeatureList = new FeatureListModel(Path.Combine(Path.GetDirectoryName(storagePath), "features.json"));
             InteractionList = new InteractionListModel(Path.Combine(Path.GetDirectoryName(storagePath), "interaction-types.json"));
             AddCharacter = new RelayCommand(() =>
             {
