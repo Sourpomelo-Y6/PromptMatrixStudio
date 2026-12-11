@@ -1,0 +1,66 @@
+using System;
+using System.Collections.Generic;
+using System.Text.Json.Serialization;
+
+namespace PromptMatrixStudio.Models
+{
+    public class GamePackage
+    {
+        [JsonPropertyName("schema_version")] public int SchemaVersion { get; set; }
+        [JsonPropertyName("default_language")] public string DefaultLanguage { get; set; }
+        [JsonPropertyName("scope")] public PackageScope Scope { get; set; }
+        [JsonPropertyName("features")] public List<PackageFeature> Features { get; set; }
+        [JsonPropertyName("characters")] public List<PackageCharacter> Characters { get; set; }
+        [JsonPropertyName("interaction_types")] public List<PackageInteraction> Interactions { get; set; }
+        [JsonPropertyName("scenes")] public List<PackageScene> Scenes { get; set; }
+    }
+    public class PackageScope
+    {
+        [JsonPropertyName("mode")] public string Mode { get; set; }
+        [JsonPropertyName("cells")] public List<PackageCell> Cells { get; set; }
+    }
+    public class PackageCell
+    {
+        [JsonPropertyName("character_id")] public string CharacterId { get; set; }
+        [JsonPropertyName("interaction_type_id")] public string InteractionId { get; set; }
+        [JsonPropertyName("action_id")] public string ActionId { get; set; }
+        [JsonPropertyName("reaction_id")] public string ReactionId { get; set; }
+        [JsonIgnore] public string Key => System.Text.Json.JsonSerializer.Serialize(new[] { CharacterId, InteractionId, ActionId, ReactionId });
+    }
+    public class PackageScene : PackageCell
+    {
+        [JsonPropertyName("variants")] public List<PackageVariant> Variants { get; set; }
+    }
+    public class PackageVariant
+    {
+        [JsonPropertyName("id")] public string Id { get; set; }
+        [JsonPropertyName("image")] public string Image { get; set; }
+        [JsonPropertyName("dialogue")] public Dictionary<string, string> Dialogue { get; set; }
+        [JsonPropertyName("narration")] public Dictionary<string, string> Narration { get; set; }
+    }
+    public class PackageFeature
+    {
+        [JsonPropertyName("feature_id")] public string Id { get; set; }
+        [JsonPropertyName("name")] public string Name { get; set; }
+    }
+    public class PackageCharacter
+    {
+        [JsonPropertyName("character_id")] public string Id { get; set; }
+        [JsonPropertyName("name")] public string Name { get; set; }
+        [JsonPropertyName("character_type")] public string CharacterType { get; set; }
+        [JsonPropertyName("feature_ids")] public List<string> FeatureIds { get; set; }
+        [JsonPropertyName("preferred_feature_ids")] public List<string> PreferredFeatureIds { get; set; }
+    }
+    public class PackageInteraction
+    {
+        [JsonPropertyName("interaction_type_id")] public string Id { get; set; }
+        [JsonPropertyName("name")] public string Name { get; set; }
+        [JsonPropertyName("actions")] public List<PackageLabel> Actions { get; set; }
+        [JsonPropertyName("reactions")] public List<PackageLabel> Reactions { get; set; }
+    }
+    public class PackageLabel
+    {
+        [JsonPropertyName("id")] public string Id { get; set; }
+        [JsonPropertyName("name")] public string Name { get; set; }
+    }
+}

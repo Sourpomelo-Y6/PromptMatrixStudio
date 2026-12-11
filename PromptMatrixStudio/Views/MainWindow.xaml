@@ -388,6 +388,37 @@
                     <TextBlock Grid.Row="2" Grid.ColumnSpan="3" Text="{Binding ImageGallery.Message}" TextWrapping="Wrap" Margin="0,12,0,0"/>
                 </Grid>
             </TabItem>
+            <TabItem Header="データ出力">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="24">
+                        <TextBlock Text="選択セルの部分出力" FontSize="20" Margin="0,0,0,12"/>
+                        <WrapPanel Margin="0,0,0,12">
+                            <TextBlock Text="{Binding SelectedCharacter.Name}" Margin="0,0,20,0"/>
+                            <TextBlock Text="{Binding InteractionList.SelectedInteraction.Name}" Margin="0,0,20,0"/>
+                            <TextBlock Text="{Binding Matrix.SelectedCell.Label}"/>
+                        </WrapPanel>
+                        <TextBlock Text="交流Matrixで選択した1セルの、採用時に保存した画像・セリフ・描写文を出力します。" TextWrapping="Wrap"/>
+                        <TextBlock Text="登録済みの全キャラクターの種類・特徴・好みと、選択した交流の有効な行動・反応を含みます。未収録セルとゲームの進行ルールは含みません。" TextWrapping="Wrap" Margin="0,4,0,12"/>
+                        <Image Source="{Binding DataExport.Preview}" MaxHeight="320" Stretch="Uniform" HorizontalAlignment="Left" AutomationProperties.Name="出力する採用画像"/>
+                        <TextBlock Text="採用済みセリフ" Margin="0,12,0,4"/>
+                        <TextBox Text="{Binding DataExport.Adoption.Dialogue, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="60" AutomationProperties.Name="出力する採用セリフ"/>
+                        <TextBlock Text="採用済み描写文" Margin="0,12,0,4"/>
+                        <TextBox Text="{Binding DataExport.Adoption.Narration, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="60" AutomationProperties.Name="出力する採用描写文"/>
+                        <TextBlock Text="出力先フォルダー" Margin="0,16,0,4"/>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="参照…" Command="{Binding DataExport.ChooseDirectory}" Padding="12,6" Margin="8,0,0,0"/>
+                            <TextBox Text="{Binding DataExport.OutputDirectory, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="パッケージ出力先"/>
+                        </DockPanel>
+                        <TextBlock Text="指定先に新しいcell-日時-IDフォルダーを作成します。manifest.jsonとimagesフォルダーを一緒に移動できます。" TextWrapping="Wrap" Margin="0,6,0,12"/>
+                        <WrapPanel>
+                            <Button Content="不足を検査・画像を再読込" Command="{Binding DataExport.CheckData}" Padding="12,6" Margin="0,0,8,0"/>
+                            <Button Content="選択セルを出力" Command="{Binding DataExport.ExportCell}" Padding="12,6"/>
+                        </WrapPanel>
+                        <TextBlock Text="{Binding DataExport.Message}" TextWrapping="Wrap" Margin="0,12,0,0"/>
+                        <TextBox Text="{Binding DataExport.LastExportDirectory, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.Name="直前に出力したパッケージ"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
             <TabItem Header="設定">
                 <StackPanel Margin="24" MaxWidth="600" HorizontalAlignment="Left">
                     <TextBlock Text="テーマ" FontSize="20" Margin="0,0,0,12"/>

@@ -1,0 +1,63 @@
+# データ出力：1セル部分パッケージ
+
+2026-12-11実装。PromptMatrixStudioの「データ出力」タブは、交流Matrixで選択した1セルについて、採用済みの画像1枚・セリフ1件・描写文1件を出力する。全件出力・デモプレイ・Unityでの再生は今後の段階で扱う。
+
+## 操作
+
+1. キャラクター一覧と交流一覧で対象を選び、交流Matrixでセルを選択する。
+2. 生成画像一覧で画像と文章を採用する。出力は採用時に保存した文章を使う。交流文章を後で編集した場合は、必要に応じて採用し直す。
+3. データ出力タブで採用画像と文章を確認し、出力先フォルダーを入力するか「参照…」で選択する。
+4. 「不足を検査・画像を再読込」で検査し、「選択セルを出力」を押す。出力時も再検査するため、検査後に画像が消えていた場合は出力しない。
+5. 指定先の新しい `cell-yyyyMMdd-HHmmss-ID` フォルダーに `manifest.json` と `images/image.png` が作成される。画面下に完成したフォルダーのパスを表示する。このフォルダー全体を移動・配布する。
+
+出力ごとに新規フォルダーを作り、以前の出力は上書きしない。一時フォルダーに書き込んでパッケージ単独での読込検査を行い、成功後に完成フォルダー名へ変更する。失敗時は今回の一時フォルダーだけを削除し、既存の出力を保持する。制作データへの変更やComfyUIへの送信は行わない。
+
+## 現行のJSON契約
+
+以前のv1案に、交流の種類を含む4つのID、収録範囲と参加者の定義を具体化したもの。現行の制作ツールと共通読込処理は、**版1・既定言語ja・部分出力1セル・採用1組**に対応する。旧SceneMatrixStudioのサンプル形式との互換読込は今回の対象外。将来の全件出力・複数候補・ルール定義の追加時には、読込側の対応範囲と版の扱いを改めて定義する。
+
+| 項目 | 内容 |
+|---|---|
+| `schema_version` / `default_language` | 必須。現在は `1` / `ja`。 |
+| `scope.mode` / `scope.cells` | `partial` と収録する1セルの4つのID。未収録セルには素材があると見なさない。 |
+| `features` | 登録済みの全特徴の `feature_id`, `name`。画像用プロンプトは収録しない。 |
+| `characters` | 登録済みの全キャラクターの `character_id`, `name`, `character_type`, `feature_ids`, `preferred_feature_ids`。2つの役割の参加者選択に使える定義を渡す。 |
+| `interaction_types` | 選択した交流の `interaction_type_id`, `name`, 有効な `actions` と全 `reactions`。各行動・反応は `id`, `name`。 |
+| `scenes` | 収録セルの `character_id`, `interaction_type_id`, `action_id`, `reaction_id` と `variants`。 |
+| `variants` | 採用1組。`id` は採用した候補ID、`image` は `images/image.png`、`dialogue.ja` と `narration.ja` は採用時の日本語文章。 |
+
+キャラクターの種類は `employee` または `customer_or_player`。素材検索は従業員等の制作対象キャラクターのIDと交流・行動・反応IDを使う。参加者の定義を含むことと、そのキャラクターの全素材を収録することは別であり、収録素材は常に `scope.cells` に限られる。作品ID・ゲームの反応判定・終了条件・成長などのルールは未収録で、このパッケージだけで通常プレイを開始する段階ではない。
+
+manifestはUTF-8。画像パスはmanifestがあるフォルダーを基準とする相対パス。採用画像をPNGとしてコピーするため、制作フォルダーや生成先の絶対パスに依存しない。生成プロンプト・ワークフロー・seed・サーバーURL・非採用候補・未採用の文章パターンは収録しない。
+
+## 検査と読込
+
+選択と保存対象の4つのID、採用候補の完了状態と所属セル、採用画像の存在・デコード、採用文章の不足を検査する。登録済みのキャラクター・特徴・交流・行動・反応のID重複、未登録特徴への参照、不正なキャラクター種類も検査する。問題は対象のキャラクター名・交流名・セル名とともに画面に表示する。
+
+`GamePackageStorage.Load(パッケージフォルダー)` は制作データを参照せずmanifestと画像を検査する共通読込処理。版・言語・収録範囲・ID参照・文章・相対画像パス・画像実体を確認する。絶対パス、親への遡及、パッケージ内の画像経路にあるリンクは受け付けない。読込結果の `Scenes` から4つのIDで検索し、同じ `Variants` 要素の画像と文章を表示する。
+
+Debugビルド後、WindowsのPowerShell 7で最小の読込確認ができる。DLL参照の基準はリポジトリのルート。
+
+```powershell
+Add-Type -AssemblyName PresentationFramework
+Add-Type -Path ./PromptMatrixStudio/bin/Debug/net5.0-windows/PromptMatrixStudio.dll
+$folder = 'C:/作品/cell-出力したフォルダー'
+$package = [PromptMatrixStudio.Services.GamePackageStorage]::Load($folder)
+$scene = $package.Scenes[0] # 収録された4つのIDのセル
+$variant = $scene.Variants[0]
+$variant.Dialogue['ja']
+$variant.Narration['ja']
+$image = [PromptMatrixStudio.Services.GamePackageStorage]::ResolveImage($folder, $variant.Image)
+[PromptMatrixStudio.Services.GamePackageStorage]::ReadImage($image)
+```
+
+Unityへの組み込みは別作業。WPF依存の画像デコードをUnityの画像読込に置き換え、同じmanifestと相対パス契約に従う。
+
+## 再現可能な検証
+
+```powershell
+dotnet build PromptMatrixStudio.sln -c Debug --no-restore
+pwsh -NoProfile -Sta -File Tests/VerifyDataExport.ps1
+```
+
+検証は `TestResults/Export-ID` の一時データで行い、実ユーザーの制作データを変更しない。採用した候補だけの収録、編集前の採用文章、役割・特徴・好み、再読込、出力先を移動した後の画像と日本語文、各種不足と不正参照、再出力時の既存データ保持、出力失敗時の一時フォルダー除去を確認する。ライト・ダークの画面もオフスクリーンで描画する。結果JSONと画面PNGは同じ検証フォルダーへ保存され、Git管理対象外。フォルダー選択ダイアログの手動操作とUnityでの読込は、この自動検証には含まない。
