@@ -419,6 +419,50 @@
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
+            <TabItem Header="デモプレイ">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="24">
+                        <TextBlock Text="出力パッケージのデモプレイ" FontSize="20" Margin="0,0,0,12"/>
+                        <TextBlock Text="検証用：収録セルの反応に固定し、1回の行動で終了します。" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="参照…" Command="{Binding DemoPlay.ChoosePackage}" Padding="12,6" Margin="8,0,0,0"/>
+                            <Button DockPanel.Dock="Right" Content="読込" Command="{Binding DemoPlay.LoadPackage}" Padding="12,6" Margin="8,0,0,0"/>
+                            <TextBox Text="{Binding DemoPlay.ManifestPath, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="デモ用manifest.json"/>
+                        </DockPanel>
+                        <TextBlock Text="{Binding DemoPlay.LoadedManifestPath}" TextWrapping="Wrap" Margin="0,6,0,12"/>
+                        <Grid IsEnabled="{Binding DemoPlay.IsChoosing}">
+                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                            <StackPanel><TextBlock Text="従業員"/><ComboBox ItemsSource="{Binding DemoPlay.Employees}" SelectedItem="{Binding DemoPlay.SelectedEmployee}" DisplayMemberPath="Name" Margin="0,4,0,0" AutomationProperties.Name="デモの従業員"/></StackPanel>
+                            <StackPanel Grid.Column="2"><TextBlock Text="客、またはプレイヤー"/><ComboBox ItemsSource="{Binding DemoPlay.Customers}" SelectedItem="{Binding DemoPlay.SelectedCustomer}" DisplayMemberPath="Name" Margin="0,4,0,0" AutomationProperties.Name="デモの客またはプレイヤー"/></StackPanel>
+                            <StackPanel Grid.Column="4"><TextBlock Text="交流"/><ComboBox ItemsSource="{Binding DemoPlay.Interactions}" SelectedItem="{Binding DemoPlay.SelectedInteraction}" DisplayMemberPath="Name" Margin="0,4,0,0" AutomationProperties.Name="デモの交流"/></StackPanel>
+                        </Grid>
+                        <WrapPanel Margin="0,12,0,0"><TextBlock Text="好みと一致した特徴："/><TextBlock Text="{Binding DemoPlay.MatchingFeatures}"/></WrapPanel>
+                        <TextBlock Text="{Binding DemoPlay.SelectionStatus}" TextWrapping="Wrap" Margin="0,6,0,12"/>
+                        <WrapPanel>
+                            <Button Content="開始" Command="{Binding DemoPlay.Start}" Padding="12,6" Margin="0,0,8,0"/>
+                            <Button Content="交流を終える" Command="{Binding DemoPlay.Finish}" Padding="12,6" Margin="0,0,8,0"/>
+                            <Button Content="同じ組でもう一度" Command="{Binding DemoPlay.Replay}" Padding="12,6" Margin="0,0,8,0"/>
+                            <Button Content="参加者を選び直す" Command="{Binding DemoPlay.ChooseParticipants}" Padding="12,6"/>
+                        </WrapPanel>
+                        <TextBlock Text="{Binding DemoPlay.SessionStatus}" FontSize="16" Margin="0,16,0,8"/>
+                        <ItemsControl ItemsSource="{Binding DemoPlay.AvailableActions}" IsEnabled="{Binding DemoPlay.IsPlaying}">
+                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate><DataTemplate>
+                                <Button Content="{Binding Name}" Command="{Binding DataContext.DemoPlay.PlayAction, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" Padding="12,6" Margin="0,0,8,8"/>
+                            </DataTemplate></ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <WrapPanel Margin="0,8,0,8">
+                            <TextBlock Text="{Binding DemoPlay.ResultAction}" Margin="0,0,12,0"/><TextBlock Text="{Binding DemoPlay.ResultReaction}" Margin="0,0,12,0"/>
+                            <TextBlock Text="行動回数："/><TextBlock Text="{Binding DemoPlay.TurnCount}"/>
+                        </WrapPanel>
+                        <Image Source="{Binding DemoPlay.ResultImage}" MaxHeight="400" Stretch="Uniform" HorizontalAlignment="Left" AutomationProperties.Name="デモの採用画像"/>
+                        <TextBlock Text="{Binding DemoPlay.SpeakerName}" FontSize="16" Margin="0,12,0,4"/>
+                        <TextBox Text="{Binding DemoPlay.ResultDialogue, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="55" AutomationProperties.Name="デモのセリフ"/>
+                        <TextBox Text="{Binding DemoPlay.ResultNarration, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="55" Margin="0,8,0,0" AutomationProperties.Name="デモの描写文"/>
+                        <TextBlock Text="{Binding DemoPlay.Message}" TextWrapping="Wrap" Margin="0,12,0,0"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
             <TabItem Header="設定">
                 <StackPanel Margin="24" MaxWidth="600" HorizontalAlignment="Left">
                     <TextBlock Text="テーマ" FontSize="20" Margin="0,0,0,12"/>

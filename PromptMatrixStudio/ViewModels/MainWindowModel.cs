@@ -12,6 +12,7 @@ namespace PromptMatrixStudio.ViewModels
 {
     public class MainWindowModel : ObservableObject
     {
+        public DemoPlayModel DemoPlay { get; } = new DemoPlayModel();
         public DataExportModel DataExport { get; }
         public ImageGalleryModel ImageGallery { get; }
         public ImageGenerationModel ImageGeneration { get; }
