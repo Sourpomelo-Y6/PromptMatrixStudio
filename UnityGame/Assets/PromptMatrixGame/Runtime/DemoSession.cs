@@ -1,0 +1,95 @@
+using System;
+using System.IO;
+using System.Linq;
+using UnityEngine;
+
+namespace PromptMatrixGame
+{
+    public enum PlayState { Selection, Playing, Result, Finished }
+    public sealed class DemoSession : IDisposable
+    {
+        private Package package;
+        private string directory;
+        public Character[] Employees { get; private set; } = Array.Empty<Character>();
+        public Character[] Customers { get; private set; } = Array.Empty<Character>();
+        public Interaction[] Interactions { get; private set; } = Array.Empty<Interaction>();
+        public Character Employee { get; private set; }
+        public Character Customer { get; private set; }
+        public Interaction Interaction { get; private set; }
+        public Label[] AvailableActions => package == null || Employee == null || Interaction == null ? Array.Empty<Label>()
+            : Interaction.actions.Where(a => package.scenes.Any(s => s.character_id == Employee.character_id && s.interaction_type_id == Interaction.interaction_type_id && s.action_id == a.id)).ToArray();
+        public PlayState State { get; private set; }
+        public string ManifestPath { get; private set; }
+        public string Message { get; private set; } = "出力済みのmanifest.jsonを指定してください。";
+        public bool HasPackage => package != null;
+        public bool CanStart => HasPackage && State == PlayState.Selection && Employees.Contains(Employee) && Customers.Contains(Customer) && Interactions.Contains(Interaction) && AvailableActions.Length > 0;
+        public string SelectionStatus => !HasPackage ? "パッケージ未読込"
+            : Employees.Length == 0 ? "従業員が不足しています。"
+            : Customers.Length == 0 ? "客、またはプレイヤーが不足しています。"
+            : Employee == null || Customer == null || Interaction == null ? "参加者と交流を選んでください。"
+            : AvailableActions.Length == 0 ? "選択した従業員・交流のセルは未収録です。" : "収録された行動を1回選択できます。";
+        public string MatchingFeatures => package == null || Employee == null || Customer == null ? ""
+            : string.Join("、", package.features.Where(f => Employee.feature_ids.Contains(f.feature_id) && Customer.preferred_feature_ids.Contains(f.feature_id)).Select(f => f.name).DefaultIfEmpty("なし"));
+        public Texture2D Image { get; private set; }
+        public Scene ResultCell { get; private set; }
+        public Variant ResultVariant { get; private set; }
+        public string ActionName { get; private set; }
+        public string ReactionName { get; private set; }
+        public int TurnCount { get; private set; }
+        public bool Load(string path)
+        {
+            Dispose(); package = null; directory = null; ManifestPath = null;
+            Employees = Array.Empty<Character>(); Customers = Array.Empty<Character>(); Interactions = Array.Empty<Interaction>();
+            Employee = null; Customer = null; Interaction = null; State = PlayState.Selection;
+            try
+            {
+                var full = PackageReader.Resolve(path);
+                var loaded = PackageReader.Load(full);
+                package = loaded; directory = Path.GetDirectoryName(full); ManifestPath = full;
+                Employees = loaded.characters.Where(c => c.character_type == "employee").ToArray();
+                Customers = loaded.characters.Where(c => c.character_type == "customer_or_player").ToArray();
+                Interactions = loaded.interaction_types;
+                Employee = Employees.FirstOrDefault(c => loaded.scenes.Any(s => s.character_id == c.character_id)) ?? Employees.FirstOrDefault();
+                Customer = Customers.FirstOrDefault(); Interaction = Interactions.FirstOrDefault();
+                Message = "1セル部分パッケージを読み込みました。"; return true;
+            }
+            catch (Exception ex) when (PackageReader.IsDataError(ex)) { Message = "読込失敗：" + path + "／" + ex.Message; return false; }
+        }
+        public bool Select(Character employee, Character customer, Interaction interaction)
+        {
+            if (!HasPackage || State != PlayState.Selection || !Employees.Contains(employee) || !Customers.Contains(customer) || !Interactions.Contains(interaction)) return false;
+            Employee = employee; Customer = customer; Interaction = interaction; return true;
+        }
+        public bool Start()
+        {
+            if (!CanStart) { Message = SelectionStatus; return false; }
+            ClearResult(); State = PlayState.Playing; Message = "収録済みの行動を選んでください。"; return true;
+        }
+        public bool Play(string actionId)
+        {
+            if (State != PlayState.Playing || !AvailableActions.Any(a => a.id == actionId)) return false;
+            var scene = package.scenes.Single(s => s.character_id == Employee.character_id && s.interaction_type_id == Interaction.interaction_type_id && s.action_id == actionId);
+            try
+            {
+                var variant = scene.variants[0];
+                var image = PackageReader.ReadImage(PackageReader.ImagePath(directory, variant.image));
+                Image = image; ResultCell = scene; ResultVariant = variant;
+                ActionName = Interaction.actions.Single(a => a.id == scene.action_id).name;
+                ReactionName = Interaction.reactions.Single(r => r.id == scene.reaction_id).name;
+                TurnCount = 1; State = PlayState.Result; Message = "収録セルの固定反応を表示しています。"; return true;
+            }
+            catch (Exception ex) when (PackageReader.IsDataError(ex))
+            {
+                Message = Employee.name + "／" + Interaction.name + "／" + actionId + "／" + scene.reaction_id + "：素材不足。行動回数は進めていません。" + ex.Message; return false;
+            }
+        }
+        public bool Finish() { if (State != PlayState.Result) return false; State = PlayState.Finished; Message = "1回の交流を終了しました。"; return true; }
+        public bool Replay() { if (State != PlayState.Finished) return false; ClearResult(); State = PlayState.Playing; Message = "同じ組で新しい交流を開始しました。"; return true; }
+        public void ChooseParticipants() { ClearResult(); State = PlayState.Selection; Message = "参加者を選び直してください。"; }
+        private void ClearResult()
+        {
+            PackageReader.ReleaseImage(Image); Image = null; ResultCell = null; ResultVariant = null; ActionName = null; ReactionName = null; TurnCount = 0;
+        }
+        public void Dispose() { ClearResult(); }
+    }
+}

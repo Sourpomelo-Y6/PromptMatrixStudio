@@ -1,0 +1,217 @@
+using System;
+using System.Collections;
+using System.IO;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+namespace PromptMatrixGame
+{
+    public sealed class GameScreen : MonoBehaviour
+    {
+        private readonly DemoSession session = new DemoSession();
+        private Font font;
+        private InputField manifest;
+        private Text loadedPath;
+        private RectTransform choices, result;
+        private Camera cameraView;
+        private readonly Color panelColor = new Color(0.14f, 0.17f, 0.22f);
+        private IEnumerator Start()
+        {
+            Application.runInBackground = true;
+            font = Font.CreateDynamicFontFromOSFont(new[] { "Yu Gothic", "Meiryo", "Noto Sans CJK JP" }, 18);
+            BuildScreen();
+            var args = Environment.GetCommandLineArgs();
+            manifest.text = Argument(args, "--manifest");
+            if (!string.IsNullOrWhiteSpace(manifest.text)) session.Load(manifest.text);
+            var report = Argument(args, "--verify-report");
+            if (!string.IsNullOrWhiteSpace(report))
+            {
+                var passed = false;
+                try { Verification.Run(manifest.text, Argument(args, "--oracle"), report, session); passed = true; }
+                catch (Exception ex) { Debug.LogException(ex); Application.Quit(1); }
+                if (!passed) yield break;
+                Refresh();
+                var controlsPassed = false;
+                try { VerifyButtons(Path.Combine(Path.GetDirectoryName(report), "unity-ui-report.json")); controlsPassed = true; }
+                catch (Exception ex) { Debug.LogException(ex); Application.Quit(1); }
+                if (!controlsPassed) yield break;
+                yield return null;
+                Canvas.ForceUpdateCanvases();
+                LayoutRebuilder.ForceRebuildLayoutImmediate(choices);
+                LayoutRebuilder.ForceRebuildLayoutImmediate(result);
+                yield return null;
+                var capture = Argument(args, "--capture");
+                var captured = false;
+                try { Capture(capture); captured = true; }
+                catch (Exception ex) { Debug.LogException(ex); Application.Quit(1); }
+                if (captured) Application.Quit(0);
+            }
+            else Refresh();
+        }
+        public static string Argument(string[] args, string key)
+        {
+            var index = Array.IndexOf(args, key); return index >= 0 && index + 1 < args.Length ? args[index + 1] : "";
+        }
+        private RectTransform Rect(string name, Transform parent, float x, float y, float width, float height)
+        {
+            var rect = new GameObject(name, typeof(RectTransform)).GetComponent<RectTransform>();
+            rect.SetParent(parent, false); rect.anchorMin = rect.anchorMax = new Vector2(0, 1); rect.pivot = new Vector2(0, 1);
+            rect.anchoredPosition = new Vector2(x, -y); rect.sizeDelta = new Vector2(width, height); return rect;
+        }
+        private void Stretch(RectTransform rect)
+        {
+            rect.anchorMin = Vector2.zero; rect.anchorMax = Vector2.one; rect.offsetMin = rect.offsetMax = Vector2.zero;
+        }
+        private Text Label(RectTransform rect, string value, int size = 18)
+        {
+            var text = rect.gameObject.AddComponent<Text>(); text.font = font; text.fontSize = size;
+            text.color = new Color(0.94f, 0.95f, 0.98f); text.text = value; text.supportRichText = false;
+            text.horizontalOverflow = HorizontalWrapMode.Wrap; text.verticalOverflow = VerticalWrapMode.Overflow;
+            text.raycastTarget = false; return text;
+        }
+        private Button Button(RectTransform rect, string value, Action action, bool enabled = true, bool selected = false)
+        {
+            var background = rect.gameObject.AddComponent<UnityEngine.UI.Image>();
+            background.color = selected ? new Color(0.20f, 0.37f, 0.56f) : new Color(0.24f, 0.29f, 0.37f);
+            var button = rect.gameObject.AddComponent<Button>(); button.targetGraphic = background; button.interactable = enabled;
+            var colors = button.colors; colors.disabledColor = new Color(0.5f, 0.5f, 0.5f); button.colors = colors;
+            button.onClick.AddListener(() => { action(); Refresh(); });
+            var label = Label(Rect("Label", rect, 8, 4, rect.sizeDelta.x - 16, rect.sizeDelta.y - 8), value);
+            label.alignment = TextAnchor.MiddleCenter;
+            return button;
+        }
+        private RectTransform StackScroll(string name, float x, float y, float width, float height)
+        {
+            var panel = Rect(name, transformCanvas, x, y, width, height);
+            panel.gameObject.AddComponent<UnityEngine.UI.Image>().color = panelColor;
+            var viewport = Rect("Viewport", panel, 0, 0, width, height); viewport.gameObject.AddComponent<RectMask2D>();
+            var content = Rect("Content", viewport, 0, 0, width, height);
+            content.pivot = new Vector2(0, 1); content.anchorMin = content.anchorMax = new Vector2(0, 1);
+            var layout = content.gameObject.AddComponent<VerticalLayoutGroup>(); layout.padding = new RectOffset(16, 16, 14, 14);
+            layout.spacing = 10; layout.childControlWidth = true; layout.childControlHeight = true; layout.childForceExpandWidth = true; layout.childForceExpandHeight = false;
+            content.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            var scroll = panel.gameObject.AddComponent<ScrollRect>(); scroll.viewport = viewport; scroll.content = content;
+            scroll.horizontal = false; scroll.movementType = ScrollRect.MovementType.Clamped; scroll.scrollSensitivity = 30;
+            return content;
+        }
+        private Transform transformCanvas;
+        private void BuildScreen()
+        {
+            cameraView = FindObjectOfType<Camera>();
+            var canvas = new GameObject("GameCanvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster)).GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceCamera; canvas.worldCamera = cameraView; canvas.planeDistance = 1;
+            var scaler = canvas.GetComponent<CanvasScaler>(); scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1400, 900); scaler.matchWidthOrHeight = 0.5f;
+            transformCanvas = canvas.transform;
+            var background = Rect("Background", transformCanvas, 0, 0, 1400, 900); Stretch(background);
+            background.gameObject.AddComponent<UnityEngine.UI.Image>().color = new Color(0.09f, 0.11f, 0.15f);
+            Label(Rect("Title", transformCanvas, 24, 16, 1352, 40), "PromptMatrixGame　単独交流", 26);
+            Label(Rect("Notice", transformCanvas, 24, 62, 1352, 30), "検証用：収録セルの固定反応・1回の行動で終了");
+            var input = Rect("Manifest", transformCanvas, 24, 102, 1148, 38);
+            input.gameObject.AddComponent<UnityEngine.UI.Image>().color = panelColor;
+            manifest = input.gameObject.AddComponent<InputField>();
+            manifest.textComponent = Label(Rect("Text", input, 8, 6, 1132, 26), "", 16);
+            manifest.textComponent.verticalOverflow = VerticalWrapMode.Truncate;
+            manifest.placeholder = Label(Rect("Placeholder", input, 8, 6, 1132, 26), "出力済みmanifest.jsonのフルパスを貼り付け", 16);
+            Button(Rect("Load", transformCanvas, 1184, 102, 192, 38), "パッケージ読込", () => session.Load(manifest.text));
+            loadedPath = Label(Rect("LoadedPath", transformCanvas, 24, 148, 1352, 38), "", 14);
+            choices = StackScroll("Participants", 24, 196, 420, 680);
+            result = StackScroll("Result", 460, 196, 916, 680);
+            if (FindObjectOfType<EventSystem>() == null) new GameObject("EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
+        }
+        private void Clear(RectTransform parent)
+        {
+            foreach (Transform child in parent) { child.gameObject.SetActive(false); Destroy(child.gameObject); }
+        }
+        private void RowText(RectTransform parent, string text, int size = 18)
+        {
+            var rect = Rect("Text", parent, 0, 0, parent.sizeDelta.x - 32, 30);
+            var label = Label(rect, text, size);
+            rect.gameObject.AddComponent<LayoutElement>().preferredHeight = Mathf.Max(size + 12, label.preferredHeight + 6);
+        }
+        private void RowButton(RectTransform parent, string text, Action action, bool enabled, bool selected = false)
+        {
+            var rect = Rect("Button", parent, 0, 0, parent.sizeDelta.x - 32, 40);
+            rect.gameObject.AddComponent<LayoutElement>().preferredHeight = 40;
+            Button(rect, text, action, enabled, selected);
+        }
+        private void Refresh()
+        {
+            loadedPath.text = session.ManifestPath ?? "manifest.jsonのパスを入力して読込してください。";
+            Clear(choices); Clear(result);
+            var choosing = session.State == PlayState.Selection;
+            RowText(choices, "従業員", 23);
+            foreach (var employee in session.Employees)
+                RowButton(choices, employee.name, () => session.Select(employee, session.Customer, session.Interaction), choosing, session.Employee == employee);
+            RowText(choices, "客、またはプレイヤー", 23);
+            foreach (var customer in session.Customers)
+                RowButton(choices, customer.name, () => session.Select(session.Employee, customer, session.Interaction), choosing, session.Customer == customer);
+            RowText(choices, "交流", 23);
+            foreach (var interaction in session.Interactions)
+                RowButton(choices, interaction.name, () => session.Select(session.Employee, session.Customer, interaction), choosing, session.Interaction == interaction);
+            RowText(choices, "好みと一致した特徴：" + session.MatchingFeatures);
+            RowText(choices, session.SelectionStatus);
+            RowButton(choices, "開始", () => session.Start(), session.CanStart);
+            foreach (var action in session.AvailableActions) RowButton(choices, action.name, () => session.Play(action.id), session.State == PlayState.Playing);
+            RowButton(choices, "交流を終える", () => session.Finish(), session.State == PlayState.Result);
+            RowButton(choices, "同じ組でもう一度", () => session.Replay(), session.State == PlayState.Finished);
+            RowButton(choices, "参加者を選び直す", () => session.ChooseParticipants(), session.HasPackage && !choosing);
+            var state = session.State == PlayState.Playing ? "行動を選んでください" : session.State == PlayState.Result ? "結果表示" : session.State == PlayState.Finished ? "交流終了" : "参加者選択";
+            RowText(result, state + "　行動回数：" + session.TurnCount, 24);
+            if (session.Image != null)
+            {
+                RowText(result, session.ActionName + " × " + session.ReactionName);
+                var container = Rect("Image", result, 0, 0, 884, 330);
+                container.gameObject.AddComponent<LayoutElement>().preferredHeight = 330;
+                var image = Rect("AspectImage", container, 0, 0, 330, 330);
+                image.anchorMin = image.anchorMax = image.pivot = new Vector2(0.5f, 0.5f); image.anchoredPosition = Vector2.zero;
+                image.gameObject.AddComponent<RawImage>().texture = session.Image;
+                var aspect = image.gameObject.AddComponent<AspectRatioFitter>(); aspect.aspectMode = AspectRatioFitter.AspectMode.FitInParent; aspect.aspectRatio = (float)session.Image.width / session.Image.height;
+                RowText(result, session.Employee.name, 23);
+                RowText(result, session.ResultVariant.dialogue.ja);
+                RowText(result, session.ResultVariant.narration.ja);
+            }
+            else RowText(result, "行動を選ぶと採用画像と文章を表示します。");
+            RowText(result, session.Message);
+        }
+        [Serializable] private class UIReport { public bool allPassed; public string[] checks; }
+        private void VerifyButtons(string reportPath)
+        {
+            var checks = new System.Collections.Generic.List<string>();
+            Action<string> click = text =>
+            {
+                var button = System.Linq.Enumerable.Single(transformCanvas.GetComponentsInChildren<Button>(),
+                    b => b.GetComponentInChildren<Text>().text == text);
+                if (!button.interactable) throw new InvalidOperationException("UI button disabled: " + text);
+                button.onClick.Invoke();
+            };
+            Action<bool, string> check = (valid, name) => { if (!valid) throw new InvalidOperationException(name); checks.Add(name); };
+            var action = session.ActionName;
+            click("交流を終える"); check(session.State == PlayState.Finished, "Canvas finish button ends result");
+            click("同じ組でもう一度"); check(session.State == PlayState.Playing && session.Image == null, "Canvas replay button clears result");
+            click(action); check(session.State == PlayState.Result && session.TurnCount == 1, "Canvas action button displays result");
+            click("参加者を選び直す"); check(session.State == PlayState.Selection && session.Image == null, "Canvas participant button returns to selection");
+            click("開始"); check(session.State == PlayState.Playing, "Canvas start button begins new session");
+            click(action); check(session.State == PlayState.Result && session.Image != null, "Canvas action button restores verified image");
+            File.WriteAllText(PackageReader.Resolve(reportPath), JsonUtility.ToJson(new UIReport { allPassed = true, checks = checks.ToArray() }, true));
+        }
+        private void Capture(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+            // Render the same camera and Canvas to a target even when the native window is hidden.
+            Canvas.ForceUpdateCanvases();
+            var previous = cameraView.targetTexture; var active = RenderTexture.active;
+            var target = new RenderTexture(1400, 900, 24);
+            var image = new Texture2D(1400, 900, TextureFormat.RGB24, false);
+            try
+            {
+                cameraView.targetTexture = target; cameraView.Render(); RenderTexture.active = target;
+                image.ReadPixels(new Rect(0, 0, 1400, 900), 0, 0); image.Apply();
+                File.WriteAllBytes(PackageReader.Resolve(path), ImageConversion.EncodeToPNG(image));
+            }
+            finally { cameraView.targetTexture = previous; RenderTexture.active = active; target.Release(); Destroy(target); Destroy(image); }
+        }
+        private void OnDestroy() { session.Dispose(); if (font != null) Destroy(font); }
+    }
+}

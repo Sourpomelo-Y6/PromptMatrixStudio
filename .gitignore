@@ -4,3 +4,11 @@
 *.user
 *.suo
 TestResults/
+
+UnityGame/Library/
+UnityGame/Temp/
+UnityGame/Logs/
+UnityGame/UserSettings/
+UnityGame/MemoryCaptures/
+UnityGame/*.csproj
+UnityGame/*.sln

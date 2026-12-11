@@ -1,0 +1,42 @@
+{
+  "date": "2026-12-11",
+  "baseCommit": "298c5ae",
+  "testedWorkingTree": true,
+  "unityVersion": "2021.3.45f2",
+  "configuration": "Debug/Development",
+  "allPassed": true,
+  "wpfDemoChecks": 38,
+  "unityEditorChecks": 39,
+  "unityPlayerChecks": 39,
+  "canvasButtonChecks": 6,
+  "screenshotNonBlank": true,
+  "renderedScreenVisuallyInspected": true,
+  "comparison": [
+    "character_id",
+    "customer_id",
+    "interaction_type_id",
+    "action_id",
+    "reaction_id",
+    "candidate_id",
+    "dialogue",
+    "narration",
+    "image_sha256"
+  ],
+  "buildPath": "TestResults/UnityBuild/Latest/PromptMatrixGame.exe",
+  "buildBytes": 88968701.0,
+  "libraryBytes": 20384988,
+  "buildFolders": [
+    "Latest"
+  ],
+  "artifactsTracked": false,
+  "commands": [
+    "dotnet build PromptMatrixStudio.sln -c Debug --no-restore",
+    "pwsh -NoProfile -File Tests/VerifyUnityGame.ps1"
+  ],
+  "manualNativeInputTested": false,
+  "notes": [
+    "Only synthetic temporary data used; no Release authoring data accessed.",
+    "CatCafeSim was consulted read-only; standalone UnityGame project uses one Library cache.",
+    "Initial hidden IMGUI capture was black; replaced with Canvas UI and validated the actual camera render."
+  ]
+}
