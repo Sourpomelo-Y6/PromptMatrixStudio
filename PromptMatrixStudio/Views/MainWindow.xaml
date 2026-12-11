@@ -262,6 +262,19 @@
                     </StackPanel>
                     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
                         <StackPanel>
+                            <StackPanel Margin="0,0,0,20">
+                                <TextBlock Text="一括絵生成（未生成セル・固定seed）" FontSize="18"/>
+                                <TextBlock Text="{Binding ImageGeneration.BatchSummary}" TextWrapping="Wrap" Margin="0,8,0,8"/>
+                                <TextBox Text="{Binding ImageGeneration.BatchTargets, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                                         MaxHeight="110" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="一括生成の対象セル"/>
+                                <WrapPanel Margin="0,8,0,0">
+                                    <Button Content="一括対象を確認" Command="{Binding ImageGeneration.PrepareBatch}" Padding="12,6" Margin="0,0,8,0"/>
+                                    <Button Content="一括絵生成・再開" Command="{Binding ImageGeneration.GenerateBatch}" Padding="12,6" Margin="0,0,8,0"/>
+                                    <Button Content="一括停止" Command="{Binding ImageGeneration.StopBatch}" Padding="12,6" Margin="0,0,8,0"/>
+                                    <Button Content="一括計画を終了" Command="{Binding ImageGeneration.CloseBatch}" Padding="12,6"/>
+                                </WrapPanel>
+                                <TextBlock Text="{Binding ImageGeneration.BatchMessage}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                            </StackPanel>
                             <StackPanel DataContext="{Binding ImageGeneration.Comfy}" Margin="0,0,0,20">
                                 <TextBlock Text="ComfyUIの接続とワークフロー" FontSize="18" Margin="0,0,0,8"/>
                                 <TextBlock Text="接続先URL"/>

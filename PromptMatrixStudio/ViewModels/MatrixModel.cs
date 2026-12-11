@@ -33,11 +33,13 @@ namespace PromptMatrixStudio.ViewModels
             get => selectedCell;
             set { selectedCell = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasCell)); RefreshPrompt(); }
         }
+        private InteractionTextModel textModel;
         private CellPromptSettings promptSettings;
         public CellPromptSettings PromptSettings => promptSettings;
 
         public void BindTextModel(InteractionTextModel textModel)
         {
+            this.textModel = textModel;
             textModel.PropertyChanged += (sender, args) =>
             {
                 if (args.PropertyName == nameof(InteractionTextModel.Current))
@@ -68,33 +70,49 @@ namespace PromptMatrixStudio.ViewModels
         {
             if (!HasCell || promptSettings == null)
                 throw new System.InvalidOperationException("生成するセルを選択してください。");
+            return CaptureTarget(SelectedCell, promptSettings);
+        }
+
+        public IReadOnlyList<GenerationCandidate> CaptureBatchTargets()
+        {
+            if (!HasCell || textModel == null)
+                throw new System.InvalidOperationException("一括生成するキャラクターと交流を選択してください。");
+            return Cells.Select(cell => CaptureTarget(cell,
+                textModel.GetPromptSettings(character.Id, interaction.Id, cell.Action.Id, cell.Reaction.Id))).ToArray();
+        }
+
+        private GenerationCandidate CaptureTarget(MatrixCell cell, CellPromptSettings settings)
+        {
             return new GenerationCandidate
             {
+                Positive = ComposePrompt(cell, settings),
                 CharacterId = character.Id, CharacterName = character.Name,
                 InteractionId = interaction.Id, InteractionName = interaction.Name,
-                ActionId = SelectedCell.Action.Id, ReactionId = SelectedCell.Reaction.Id,
-                CellLabel = SelectedCell.Label,
+                ActionId = cell.Action.Id, ReactionId = cell.Reaction.Id,
+                CellLabel = cell.Label,
                 PromptSettings = System.Text.Json.JsonSerializer.Deserialize<CellPromptSettings>(
-                    System.Text.Json.JsonSerializer.Serialize(promptSettings)),
+                    System.Text.Json.JsonSerializer.Serialize(settings)),
                 FeatureIds = character.FeatureIds.ToArray()
             };
         }
 
         public bool HasCell => character != null && SelectedCell != null;
-        public string CombinedPrompt => !HasCell ? "" : string.Join(", ",
+        public string CombinedPrompt => !HasCell ? "" : ComposePrompt(SelectedCell, promptSettings);
+
+        private string ComposePrompt(MatrixCell cell, CellPromptSettings settings) => string.Join(", ",
             new[]
             {
-                promptSettings?.IncludeCommon != false ? character.Prompt : "",
-                promptSettings?.IncludeHair != false ? character.HairPrompt : "",
-                promptSettings?.IncludeEyes != false ? character.EyesPrompt : "",
-                promptSettings?.IncludeChest != false ? character.ChestPrompt : "",
-                promptSettings?.IncludeBody != false ? character.BodyPrompt : ""
+                settings?.IncludeCommon != false ? character.Prompt : "",
+                settings?.IncludeHair != false ? character.HairPrompt : "",
+                settings?.IncludeEyes != false ? character.EyesPrompt : "",
+                settings?.IncludeChest != false ? character.ChestPrompt : "",
+                settings?.IncludeBody != false ? character.BodyPrompt : ""
             }
                 .Concat(owner.FeatureList.Features
                     .Where(feature => character.FeatureIds.Contains(feature.Id)
-                        && promptSettings?.ExcludedFeatureIds.Contains(feature.Id) != true)
+                        && settings?.ExcludedFeatureIds.Contains(feature.Id) != true)
                     .Select(feature => feature.ImagePrompt))
-                .Concat(new[] { SelectedCell.Reaction.Prompt, SelectedCell.Action.Prompt })
+                .Concat(new[] { cell.Reaction.Prompt, cell.Action.Prompt })
                 .Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()));
         public string Hint => character == null || interaction == null
             ? "キャラクターと交流を選択してください。" : "セルを選び、プロンプトを入力してください。保存は各保存ボタンで行います。";

@@ -66,6 +66,13 @@ namespace PromptMatrixStudio.ViewModels
             SelectCell();
         }
 
+        public CellPromptSettings GetPromptSettings(string characterId, string interactionId, string actionId, string reactionId)
+        {
+            if (loadFailed) throw new InvalidDataException("セル設定の読み込みに失敗しています。交流文章タブを確認してください。");
+            var key = JsonSerializer.Serialize(new[] { characterId, interactionId, actionId, reactionId });
+            return entries.TryGetValue(key, out var entry) ? entry.PromptSettings : new CellPromptSettings();
+        }
+
         private static string Key(CellText entry) => JsonSerializer.Serialize(new[] { entry.CharacterId, entry.InteractionId, entry.ActionId, entry.ReactionId });
         private void SelectionChanged(object sender, PropertyChangedEventArgs e)
         {

@@ -58,7 +58,7 @@ namespace PromptMatrixStudio.ViewModels
             get => generatedImage;
             private set { generatedImage = value; OnPropertyChanged(); }
         }
-        public bool CanResume => !IsGenerating && !generationLoadFailed && LastCandidate != null
+        public bool CanResume => !IsGenerating && !HasOpenBatch && !generationLoadFailed && LastCandidate != null
             && !string.IsNullOrWhiteSpace(LastCandidate.PromptId)
             && LastCandidate.Status != "Completed" && LastCandidate.Status != "Failed";
         public ICommand GenerateImage { get; private set; }
@@ -71,7 +71,7 @@ namespace PromptMatrixStudio.ViewModels
             generationClient = client ?? new ComfyGenerationClient();
             candidates = new CandidateStorage(Path.Combine(Path.GetDirectoryName(storagePath), "generated"));
             GenerateImage = new Common.RelayCommand(async () => await GenerateAsync(),
-                () => HasSelection && !IsGenerating && !loadFailed && !generationLoadFailed);
+                () => HasSelection && !IsGenerating && !HasOpenBatch && !loadFailed && !generationLoadFailed);
             ResumeImage = new Common.RelayCommand(async () => await ResumeAsync(), () => CanResume);
             StopWaiting = new Common.RelayCommand(() => generationCancellation?.Cancel(), () => IsGenerating);
             try
@@ -97,7 +97,7 @@ namespace PromptMatrixStudio.ViewModels
 
         public async Task GenerateAsync()
         {
-            if (IsGenerating || !HasSelection || loadFailed || generationLoadFailed) return;
+            if (IsGenerating || HasOpenBatch || !HasSelection || loadFailed || generationLoadFailed) return;
             GenerationCandidate candidate = null;
             IsGenerating = true;
             generationCancellation = new CancellationTokenSource();
@@ -120,19 +120,25 @@ namespace PromptMatrixStudio.ViewModels
                     throw new InvalidDataException("対象のキャラクター・交流・セル設定を保存できません。各タブの表示を確認してください。");
                 if (!TrySave() || !Comfy.TrySave())
                     throw new InvalidDataException("画像生成設定を保存できません。" + Message + " " + Comfy.Message);
-                candidates.Save(candidate);
-                LastCandidate = candidate;
-                GeneratedImage = null;
-                candidate.Status = "Sending";
-                candidates.Save(candidate);
-                GenerationMessage = "ComfyUIへ送信しています… " + GeneratedTarget;
-                candidate.PromptId = await generationClient.SubmitAsync(candidate, generationCancellation.Token);
-                candidate.Status = "Pending";
-                candidates.Save(candidate);
+                await SubmitCandidateAsync(candidate);
                 await CollectCandidateAsync(candidate);
             }
             catch (Exception ex) when (IsGenerationError(ex)) { RecordFailure(candidate, ex); }
             finally { FinishGeneration(); }
+        }
+
+        private async Task SubmitCandidateAsync(GenerationCandidate candidate)
+        {
+            generationCancellation.Token.ThrowIfCancellationRequested();
+            candidates.Save(candidate);
+            LastCandidate = candidate;
+            GeneratedImage = null;
+            candidate.Status = "Sending";
+            candidates.Save(candidate);
+            GenerationMessage = "ComfyUIへ送信しています… " + GeneratedTarget;
+            candidate.PromptId = await generationClient.SubmitAsync(candidate, generationCancellation.Token);
+            candidate.Status = "Pending";
+            candidates.Save(candidate);
         }
 
         public async Task ResumeAsync()

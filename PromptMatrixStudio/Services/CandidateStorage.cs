@@ -51,6 +51,12 @@ namespace PromptMatrixStudio.Services
             Save(candidate);
         }
 
+        public GenerationCandidate Load(string id)
+        {
+            var path = Path.Combine(Folder(new GenerationCandidate { Id = id }), "candidate.json");
+            return File.Exists(path) ? ReadCandidate(path) : null;
+        }
+
         public GenerationCandidate LoadLatest()
         {
             if (!Directory.Exists(directory)) return null;
@@ -63,7 +69,17 @@ namespace PromptMatrixStudio.Services
         }
 
         public IReadOnlyList<GenerationCandidate> LoadCompletedForCell(string characterId, string interactionId,
-            string actionId, string reactionId, out string[] warnings)
+            string actionId, string reactionId, out string[] warnings) =>
+            LoadForCell(characterId, interactionId, actionId, reactionId, out warnings)
+                .Where(candidate => candidate.Status == "Completed").ToArray();
+
+        public IReadOnlyList<GenerationCandidate> LoadForCell(string characterId, string interactionId,
+            string actionId, string reactionId, out string[] warnings) =>
+            LoadAll(out warnings).Where(candidate => candidate.CharacterId == characterId
+                && candidate.InteractionId == interactionId && candidate.ActionId == actionId
+                && candidate.ReactionId == reactionId).ToArray();
+
+        public IReadOnlyList<GenerationCandidate> LoadAll(out string[] warnings)
         {
             var result = new List<GenerationCandidate>();
             var errors = new List<string>();
@@ -77,10 +93,7 @@ namespace PromptMatrixStudio.Services
                     try
                     {
                         var candidate = ReadCandidate(path);
-                        if (candidate.Status == "Completed" && candidate.CharacterId == characterId
-                            && candidate.InteractionId == interactionId && candidate.ActionId == actionId
-                            && candidate.ReactionId == reactionId)
-                            result.Add(candidate);
+                        result.Add(candidate);
                     }
                     catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException
                         || ex is JsonException || ex is InvalidDataException || ex is ArgumentException)

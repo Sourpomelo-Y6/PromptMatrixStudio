@@ -84,6 +84,7 @@ namespace PromptMatrixStudio.ViewModels
             }
 
             InitializeGeneration(projectSaver, generationClient);
+            InitializeBatch();
             matrix.PropertyChanged += (sender, args) =>
             {
                 if (args.PropertyName == nameof(MatrixModel.CombinedPrompt)
@@ -92,6 +93,7 @@ namespace PromptMatrixStudio.ViewModels
                     OnPropertyChanged(nameof(PositivePreview));
                     OnPropertyChanged(nameof(HasSelection));
                     OnPropertyChanged(nameof(SelectionMessage));
+                    OnPropertyChanged(nameof(CanPrepareBatch));
                     CommandManager.InvalidateRequerySuggested();
                 }
             };
