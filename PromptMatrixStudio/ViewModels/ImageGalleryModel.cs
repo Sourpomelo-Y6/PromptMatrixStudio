@@ -11,8 +11,21 @@ using System.Windows.Media.Imaging;
 
 namespace PromptMatrixStudio.ViewModels
 {
-    public class GalleryCandidate
+    public class GalleryCandidate : ObservableObject
     {
+        private bool isAdopted;
+        public bool IsAdopted
+        {
+            get => isAdopted;
+            set
+            {
+                if (isAdopted == value) return;
+                isAdopted = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(AdoptionLabel));
+            }
+        }
+        public string AdoptionLabel => IsAdopted ? "採用済み" : "";
         public GenerationCandidate Candidate { get; }
         public BitmapImage Thumbnail { get; }
         public string ImageError { get; }
@@ -27,7 +40,7 @@ namespace PromptMatrixStudio.ViewModels
         }
     }
 
-    public class ImageGalleryModel : ObservableObject
+    public partial class ImageGalleryModel : ObservableObject
     {
         private readonly MainWindowModel owner;
         private readonly CandidateStorage storage;
@@ -56,7 +69,11 @@ namespace PromptMatrixStudio.ViewModels
             }
         }
         public bool HasSelection => SelectedCandidate != null;
-        public BitmapImage Preview { get => preview; private set { preview = value; OnPropertyChanged(); } }
+        public BitmapImage Preview
+        {
+            get => preview;
+            private set { preview = value; OnPropertyChanged(); UpdateAdoptionCommands(); }
+        }
         public string Message { get => message; private set { message = value; OnPropertyChanged(); } }
         public string PreviewMessage { get => previewMessage; private set { previewMessage = value; OnPropertyChanged(); } }
         public ICommand RefreshCandidates { get; }
@@ -66,6 +83,7 @@ namespace PromptMatrixStudio.ViewModels
             this.owner = owner;
             storage = new CandidateStorage(directory);
             RefreshCandidates = new RelayCommand(Refresh);
+            InitializeAdoption();
             owner.Matrix.PropertyChanged += MatrixChanged;
             owner.ImageGeneration.PropertyChanged += GeneratedImageChanged;
             Refresh();
@@ -116,6 +134,7 @@ namespace PromptMatrixStudio.ViewModels
                     : "生成候補 " + Candidates.Count + "件（新しい順）";
                 if (warnings.Length > 0) Message += " 候補データの読込失敗 " + warnings.Length + "件。";
                 if (imageErrors > 0) Message += " 画像の読込失敗 " + imageErrors + "件。";
+                RefreshAdoption();
             }
             catch (Exception ex) when (IsImageError(ex))
             {

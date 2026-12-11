@@ -43,13 +43,15 @@ namespace PromptMatrixStudio.ViewModels
                     {
                         if (entry == null || string.IsNullOrWhiteSpace(entry.CharacterId) || string.IsNullOrWhiteSpace(entry.InteractionId)
                             || !InteractionAction.Ids.Contains(entry.ActionId) || !InteractionReaction.Ids.Contains(entry.ReactionId)
+                            || (entry.Adoption != null && (!Guid.TryParseExact(entry.Adoption.CandidateId, "N", out _)
+                                || string.IsNullOrWhiteSpace(entry.Adoption.Dialogue) || string.IsNullOrWhiteSpace(entry.Adoption.Narration)))
                             || entry.PromptSettings == null
                             || entry.PromptSettings.ExcludedFeatureIds == null
                             || entry.PromptSettings.ExcludedFeatureIds.Any(string.IsNullOrWhiteSpace)
                             || entry.PromptSettings.ExcludedFeatureIds.Distinct().Count() != entry.PromptSettings.ExcludedFeatureIds.Count
                             || entry.Dialogues == null || entry.Dialogues.Any(pattern => pattern == null)
                             || !entries.TryAdd(Key(entry), entry))
-                            throw new InvalidDataException("文章データのIDやセリフが不正、または重複しています。");
+                            throw new InvalidDataException("文章データのID・セリフ・採用設定が不正、または重複しています。");
                         entry.ImportLegacyDialogue();
                     }
                 }

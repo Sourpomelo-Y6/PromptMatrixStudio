@@ -332,6 +332,7 @@
                                         <Image Source="{Binding Thumbnail}" Width="180" Height="120" Stretch="Uniform"/>
                                         <TextBlock Text="{Binding CreatedAtLabel}" Margin="0,6,0,0"/>
                                         <TextBlock Text="{Binding SeedLabel}"/>
+                                        <TextBlock Text="{Binding AdoptionLabel}" FontWeight="Bold" Margin="0,4,0,0"/>
                                         <TextBlock Text="{Binding ImageError}" TextWrapping="Wrap"/>
                                     </StackPanel>
                                 </DataTemplate>
@@ -342,6 +343,23 @@
                         <StackPanel>
                             <Image Source="{Binding ImageGallery.Preview}" MaxHeight="500" Stretch="Uniform" AutomationProperties.Name="生成候補の拡大画像"/>
                             <TextBlock Text="{Binding ImageGallery.PreviewMessage}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                            <StackPanel Margin="0,12,0,16">
+                                <TextBlock Text="採用するセリフ"/>
+                                <ComboBox ItemsSource="{Binding InteractionText.Current.Dialogues}" SelectedItem="{Binding ImageGallery.SelectedDialogue}"
+                                          DisplayMemberPath="Text" Margin="0,4,0,8" AutomationProperties.Name="採用するセリフ"/>
+                                <TextBox Text="{Binding ImageGallery.SelectedDialogue.Text, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="60" AutomationProperties.Name="選択中の採用セリフ"/>
+                                <TextBlock Text="採用する描写文" Margin="0,8,0,4"/>
+                                <TextBox Text="{Binding InteractionText.Current.Narration, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="60" AutomationProperties.Name="選択中の採用描写文"/>
+                                <TextBlock Text="セリフと描写文は交流文章タブで登録できます。" Margin="0,6,0,8"/>
+                                <WrapPanel>
+                                    <Button Content="選択画像と文章を採用" Command="{Binding ImageGallery.AdoptCandidate}" Padding="12,6" Margin="0,0,8,0"/>
+                                    <Button Content="このセルの採用を解除" Command="{Binding ImageGallery.ReleaseAdoption}" Padding="12,6"/>
+                                </WrapPanel>
+                                <TextBlock Text="{Binding ImageGallery.AdoptionMessage}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                                <TextBlock Text="{Binding ImageGallery.AdoptionStatus}" FontSize="16" Margin="0,12,0,4"/>
+                                <TextBox Text="{Binding ImageGallery.Adoption.Dialogue, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="50" AutomationProperties.Name="保存済みの採用セリフ"/>
+                                <TextBox Text="{Binding ImageGallery.Adoption.Narration, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="50" Margin="0,4,0,0" AutomationProperties.Name="保存済みの採用描写文"/>
+                            </StackPanel>
                             <StackPanel IsEnabled="{Binding ImageGallery.HasSelection}" Margin="0,12,0,0">
                                 <TextBlock Text="生成日時"/>
                                 <TextBlock Text="{Binding ImageGallery.SelectedCandidate.CreatedAtLabel}" Margin="0,4,0,12"/>
