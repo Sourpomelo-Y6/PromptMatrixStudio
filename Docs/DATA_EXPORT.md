@@ -126,7 +126,7 @@ pwsh -NoProfile -Sta -File Tests/VerifyPackageReaders.ps1
 | `variants` | 採用順に1案または3案。先頭の `id` は採用画像の候補ID、残りは採用文章案のID。同じセルの全案が同じPNGを参照する。 |
 | `dialogue.ja` / `narration.ja` | 各案で従業員のセリフと描写文が必須。 |
 | `customer_dialogue.ja` / `player_dialogue.ja` / `pre_dialogue_narration.ja` | 各案で任意。空欄は項目ごと省略する。客役とプレイヤー役のセリフを別々に保存する。再生側は相手役に応じたセリフ、地の文、従業員のセリフ、描写文の順に、収録された項目を表示する。 |
-| `rule_version` | この出力では省略する。版3の素材確認と通常交流の再生対応は別工程。 |
+| `rule_version` | 現在の版3出力では省略する。通常交流への接続は[版3通常交流の共通仕様](NORMAL_PLAY_V3.md)を参照。 |
 
 版3は制作ツールが公開前に読み戻して検証する。現在のWPF・Unityのデモプレイでは版1・版2を使用する。自動検証では、版3を元素材のない場所に移動して収録セルと画像・文章を読み戻し、不足や範囲の不一致で公開が止まることを確認する。
 
