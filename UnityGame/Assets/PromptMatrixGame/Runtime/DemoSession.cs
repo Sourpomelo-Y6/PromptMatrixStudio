@@ -14,12 +14,14 @@ namespace PromptMatrixGame
         private string directory;
         private NormalPlaySession normalSession;
         private Texture2D decodedImage;
+        private readonly uint normalPlaySeed;
         public Character[] Employees { get; private set; } = Array.Empty<Character>();
         public Character[] Customers { get; private set; } = Array.Empty<Character>();
         public Interaction[] Interactions { get; private set; } = Array.Empty<Interaction>();
         public Character Employee { get; private set; }
         public Character Customer { get; private set; }
         public Interaction Interaction { get; private set; }
+        public bool IsPlayer { get; private set; }
         public Label[] AvailableActions => package == null || Employee == null || Interaction == null ? Array.Empty<Label>()
             : IsNormalPlay ? NormalActions.Where(a => !MissingReactions(a).Any()).ToArray()
             : Interaction.actions.Where(a => package.scenes.Any(s => s.character_id == Employee.character_id && s.interaction_type_id == Interaction.interaction_type_id && s.action_id == a.id)).ToArray();
@@ -39,12 +41,15 @@ namespace PromptMatrixGame
         internal string ManifestFingerprint { get; private set; }
         public string Message { get; private set; } = "出力済みのmanifest.jsonを指定してください。";
         public bool HasPackage => package != null;
-        public bool IsNormalPlay => package?.schema_version == 2;
+        public bool IsNormalPlay => NormalPlayPackage.Supports(package);
+        public bool IsFullInteraction => package?.schema_version == PackageReader.PreviewVersion;
+        internal bool SupportsService => package?.schema_version == 2 && IsNormalPlay;
         public bool CanFinish => IsNormalPlay ? State == PlayState.Playing : State == PlayState.Result;
         public bool CanContinue => IsNormalPlay && State == PlayState.Result;
         public int RemainingStamina => normalSession?.Stamina ?? 0;
         internal bool NormalPlayMatches => normalSession.Matches;
         internal IReadOnlyList<NormalPlayTurn> NormalPlayHistory => normalSession.History;
+        internal uint NormalPlaySeed => normalSession.Seed;
         public NormalPlayEnd End => normalSession?.End ?? NormalPlayEnd.None;
         public string EndReason => End == NormalPlayEnd.Stamina ? "体力切れ"
             : End == NormalPlayEnd.TurnLimit ? "手数上限" : End == NormalPlayEnd.Manual ? "手動終了" : "";
@@ -54,18 +59,25 @@ namespace PromptMatrixGame
         public bool CanStart => HasPackage && State == PlayState.Selection && Employees.Contains(Employee) && Customers.Contains(Customer) && Interactions.Contains(Interaction) && AvailableActions.Length > 0;
         public string SelectionStatus => !HasPackage ? "パッケージ未読込"
             : Employees.Length == 0 ? "従業員が不足しています。"
-            : Customers.Length == 0 ? "客、またはプレイヤーが不足しています。"
+            : Customers.Length == 0 ? IsFullInteraction ? "客、またはプレイヤーを登録して再出力してください。" : "客、またはプレイヤーが不足しています。"
             : Employee == null || Customer == null || Interaction == null ? "参加者と交流を選んでください。"
+            : IsFullInteraction && NormalActions.Length == 0 ? "この交流には通常交流の判定規則がある行動がありません。収録素材の確認に戻れます。"
             : AvailableActions.Length == 0 ? "選択した従業員・交流のセルは未収録です。" : IsNormalPlay ? "採用素材の揃った行動で通常交流を始められます。" : "収録された行動を1回選択できます。";
         public string MatchingFeatures => package == null || Employee == null || Customer == null ? ""
             : string.Join("、", package.features.Where(f => Employee.feature_ids.Contains(f.feature_id) && Customer.preferred_feature_ids.Contains(f.feature_id)).Select(f => f.name).DefaultIfEmpty("なし"));
         public Texture2D Image { get; private set; }
         public Scene ResultCell { get; private set; }
         public Variant ResultVariant { get; private set; }
+        public IEnumerable<(string Speaker, string Text)> ResultLines => IsFullInteraction && ResultVariant != null
+            ? PackageSceneText.Read(ResultVariant, Employee.name, IsPlayer)
+            : Array.Empty<(string, string)>();
         public string ResultImagePath { get; private set; }
         public string ActionName { get; private set; }
         public string ReactionName { get; private set; }
         public int TurnCount { get; private set; }
+
+        public DemoSession(uint normalPlaySeed = NormalPlayRules.DefaultSeed) { this.normalPlaySeed = normalPlaySeed; }
+
         public bool Load(string path)
         {
             try
@@ -79,23 +91,25 @@ namespace PromptMatrixGame
         }
         internal void Open(Package loaded, string full, string fingerprint)
         {
-            if (loaded.schema_version == PackageReader.PreviewVersion)
-                throw new InvalidDataException("版3パッケージは収録素材の確認で開いてください。");
             ClearPackage();
             ManifestFingerprint = fingerprint;
             package = loaded; directory = Path.GetDirectoryName(full); ManifestPath = full;
-            Employees = loaded.characters.Where(c => c.character_type == "employee").ToArray();
+            var recordedEmployees = loaded.scenes.Select(scene => scene.character_id).ToHashSet();
+            Employees = loaded.characters.Where(c => c.character_type == "employee"
+                && (!IsFullInteraction || recordedEmployees.Contains(c.character_id))).ToArray();
             Customers = loaded.characters.Where(c => c.character_type == "customer_or_player").ToArray();
             Interactions = loaded.interaction_types;
-            Employee = Employees.FirstOrDefault(c => loaded.scenes.Any(s => s.character_id == c.character_id)) ?? Employees.FirstOrDefault();
+            Employee = Employees.FirstOrDefault(c => recordedEmployees.Contains(c.character_id)) ?? Employees.FirstOrDefault();
             Customer = Customers.FirstOrDefault(); Interaction = Interactions.FirstOrDefault();
-            Message = IsNormalPlay ? "通常交流パッケージを読み込みました。" : "1セル部分パッケージを読み込みました。";
+            Message = IsFullInteraction ? "版3パッケージを読み込みました。通常交流はルール版1を使用します。"
+                : IsNormalPlay ? "通常交流パッケージを読み込みました。" : "1セル部分パッケージを読み込みました。";
         }
         internal void ClearPackage()
         {
             Dispose(); package = null; directory = null; ManifestPath = null; ManifestFingerprint = null;
             Employees = Array.Empty<Character>(); Customers = Array.Empty<Character>(); Interactions = Array.Empty<Interaction>();
             Employee = null; Customer = null; Interaction = null; State = PlayState.Selection;
+            IsPlayer = false;
         }
         internal void RejectLoad(string path, Exception exception)
         {
@@ -104,8 +118,15 @@ namespace PromptMatrixGame
         }
         public bool Select(Character employee, Character customer, Interaction interaction)
         {
-            if (!HasPackage || State != PlayState.Selection || !Employees.Contains(employee) || !Customers.Contains(customer) || !Interactions.Contains(interaction)) return false;
+            var validCustomer = Customers.Contains(customer) || (IsFullInteraction && customer == null && Customers.Length == 0);
+            if (!HasPackage || State != PlayState.Selection || !Employees.Contains(employee) || !validCustomer || !Interactions.Contains(interaction)) return false;
             Employee = employee; Customer = customer; Interaction = interaction; return true;
+        }
+        public bool SelectRole(bool isPlayer)
+        {
+            if (!IsFullInteraction || State != PlayState.Selection) return false;
+            IsPlayer = isPlayer;
+            return true;
         }
         public bool Start()
         {
@@ -138,7 +159,7 @@ namespace PromptMatrixGame
             {
                 if (IsNormalPlay)
                     normalSession = NormalPlayPackage.Start(package, directory, Employee.character_id, Customer.character_id,
-                        Interaction.interaction_type_id, receiveImage: image => decodedImage = image);
+                        Interaction.interaction_type_id, seed: normalPlaySeed, receiveImage: image => decodedImage = image);
                 State = PlayState.Playing;
                 Message = confirmation;
                 return true;

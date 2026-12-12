@@ -442,6 +442,21 @@ $library.Scope.Cells[0].CharacterId=$customer.Id
 Expect-Rejected { [PromptMatrixStudio.Services.GamePackageStorage]::Validate($library) } 'A customer cell cannot replace a required employee cell'
 
 # Use a deterministic three-visit fixture to exercise every adopted variant in normal play.
+$normalV3Cases=[Collections.Generic.List[object]]::new()
+$normalSessionField=[PromptMatrixStudio.ViewModels.DemoPlayModel].GetField('normalSession',[Reflection.BindingFlags]'Instance,NonPublic')
+function Read-NormalV3Turn($demo){
+ $engine=$normalSessionField.GetValue($demo)
+ $turn=$engine.History[$demo.TurnCount-1]
+ @{
+  character_id=$demo.SelectedEmployee.Id; interaction_type_id=$demo.SelectedInteraction.Id
+  action_id=$turn.ActionId; reaction_id=$turn.Draw.ReactionId; candidate_id=$demo.ResultCandidateId
+  width=$demo.ResultImage.PixelWidth; height=$demo.ResultImage.PixelHeight
+  image_sha256=(Get-FileHash -LiteralPath $turn.Asset.ImagePath).Hash
+  number=$demo.TurnCount; stamina=$demo.RemainingStamina; roll=$turn.Draw.Roll; seed=$engine.Seed
+  end_reason=$turn.End.ToString()
+  lines=@($demo.ResultLines | ForEach-Object { @{speaker=$_.Speaker; text=$_.Text} })
+ }
+}
 function New-V3DemoFixture([string]$name,$manifest){
  $directory=Join-Path $RunDirectory $name
  New-Item -ItemType Directory -Force -Path $directory | Out-Null
@@ -471,9 +486,14 @@ foreach($rule in 0,1){
  Assert ($seededDemo.TryLoad($testManifest) -and $seededDemo.AvailableActions.Count -eq 2) "WPF Demo accepts version 3 rule $rule and both supported actions"
  $seededDemo.IsPlayer=$rule -eq 1
  Assert ($seededDemo.TryStart()) "Start version 3 normal play with rule $rule"
- $engine=[PromptMatrixStudio.ViewModels.DemoPlayModel].GetField('normalSession',[Reflection.BindingFlags]'Instance,NonPublic').GetValue($seededDemo)
+ $engine=$normalSessionField.GetValue($seededDemo)
  $rolls=@(60,99,86)
  $action=$seededDemo.AvailableActions | Where-Object Id -eq 'match_partner'
+ $case=@{
+  folder="v3-normal-rule-$rule"; is_player=$seededDemo.IsPlayer; initial_seed=945; failed_turn=0
+  customer_id=$seededDemo.SelectedCustomer.Id; actions=@($seededDemo.AvailableActions.Id)
+  turns=[Collections.Generic.List[object]]::new(); use_canvas=$false
+ }
  for($turnNumber=1;$turnNumber -le 3;$turnNumber++){
   if($rule -eq 1 -and $turnNumber -eq 2){
    $file=Join-Path (Split-Path $testManifest -Parent) $confusedImage
@@ -481,12 +501,15 @@ foreach($rule in 0,1){
    try {
     Assert (-not $seededDemo.TryPlay($action) -and $seededDemo.TurnCount -eq 1 -and $seededDemo.RemainingStamina -eq 4 -and $engine.Seed -eq 2586880348 -and $engine.History.Count -eq 1 -and $seededDemo.ResultCandidateId -eq $confusedCell.variants[0].id -and $seededDemo.Message -match 'match_partner × confused') 'Missing image leaves the last committed version 3 turn intact'
    } finally { [IO.File]::Move("$file.off",$file) }
+   $case.failed_turn=2
   }
   $speaker=if($rule -eq 1){ 'プレイヤー' }else{ '客' }
   Assert ($seededDemo.TryPlay($action) -and $engine.History[$turnNumber-1].Draw.Roll -eq $rolls[$turnNumber-1] -and $seededDemo.ResultReaction -eq '戸惑い' -and $seededDemo.TurnCount -eq $turnNumber -and $seededDemo.RemainingStamina -eq (5-$turnNumber) -and $seededDemo.ResultCandidateId -eq $confusedCell.variants[$turnNumber-1].id -and ($seededDemo.ResultLines.Text -join '|') -eq "$speaker $turnNumber|地の文 $turnNumber|従業員 $turnNumber|描写 $turnNumber") "Version 3 shows adopted variant $turnNumber in order for $speaker"
+  if($WritePreviewOracle){ $case.turns.Add((Read-NormalV3Turn $seededDemo)) }
   Assert ($seededDemo.AdvanceResult()) "Read version 3 turn $turnNumber for $speaker"
  }
  Assert ($seededDemo.IsFinished -and $seededDemo.SessionStatus -match '手数上限' -and $seededDemo.ReplaySession() -and $seededDemo.TryPlay($action) -and $seededDemo.ResultCandidateId -eq $confusedCell.variants[0].id -and $seededDemo.ResultLines[0].Speaker -eq $speaker) "Replay resets version 3 variants and preserves the role for $speaker"
+ if($WritePreviewOracle){$normalV3Cases.Add($case)}
 }
 $v3.rule_version=2
 $unknownRule=New-V3DemoFixture 'v3-normal-unknown-rule' $v3
@@ -497,8 +520,36 @@ $v3.scenes=@($v3.scenes | Where-Object action_id -eq 'start')
 $v3.scope.cells=@($v3.scope.cells | Where-Object action_id -eq 'start')
 $onlyPreview=New-V3DemoFixture 'v3-normal-no-supported-actions' $v3
 Assert ($seededDemo.TryLoad($onlyPreview) -and -not $seededDemo.CanStart -and $seededDemo.AvailableActions.Count -eq 0 -and $seededDemo.SelectionStatus -match '判定規則がある行動がありません' -and $vm.PackagePreview.TryLoad($onlyPreview)) 'Version 3 with zero supported actions remains available for asset preview'
+$v3=Get-Content -LiteralPath $fullManifest -Raw | ConvertFrom-Json -AsHashtable
+$v3.characters=@($v3.characters | Where-Object character_type -eq 'employee')
+$noCustomer=New-V3DemoFixture 'v3-normal-no-customer' $v3
+Assert ($seededDemo.TryLoad($noCustomer) -and -not $seededDemo.CanStart -and $seededDemo.SelectionStatus -match '客、またはプレイヤーが不足' -and $vm.PackagePreview.TryLoad($noCustomer)) 'Version 3 without a customer remains available for asset preview'
 
 if($WritePreviewOracle){
+ foreach($folder in @('moved-interaction','moved-library','v3-normal-rule-1')){
+  $caseDemo=[PromptMatrixStudio.ViewModels.DemoPlayModel]::new()
+  Assert ($caseDemo.TryLoad((Join-Path $RunDirectory "$folder/manifest.json"))) "Open $folder for normal play comparison"
+  if($folder -eq 'moved-library'){
+   $caseDemo.SelectedEmployee=$caseDemo.Employees | Where-Object Id -eq $secondEmployee.Id
+   $caseDemo.SelectedInteraction=$caseDemo.Interactions | Where-Object Id -eq $secondInteraction.Id
+   $caseDemo.IsPlayer=$true
+  }
+  if($folder -eq 'v3-normal-rule-1'){ $caseDemo.IsPlayer=$true }
+  $case=@{
+   folder=$folder; is_player=$caseDemo.IsPlayer; initial_seed=1077; failed_turn=0
+   customer_id=$caseDemo.SelectedCustomer.Id; actions=@($caseDemo.AvailableActions.Id)
+   turns=[Collections.Generic.List[object]]::new(); use_canvas=$true
+  }
+  Assert ($caseDemo.TryStart()) "Start $folder for normal play comparison"
+  while($caseDemo.IsPlaying){
+   Assert ($caseDemo.TryPlay($caseDemo.AvailableActions[0])) "Play $folder for normal play comparison"
+   $case.turns.Add((Read-NormalV3Turn $caseDemo))
+   Assert ($caseDemo.AdvanceResult()) "Read $folder for normal play comparison"
+  }
+  Assert ($caseDemo.IsFinished) "Finish $folder for normal play comparison"
+  $normalV3Cases.Add($case)
+ }
+ @{cases=$normalV3Cases} | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $RunDirectory 'normal-v3-wpf-oracle.json') -Encoding utf8
  $packages=foreach($folder in @('moved-interaction','moved-library')){
   $directory=Join-Path $RunDirectory $folder
   $preview=[PromptMatrixStudio.ViewModels.PackagePreviewModel]::new()

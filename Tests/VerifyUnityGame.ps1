@@ -53,6 +53,8 @@ try{
  if(-not $normalEditor.allPassed){throw 'Unity Editor normal play verification failed'}
  $previewEditor=Get-Content (Join-Path $run 'unity-preview-editor-report.json') -Raw|ConvertFrom-Json
  if(-not $previewEditor.allPassed){throw 'Unity Editor version 3 preview verification failed'}
+ $normalV3Editor=Get-Content (Join-Path $run 'unity-normal-v3-editor-report.json') -Raw|ConvertFrom-Json
+ if(-not $normalV3Editor.allPassed){throw 'Unity Editor version 3 normal play verification failed'}
  if(-not $SkipBuild){
   Run-Process $UnityPath @('-batchmode','-quit','-projectPath',('"'+$project+'"'),'-executeMethod','PromptMatrixGame.Editor.ProjectSetup.BuildDebug','-logFile',('"'+(Join-Path $run 'build.log')+'"'))
   if(-not (Select-String -Path (Join-Path $run 'build.log') -SimpleMatch 'PROMPT_MATRIX_BUILD_OK:')){throw 'No successful build marker'}
@@ -72,6 +74,9 @@ try{
  $previewPlayer=Get-Content (Join-Path $run 'unity-preview-player-report.json') -Raw|ConvertFrom-Json
  $previewUi=Get-Content (Join-Path $run 'unity-preview-ui-report.json') -Raw|ConvertFrom-Json
  if(-not $previewPlayer.allPassed -or -not $previewUi.allPassed -or $previewPlayer.comparisons -ne $previewEditor.comparisons){throw 'Debug Player version 3 preview or Canvas verification failed'}
+ $normalV3Player=Get-Content (Join-Path $run 'unity-normal-v3-player-report.json') -Raw|ConvertFrom-Json
+ $normalV3Ui=Get-Content (Join-Path $run 'unity-normal-v3-ui-report.json') -Raw|ConvertFrom-Json
+ if(-not $normalV3Player.allPassed -or -not $normalV3Ui.allPassed -or $normalV3Player.comparisons -ne $normalV3Editor.comparisons){throw 'Debug Player version 3 normal play or Canvas verification failed'}
  $normalWpf=Get-Content (Join-Path $normalRoot 'normal-demo-report.json') -Raw|ConvertFrom-Json
  Add-Type -AssemblyName System.Drawing
  $capture=[Drawing.Bitmap]::new((Join-Path $run 'unity-player.png'))
@@ -85,6 +90,9 @@ try{
  $summary.previewEditorComparisons=$previewEditor.comparisons
  $summary.previewPlayerComparisons=$previewPlayer.comparisons
  $summary.previewCanvasChecks=$previewUi.checks.Count
+ $summary.normalV3EditorComparisons=$normalV3Editor.comparisons
+ $summary.normalV3PlayerComparisons=$normalV3Player.comparisons
+ $summary.normalV3CanvasChecks=$normalV3Ui.checks.Count
  [IO.File]::WriteAllText((Join-Path $run 'summary.json'),($summary|ConvertTo-Json -Depth 10))
  $summary|ConvertTo-Json -Depth 10
 }finally{

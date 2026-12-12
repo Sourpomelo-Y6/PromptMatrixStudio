@@ -22,7 +22,7 @@ namespace PromptMatrixGame
 
         public ServiceSaveStore(DemoSession play, string root)
         {
-            if (!play.IsNormalPlay) throw new InvalidDataException("営業には版2のパッケージが必要です。");
+            if (!play.SupportsService) throw new InvalidDataException("営業には版2のパッケージが必要です。");
             this.play = play;
             SavePath = PackageReader.Resolve(Path.Combine(root, play.ManifestFingerprint + ".json"));
         }

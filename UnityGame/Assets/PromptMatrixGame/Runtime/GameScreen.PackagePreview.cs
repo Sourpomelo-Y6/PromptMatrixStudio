@@ -12,8 +12,22 @@ namespace PromptMatrixGame
     {
         private readonly PackagePreview preview = new PackagePreview();
 
+        private void EnterNormalFromPreview()
+        {
+            session.Open(preview.Package, preview.ManifestPath, preview.ManifestFingerprint);
+            session.Select(preview.Employee, session.Customer, preview.Interaction);
+            choices.anchoredPosition = result.anchoredPosition = Vector2.zero;
+        }
+
+        private void ReturnToPreview()
+        {
+            session.ClearPackage();
+            choices.anchoredPosition = result.anchoredPosition = Vector2.zero;
+        }
+
         private void RenderPreview()
         {
+            RowButton(choices, "通常交流へ", EnterNormalFromPreview, true, name: "EnterNormalFromPreview");
             RowText(choices, "従業員", 23);
             foreach (var employee in preview.Employees)
                 RowButton(choices, employee.name,
@@ -121,6 +135,77 @@ namespace PromptMatrixGame
             Click(loadButton);
             Check(!preview.HasPackage && !session.HasPackage && !result.GetComponentsInChildren<RawImage>().Any(),
                 "Failed replacement clears the previous preview");
+            File.WriteAllText(PackageReader.Resolve(reportPath), JsonUtility.ToJson(new UIReport { allPassed = true, checks = checks.ToArray() }, true));
+        }
+
+        private void VerifyNormalV3Buttons(string root, string reportPath)
+        {
+            var checks = new List<string>();
+            void Check(bool valid, string description)
+            {
+                if (!valid) throw new InvalidOperationException(description + "／" + session.Message);
+                checks.Add(description);
+            }
+            Button[] Buttons() => transformCanvas.GetComponentsInChildren<Button>();
+            Button ByName(string name) => Buttons().Single(button => button.name == name);
+            Button ByCaption(string caption) => Buttons().Single(button => button.GetComponentInChildren<Text>().text == caption);
+            void Click(Button button)
+            {
+                if (!button.interactable) throw new InvalidOperationException("Button unavailable: " + button.name);
+                button.OnPointerClick(new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left });
+            }
+
+            var suite = Verification.ReadNormalV3Suite(root);
+            foreach (var fixture in suite.cases.Where(item => item.use_canvas))
+            {
+                var first = fixture.turns[0];
+                manifest.text = Path.Combine(root, fixture.folder, "manifest.json");
+                Click(loadButton);
+                Click(ByName("Employee:" + first.character_id));
+                Click(ByName("Interaction:" + first.interaction_type_id));
+                Click(ByName("Role:player"));
+                Click(ByName("EnterNormalFromPreview"));
+                Check(session.IsFullInteraction && session.Employee.character_id == first.character_id
+                    && session.Interaction.interaction_type_id == first.interaction_type_id && !session.IsPlayer
+                    && !Buttons().Any(button => button.GetComponentInChildren<Text>().text == "1席営業へ"),
+                    fixture.folder + " opens normal selection from preview without offering service");
+                Click(ByName("DemoCustomer:" + fixture.customer_id));
+                Click(ByName(fixture.is_player ? "DemoRole:player" : "DemoRole:customer"));
+                Click(ByCaption("開始"));
+                Check(!ByName("DemoRole:player").interactable && !ByName("DemoRole:customer").interactable,
+                    fixture.folder + " locks the role during play");
+                foreach (var expected in fixture.turns)
+                {
+                    if (fixture.folder == "moved-library" && expected.number == 2)
+                    {
+                        var imagePath = session.ResultImagePath;
+                        File.Move(imagePath, imagePath + ".off");
+                        try
+                        {
+                            Click(ByName("DemoAction:" + expected.action_id));
+                            Check(session.State == PlayState.Playing && session.TurnCount == 1
+                                && session.RemainingStamina == first.stamina && session.NormalPlaySeed == first.seed,
+                                "Canvas leaves a failed turn ready to retry");
+                        }
+                        finally { File.Move(imagePath + ".off", imagePath); }
+                    }
+                    Click(ByName("DemoAction:" + expected.action_id));
+                    var labels = result.GetComponentsInChildren<Text>();
+                    Check(Verification.MatchesNormalV3Turn(session, expected)
+                        && result.GetComponentsInChildren<RawImage>().Single().texture == session.Image
+                        && labels.Where(label => label.name == "DemoSpeaker").Select(label => label.text)
+                            .SequenceEqual(expected.lines.Select(line => line.speaker))
+                        && labels.Where(label => label.name == "DemoLine").Select(label => label.text)
+                            .SequenceEqual(expected.lines.Select(line => line.text)),
+                        fixture.folder + " Canvas result matches WPF turn " + expected.number);
+                    Click(ByCaption("読み終えた"));
+                }
+                Click(ByCaption("参加者を選び直す"));
+                Click(ByName("ReturnToPreview"));
+                Check(!session.HasPackage && preview.HasPackage && preview.Employee.character_id == first.character_id
+                    && preview.Interaction.interaction_type_id == first.interaction_type_id && title.text.Contains("収録素材の確認"),
+                    fixture.folder + " returns to the previous asset selection");
+            }
             File.WriteAllText(PackageReader.Resolve(reportPath), JsonUtility.ToJson(new UIReport { allPassed = true, checks = checks.ToArray() }, true));
         }
     }

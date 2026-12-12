@@ -79,7 +79,7 @@ namespace PromptMatrixGame
 
         public bool ReceiveCustomer()
         {
-            if (!CanLeave || !play.IsNormalPlay || play.Customers.Length == 0) return false;
+            if (!CanLeave || !play.SupportsService || play.Customers.Length == 0) return false;
             play.ChooseParticipants();
             var customer = play.Customers[nextCustomer];
             play.Select(play.Employee, customer, play.Interaction);

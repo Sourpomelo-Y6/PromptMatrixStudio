@@ -10,7 +10,9 @@ namespace PromptMatrixGame
     {
         private Dictionary<(string, string, string, string), Scene> scenes;
         private string directory, status;
+        public Package Package { get; private set; }
         public string ManifestPath { get; private set; }
+        public string ManifestFingerprint { get; private set; }
         public bool HasPackage => ManifestPath != null;
         public Character[] Employees { get; private set; }
         public Interaction[] Interactions { get; private set; }
@@ -26,12 +28,14 @@ namespace PromptMatrixGame
         public string ImagePath { get; private set; }
         public string Message { get; private set; }
 
-        public void Open(Package package, string path)
+        public void Open(Package package, string path, string fingerprint = null)
         {
             if (package.schema_version != PackageReader.PreviewVersion)
                 throw new InvalidDataException("収録素材の確認には版3が必要です。");
             Dispose();
+            Package = package;
             ManifestPath = path;
+            ManifestFingerprint = fingerprint;
             directory = Path.GetDirectoryName(path);
             scenes = package.scenes.ToDictionary(scene => scene.Identity);
             var employeeIds = package.scenes.Select(cell => cell.character_id).ToHashSet();
@@ -77,16 +81,9 @@ namespace PromptMatrixGame
             if (Cell != null && index >= 0 && index < Cell.variants.Length) VariantIndex = index;
         }
 
-        public IEnumerable<(string Speaker, string Text)> Lines()
-        {
-            if (Image == null || Variant == null) yield break;
-            var opening = IsPlayer ? Variant.player_dialogue?.ja : Variant.customer_dialogue?.ja;
-            if (!string.IsNullOrWhiteSpace(opening)) yield return (IsPlayer ? "プレイヤー" : "客", opening);
-            var before = Variant.pre_dialogue_narration?.ja;
-            if (!string.IsNullOrWhiteSpace(before)) yield return ("地の文", before);
-            yield return (Employee.name, Variant.dialogue.ja);
-            yield return ("描写文", Variant.narration.ja);
-        }
+        public IEnumerable<(string Speaker, string Text)> Lines() => Image != null && Variant != null
+            ? PackageSceneText.Read(Variant, Employee.name, IsPlayer)
+            : Array.Empty<(string, string)>();
 
         public void Dispose()
         {
@@ -101,7 +98,9 @@ namespace PromptMatrixGame
             Interaction = null;
             Action = null;
             Reaction = null;
+            Package = null;
             ManifestPath = null;
+            ManifestFingerprint = null;
         }
     }
 }

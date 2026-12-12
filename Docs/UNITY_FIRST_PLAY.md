@@ -1,6 +1,6 @@
 # Unity外部ゲームの単独交流
 
-Unityで[データ出力](DATA_EXPORT.md)のパッケージを開き、WPFと同じ画像・日本語文章を表示できる。版1は固定反応を1回、版2は[通常交流](NORMAL_PLAY.md)を最大3ターン遊べる。版3は収録素材の確認に使う。
+Unityで[データ出力](DATA_EXPORT.md)のパッケージを開き、WPFと同じ画像・日本語文章を表示できる。版1は固定反応を1回、版2・版3は[通常交流](NORMAL_PLAY.md)を最大3ターン遊べる。版3では収録素材も確認できる。
 
 ## 配置と環境
 
@@ -16,7 +16,7 @@ CatCafeSimの単独版を調査し、2021.3.45f2、日本語フォントの選�
 
 Unity Hubで `UnityGame` を追加し、2021.3.45f2で開く。`SingleCell.unity` を開いてPlayする。シーンがまだない新規作業コピーではメニュー `PromptMatrixGame > Create or update demo scene` で作成できる。
 
-1. 制作側で従業員と客／プレイヤーを登録し、必要な画像・セリフ・描写文を採用する。通常交流には「通常交流を出力」で作った版2を使う。
+1. 制作側で従業員と客／プレイヤーを登録し、必要な画像・セリフ・描写文を採用する。通常交流には「通常交流を出力」で作った版2、または「この交流をすべて出力」「全件出力」で作った版3を使う。
 2. Unity画面の上部に出力先の `manifest.json` のフルパスを貼り付け、「パッケージ読込」を押す。現時点ではパス入力方式で、ファイル選択ダイアログは付けていない。
 3. 左側で従業員・客／プレイヤー・交流を選ぶ。素材が収録された従業員を初期選択する。一致する特徴名を表示する。
 4. 「開始」後、素材の揃った行動を選ぶ。右側に行動・反応・採用画像・話者名・セリフ・描写文を表示する。版2では各行動ボタンに消費体力、結果側に手数と残り体力を表示し、「読み終えた」で次の手または終了画面へ進む。
@@ -28,6 +28,13 @@ Unity Hubで `UnityGame` を追加し、2021.3.45f2で開く。`SingleCell.unity
 1. 交流全セル出力または全件出力の `manifest.json` を指定して「パッケージ読込」を押す。「収録素材の確認」画面が開く。
 2. 左側で従業員・交流・行動・反応を選ぶ。選択したセルの採用画像と1案目の文章が右側に表示される。
 3. 右側で文章案と相手役を切り替える。相手役のセリフ、地の文、従業員のセリフ、描写文の順に表示し、空欄は飛ばす。読込後に画像が消えた場合は該当セルと理由を表示する。画像を復旧してセルを選び直すか、パッケージを再読込する。
+
+### 版3の通常交流を始める
+
+1. 素材確認画面の「通常交流へ」を押す。素材確認で選んだ従業員と交流が参加者選択に引き継がれる。
+2. 相手と「相手役」を選んで「開始」を押す。既存のルール版1を使い、「通常」と「戸惑い」の採用素材が揃った行動から選べる。
+3. 結果には相手役のセリフから描写文までを、空欄を飛ばして表示する。同じセルが出るたびに次の採用案を使う。「読み終えた」で次の手または終了へ進む。再プレイでは相手役を引き継ぎ、1案目から表示する。
+4. 「参加者を選び直す」で選択に戻る。「収録素材の確認に戻る」で、元の素材選択を続けられる。1席営業は版2パッケージで開く。[版3の通常交流仕様](NORMAL_PLAY_V3.md)
 
 ## Debug実行ファイル
 
@@ -71,10 +78,10 @@ pwsh -NoProfile -File Tests/VerifyUnityGame.ps1
 1. 制作ツールから版1と版2を一時出力し、元素材から切り離して移動する。WPFのデモで再生し、版1は `wpf-oracle.json`、版2は `normal/normal-wpf-oracle.json` に比較基準を記録する。
 2. Unity EditorとWindows Debug Playerの両方で同じパッケージと参加者・行動列を使う。版2は3ターン分のセルID、客ID、採用候補ID、セリフ、描写文、画像SHA-256、残り体力、手数、終了理由をWPFと比較する。
 3. Debug PlayerのCanvasで開始・行動・読み進め・終了・再プレイ・参加者変更を確認する。一時画像を破損させて行動選択へ戻ることと、画像を復旧して同じ結果を取得できることも試す。
-4. 版3の交流全セル出力と全件出力を移動し、全収録セル・全採用案・両方の相手役で、画像の寸法とSHA-256、話者、文章、表示順をWPF・Unity Editor・Debug Playerで比較する。Debug PlayerではCanvasの素材選択ボタンでも確認する。
+4. 版3の交流全セル出力と全件出力を移動し、素材確認と通常交流をWPF・Unity Editor・Debug Playerで比較する。通常交流では画像、話者と文章の順、採用案、反応、体力、乱数状態、終了理由を照合する。Debug Playerでは「通常交流へ」から実際のCanvasボタンを操作し、素材が消えた手の復旧も確認する。
 5. カメラとCanvasをRenderTextureに描画し、版2の結果画面のPNGを作る。色の分布を確認して空の画像を検出する。
 
-結果は `TestResults/UnityVerification-ID` の `summary.json`、各環境のJSON、`unity-player.png` とログに保存する。版2の照合記録は `unity-normal-editor-report.json` と `unity-normal-player-report.json`、版3は `unity-preview-editor-report.json` と `unity-preview-player-report.json`。Playerは非表示起動でボタンにクリックイベントを送り、Canvasの結果を各 `ui-report.json` に保存する。
+結果は `TestResults/UnityVerification-ID` の `summary.json`、各環境のJSON、`unity-player.png` とログに保存する。版2の照合記録は `unity-normal-*-report.json`、版3は素材確認が `unity-preview-*-report.json`、通常交流が `unity-normal-v3-*-report.json`。Playerは非表示起動でボタンにクリックイベントを送り、Canvasの結果を各 `ui-report.json` に保存する。
 
 `TestResults`、UnityのLibrary/Temp/Logs/UserSettings、ビルド生成物はGit対象外。シーン・スクリプト・meta・Packages・ProjectSettingsは管理対象。
 
@@ -83,3 +90,5 @@ pwsh -NoProfile -File Tests/VerifyUnityGame.ps1
 Unity 2021.3.45f2で、版2の3ターンがWPF・Editor・Debug Playerで一致した。版2のWPF画面17項目とUnity Canvas 15項目、版1のEditor・Player各39項目とCanvas 6項目が成功した。最初の版1の[検証記録](Verification/UnityFirstPlay-20261211.json)も参照できる。
 
 版3では交流全セル出力12セルと全件出力36セルを検証した。全文章案と両方の相手役を含む104通りがWPF・Editor・Debug Playerで一致し、Debug Playerの素材確認画面9項目が通った。同じ通し検証で版1・版2、精算、営業セーブの回帰検証も通った。
+
+版3の通常交流は、交流全セル出力と全件出力を含む5ケース・15手がWPF・Editor・Debug Playerで一致した。Debug PlayerのCanvas操作19項目が通り、素材確認からの移動、相手役の固定、欠けた画像を復旧しての再試行、元の素材選択への復帰を確認した。

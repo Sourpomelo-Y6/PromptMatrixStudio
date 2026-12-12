@@ -61,9 +61,8 @@ namespace PromptMatrixGame
         {
             Require(p != null && (p.schema_version == 1 || p.schema_version == 2 || p.schema_version == PreviewVersion)
                 && p.default_language == "ja", "未対応の版または言語です。");
-            Require(p.schema_version != 2 || p.rule_version == 1, "未対応の通常交流ルール版です。");
             var preview = p.schema_version == PreviewVersion;
-            Require(!preview || p.rule_version == 0, "交流全セル出力のルール版が不正です。");
+            Require((p.schema_version != 2 && !preview) || NormalPlayPackage.Supports(p), "未対応の通常交流ルール版です。");
             var mode = p.scope?.mode;
             var all = preview && mode == AllScope;
             var validMode = preview ? all || mode == InteractionScope : mode == "partial";

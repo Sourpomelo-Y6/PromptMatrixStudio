@@ -94,6 +94,8 @@ namespace PromptMatrixGame
                         var folder = Path.GetDirectoryName(report);
                         Verification.RunPreview(previewRoot, Path.Combine(folder, "unity-preview-player-report.json"));
                         VerifyPreviewButtons(previewRoot, Path.Combine(folder, "unity-preview-ui-report.json"));
+                        Verification.RunNormalV3(previewRoot, Path.Combine(folder, "unity-normal-v3-player-report.json"));
+                        VerifyNormalV3Buttons(previewRoot, Path.Combine(folder, "unity-normal-v3-ui-report.json"));
                     }
                     captured = true;
                 }
@@ -203,7 +205,7 @@ namespace PromptMatrixGame
                 if (package.schema_version == PackageReader.PreviewVersion)
                 {
                     session.ClearPackage();
-                    preview.Open(package, path);
+                    preview.Open(package, path, fingerprint);
                     choices.anchoredPosition = result.anchoredPosition = Vector2.zero;
                 }
                 else session.Open(package, path, fingerprint);
@@ -217,7 +219,7 @@ namespace PromptMatrixGame
 
         private void EnterService()
         {
-            if (!session.IsNormalPlay || session.State != PlayState.Selection) return;
+            if (!session.SupportsService || session.State != PlayState.Selection) return;
             if (service == null && !TryLoadService()) return;
             serviceMode = true;
         }
@@ -250,7 +252,7 @@ namespace PromptMatrixGame
         {
             Clear(choices); Clear(result);
             loadButton.interactable = !serviceMode || service.CanLeave;
-            if (preview.HasPackage)
+            if (preview.HasPackage && !session.HasPackage)
             {
                 title.text = "PromptMatrixGame　収録素材の確認";
                 loadedPath.text = preview.ManifestPath;
@@ -260,7 +262,8 @@ namespace PromptMatrixGame
             }
             title.text = "PromptMatrixGame　単独交流";
             loadedPath.text = session.ManifestPath ?? "manifest.jsonのパスを入力して読込してください。";
-            notice.text = !session.HasPackage ? "版1は固定反応、版2は通常交流、版3は収録素材の確認を開きます。"
+            notice.text = !session.HasPackage ? "版1は固定反応、版2・版3は通常交流に対応します。"
+                : session.IsFullInteraction ? "版3の通常交流　最大3ターン"
                 : session.IsNormalPlay ? "通常交流　最大3ターン" : "検証用　収録セルの固定反応を1回再生";
             if (serviceMode)
             {
@@ -275,7 +278,7 @@ namespace PromptMatrixGame
             if (!serviceMode)
             {
                 RenderDemoSelection(choosing);
-                if (choosing && session.IsNormalPlay)
+                if (choosing && session.SupportsService)
                 {
                     RowButton(choices, "1席営業へ", EnterService, true);
                     if (serviceLoadError != null) RowText(choices, serviceLoadError);
@@ -293,15 +296,26 @@ namespace PromptMatrixGame
 
         private void RenderDemoSelection(bool choosing)
         {
+            if (choosing && session.IsFullInteraction && preview.HasPackage)
+                RowButton(choices, "収録素材の確認に戻る", ReturnToPreview, true, name: "ReturnToPreview");
             RowText(choices, "従業員", 23);
             foreach (var employee in session.Employees)
-                RowButton(choices, employee.name, () => session.Select(employee, session.Customer, session.Interaction), choosing, session.Employee == employee);
+                RowButton(choices, employee.name, () => session.Select(employee, session.Customer, session.Interaction), choosing,
+                    session.Employee == employee, "DemoEmployee:" + employee.character_id);
             RowText(choices, "客、またはプレイヤー", 23);
             foreach (var customer in session.Customers)
-                RowButton(choices, customer.name, () => session.Select(session.Employee, customer, session.Interaction), choosing, session.Customer == customer);
+                RowButton(choices, customer.name, () => session.Select(session.Employee, customer, session.Interaction), choosing,
+                    session.Customer == customer, "DemoCustomer:" + customer.character_id);
             RowText(choices, "交流", 23);
             foreach (var interaction in session.Interactions)
-                RowButton(choices, interaction.name, () => session.Select(session.Employee, session.Customer, interaction), choosing, session.Interaction == interaction);
+                RowButton(choices, interaction.name, () => session.Select(session.Employee, session.Customer, interaction), choosing,
+                    session.Interaction == interaction, "DemoInteraction:" + interaction.interaction_type_id);
+            if (session.IsFullInteraction)
+            {
+                RowText(choices, "相手役", 23);
+                RowButton(choices, "客", () => session.SelectRole(false), choosing, !session.IsPlayer, "DemoRole:customer");
+                RowButton(choices, "プレイヤー", () => session.SelectRole(true), choosing, session.IsPlayer, "DemoRole:player");
+            }
             RowText(choices, "好みと一致した特徴：" + session.MatchingFeatures);
             RowText(choices, session.SelectionStatus);
             if (choosing && !string.IsNullOrEmpty(session.MissingCells)) RowText(choices, "未収録セル：" + session.MissingCells);
@@ -313,7 +327,7 @@ namespace PromptMatrixGame
             foreach (var action in session.AvailableActions)
             {
                 var caption = session.IsNormalPlay ? $"{action.name}（消費体力 {NormalPlayRules.StaminaCost(action.id)}）" : action.name;
-                RowButton(choices, caption, () => session.Play(action.id), session.State == PlayState.Playing);
+                RowButton(choices, caption, () => session.Play(action.id), session.State == PlayState.Playing, name: "DemoAction:" + action.id);
             }
             RowButton(choices, "交流を終える", () =>
             {
@@ -332,9 +346,20 @@ namespace PromptMatrixGame
             {
                 RowText(result, session.ActionName + " × " + session.ReactionName);
                 RenderImage(session.Image);
-                RowText(result, session.Employee.name, 23);
-                RowText(result, session.ResultVariant.dialogue.ja);
-                RowText(result, session.ResultVariant.narration.ja);
+                if (session.IsFullInteraction)
+                {
+                    foreach (var line in session.ResultLines)
+                    {
+                        RowText(result, line.Speaker, 21, "DemoSpeaker");
+                        RowText(result, line.Text, 18, "DemoLine");
+                    }
+                }
+                else
+                {
+                    RowText(result, session.Employee.name, 23);
+                    RowText(result, session.ResultVariant.dialogue.ja);
+                    RowText(result, session.ResultVariant.narration.ja);
+                }
             }
             else RowText(result, "行動を選ぶと採用画像と文章を表示します。");
             if (session.CanContinue) RowButton(result, "読み終えた", () =>
