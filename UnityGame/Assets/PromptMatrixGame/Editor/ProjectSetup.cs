@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Linq;
+using PromptMatrixGame.Rules;
 using UnityEditor;
 using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
@@ -71,7 +73,89 @@ namespace PromptMatrixGame.Editor
                 }
             }
             Debug.Log("PROMPT_MATRIX_READER_OK: " + suite.cases.Length);
+            VerifyNormalPlay(root);
         }
+
+        private static void VerifyNormalPlay(string root)
+        {
+            var suite = JsonUtility.FromJson<NormalSuite>(File.ReadAllText(Path.Combine(root, "NormalPlayCases.json")));
+            var directory = Path.Combine(root, "ordered");
+            var package = PackageReader.Load(Path.Combine(directory, "manifest.json"));
+            var employee = package.scenes[0].character_id;
+            var interaction = package.scenes[0].interaction_type_id;
+            var customers = package.characters.Where(c => c.character_type == "customer_or_player").ToArray();
+            NormalPlaySession Start(bool matches, int stamina = 5) => NormalPlayPackage.Start(package, directory, employee,
+                customers.Single(c => (c.preferred_feature_ids.Length > 0) == matches).character_id, interaction, stamina);
+
+            foreach (var scenario in suite.scenarios)
+            {
+                var session = Start(scenario.matches, scenario.stamina);
+                CheckNormal(session.Matches == scenario.matches, scenario.name);
+                for (var i = 0; i < scenario.turns.Length; i++)
+                {
+                    var expected = scenario.turns[i];
+                    CheckNormal(session.TryPlay(expected.action, i, out var turn, out var error), scenario.name + " " + error);
+                    var variant = package.scenes.Single(s => s.action_id == expected.action && s.reaction_id == expected.reaction).variants[0];
+                    CheckNormal(turn.Number == i + 1 && session.History.Count == i + 1
+                        && turn.Draw.NormalWeight == expected.weight && turn.Draw.ConfusedWeight == 100 - expected.weight
+                        && turn.Draw.Roll == expected.roll && turn.Draw.ReactionId == expected.reaction
+                        && session.Seed == uint.Parse(expected.seed) && session.Stamina == expected.remaining
+                        && session.End.ToString() == expected.end && turn.Asset.CandidateId == variant.id
+                        && turn.Asset.Dialogue == variant.dialogue.ja && turn.Asset.Narration == variant.narration.ja, scenario.name);
+                    CheckNormal(!session.TryPlay(expected.action, i, out _, out _) && session.History.Count == i + 1
+                        && session.Seed == uint.Parse(expected.seed), "stale request");
+                }
+                if (scenario.manual)
+                    CheckNormal(session.TryEnd(scenario.turns.Length) && session.End == NormalPlayEnd.Manual
+                        && session.History.Count == scenario.turns.Length && session.Seed == 2806597648u && session.Stamina == 4, "manual end");
+            }
+
+            foreach (var boundary in suite.boundaries)
+            {
+                try
+                {
+                    CheckNormal(NormalPlayRules.SelectReaction(boundary.roll, boundary.normal, boundary.confused) == boundary.reaction, "draw interval");
+                }
+                catch (InvalidDataException) when (boundary.normal == 0 && boundary.confused == 0 && string.IsNullOrEmpty(boundary.reaction))
+                {
+                    continue;
+                }
+            }
+
+            var retry = Start(false);
+            CheckNormal(retry.TryPlay("match_partner", 0, out var first, out _), "first turn");
+            var image = first.Asset.ImagePath;
+            var original = File.ReadAllBytes(image);
+            try
+            {
+                File.WriteAllBytes(image, new byte[] { 1, 2, 3 });
+                CheckNormal(!retry.TryPlay("match_partner", 1, out _, out var error) && error.Contains("match_partner × confused")
+                    && retry.History.Count == 1 && retry.Stamina == 4 && retry.Seed == 2806597648u && retry.End == NormalPlayEnd.None, "asset rollback");
+            }
+            finally { File.WriteAllBytes(image, original); }
+            CheckNormal(retry.TryPlay("match_partner", 1, out var second, out _) && second.Draw.Roll == 96
+                && second.Draw.ReactionId == "confused" && retry.Seed == 4151180335u && retry.Stamina == 3
+                && retry.History.Count == 2, "retry outcome");
+            CheckNormal(retry.TryPlay("match_partner", 2, out var third, out _) && third.Draw.Roll == 25
+                && retry.End == NormalPlayEnd.TurnLimit, "retry sequence");
+
+            var partialDirectory = Path.Combine(root, "partial");
+            var partial = PackageReader.Load(Path.Combine(partialDirectory, "manifest.json"));
+            var partialSession = NormalPlayPackage.Start(partial, partialDirectory, employee, customers[0].character_id, interaction);
+            CheckNormal(partialSession.AvailableActions.SequenceEqual(new[] { "match_partner" })
+                && !partialSession.TryPlay("move_intensely", 0, out _, out _) && partialSession.Seed == 1077, "incomplete action");
+            Debug.Log("PROMPT_MATRIX_NORMAL_PLAY_OK");
+        }
+
+        private static void CheckNormal(bool condition, string description)
+        {
+            if (!condition) throw new InvalidOperationException("Normal play: " + description);
+        }
+
+        [Serializable] private class NormalSuite { public NormalCase[] scenarios; public DrawBoundary[] boundaries; }
+        [Serializable] private class NormalCase { public string name; public bool matches, manual; public int stamina; public ExpectedTurn[] turns; }
+        [Serializable] private class ExpectedTurn { public string action, reaction, end, seed; public int weight, roll, remaining; }
+        [Serializable] private class DrawBoundary { public string reaction; public int roll, normal, confused; }
 
         [Serializable] private class ReaderSuite { public ReaderCase[] cases; }
         [Serializable] private class ReaderCase { public string name, error; public int version; public ReaderCell[] cells; }

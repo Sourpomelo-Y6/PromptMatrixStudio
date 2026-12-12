@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <Folder Include="Models\" />
+    <Compile Include="../UnityGame/Assets/PromptMatrixGame/Runtime/NormalPlaySession.cs" Link="Rules/NormalPlaySession.cs" />
   </ItemGroup>
 
 </Project>

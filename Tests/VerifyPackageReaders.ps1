@@ -9,8 +9,15 @@ $vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new((Join-Path $sourceRoo
 $vm.AddCharacter.Execute($null)
 $employee = $vm.SelectedCharacter
 $employee.Name = '通常交流の担当'
+$vm.FeatureList.AddFeature.Execute($null)
+$feature = $vm.FeatureList.SelectedFeature
+$feature.Name = '丁寧'
+$employee.FeatureIds.Add($feature.Id)
 $vm.AddCharacter.Execute($null)
 $vm.SelectedCharacter.CharacterType = 'customer_or_player'
+$vm.AddCharacter.Execute($null)
+$vm.SelectedCharacter.CharacterType = 'customer_or_player'
+$vm.SelectedCharacter.PreferredFeatureIds.Add($feature.Id)
 $vm.SelectedCharacter = $employee
 $vm.InteractionList.AddInteraction.Execute($null)
 $interaction = $vm.InteractionList.SelectedInteraction
@@ -187,6 +194,8 @@ $fixture.scenes[0].variants[0].image = '../outside.png'
 Read-WpfPackage 'outside-image' $fixture '画像パス'
 @{cases = $cases} | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $root 'reader-suite.json') -Encoding utf8
 
+Copy-Item (Join-Path $PSScriptRoot 'NormalPlayCases.json') $root
+& (Join-Path $PSScriptRoot 'VerifyNormalPlay.ps1') -Root $root
 $env:PROMPT_MATRIX_READER_FIXTURES = $root
 $project = Join-Path $repo 'UnityGame'
 $log = Join-Path $root 'unity-reader.log'
@@ -199,6 +208,9 @@ try {
     if ($process.ExitCode -ne 0 -or -not (Select-String -LiteralPath $log -SimpleMatch "PROMPT_MATRIX_READER_OK: $($cases.Count)")) {
         throw "Unity reader verification failed. See $log"
     }
-    Write-Output "WPF and Unity Editor passed $($cases.Count) shared package reader cases."
+    if (-not (Select-String -LiteralPath $log -SimpleMatch 'PROMPT_MATRIX_NORMAL_PLAY_OK')) {
+        throw "Unity normal play verification failed. See $log"
+    }
+    Write-Output "WPF and Unity Editor passed $($cases.Count) shared package reader cases and the normal play scenarios."
 }
 finally { Remove-Item Env:PROMPT_MATRIX_READER_FIXTURES }

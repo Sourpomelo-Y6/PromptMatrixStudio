@@ -1,0 +1,196 @@
+{
+  "scenarios": [
+    {
+      "name": "turn-limit",
+      "matches": false,
+      "stamina": 5,
+      "manual": false,
+      "turns": [
+        {
+          "action": "match_partner",
+          "weight": 60,
+          "roll": 65,
+          "reaction": "confused",
+          "remaining": 4,
+          "end": "None",
+          "seed": "2806597648"
+        },
+        {
+          "action": "match_partner",
+          "weight": 80,
+          "roll": 96,
+          "reaction": "confused",
+          "remaining": 3,
+          "end": "None",
+          "seed": "4151180335"
+        },
+        {
+          "action": "match_partner",
+          "weight": 80,
+          "roll": 25,
+          "reaction": "normal",
+          "remaining": 2,
+          "end": "TurnLimit",
+          "seed": "1075215298"
+        }
+      ]
+    },
+    {
+      "name": "affinity-manual",
+      "matches": true,
+      "stamina": 5,
+      "manual": true,
+      "turns": [
+        {
+          "action": "match_partner",
+          "weight": 75,
+          "roll": 65,
+          "reaction": "normal",
+          "remaining": 4,
+          "end": "None",
+          "seed": "2806597648"
+        }
+      ]
+    },
+    {
+      "name": "simultaneous",
+      "matches": false,
+      "stamina": 5,
+      "manual": false,
+      "turns": [
+        {
+          "action": "move_intensely",
+          "weight": 40,
+          "roll": 65,
+          "reaction": "confused",
+          "remaining": 3,
+          "end": "None",
+          "seed": "2806597648"
+        },
+        {
+          "action": "move_intensely",
+          "weight": 40,
+          "roll": 96,
+          "reaction": "confused",
+          "remaining": 1,
+          "end": "None",
+          "seed": "4151180335"
+        },
+        {
+          "action": "match_partner",
+          "weight": 70,
+          "roll": 25,
+          "reaction": "normal",
+          "remaining": 0,
+          "end": "Stamina",
+          "seed": "1075215298"
+        }
+      ]
+    },
+    {
+      "name": "stamina-only",
+      "matches": false,
+      "stamina": 4,
+      "manual": false,
+      "turns": [
+        {
+          "action": "move_intensely",
+          "weight": 40,
+          "roll": 65,
+          "reaction": "confused",
+          "remaining": 2,
+          "end": "None",
+          "seed": "2806597648"
+        },
+        {
+          "action": "move_intensely",
+          "weight": 15,
+          "roll": 96,
+          "reaction": "confused",
+          "remaining": 0,
+          "end": "Stamina",
+          "seed": "4151180335"
+        }
+      ]
+    },
+    {
+      "name": "overspend",
+      "matches": false,
+      "stamina": 5,
+      "manual": false,
+      "turns": [
+        {
+          "action": "move_intensely",
+          "weight": 40,
+          "roll": 65,
+          "reaction": "confused",
+          "remaining": 3,
+          "end": "None",
+          "seed": "2806597648"
+        },
+        {
+          "action": "move_intensely",
+          "weight": 40,
+          "roll": 96,
+          "reaction": "confused",
+          "remaining": 1,
+          "end": "None",
+          "seed": "4151180335"
+        },
+        {
+          "action": "move_intensely",
+          "weight": 15,
+          "roll": 25,
+          "reaction": "confused",
+          "remaining": 0,
+          "end": "Stamina",
+          "seed": "1075215298"
+        }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "roll": 0,
+      "normal": 60,
+      "confused": 40,
+      "reaction": "normal"
+    },
+    {
+      "roll": 59,
+      "normal": 60,
+      "confused": 40,
+      "reaction": "normal"
+    },
+    {
+      "roll": 60,
+      "normal": 60,
+      "confused": 40,
+      "reaction": "confused"
+    },
+    {
+      "roll": 99,
+      "normal": 60,
+      "confused": 40,
+      "reaction": "confused"
+    },
+    {
+      "roll": 0,
+      "normal": 0,
+      "confused": 100,
+      "reaction": "confused"
+    },
+    {
+      "roll": 99,
+      "normal": 100,
+      "confused": 0,
+      "reaction": "normal"
+    },
+    {
+      "roll": 0,
+      "normal": 0,
+      "confused": 0,
+      "reaction": ""
+    }
+  ]
+}

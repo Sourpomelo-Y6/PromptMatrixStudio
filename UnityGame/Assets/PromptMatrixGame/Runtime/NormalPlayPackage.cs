@@ -1,0 +1,45 @@
+using System;
+using System.IO;
+using System.Linq;
+using PromptMatrixGame.Rules;
+
+namespace PromptMatrixGame
+{
+    public static class NormalPlayPackage
+    {
+        public static NormalPlaySession Start(Package package, string directory, string employeeId, string customerId,
+            string interactionId, int stamina = NormalPlayRules.DefaultStamina, uint seed = NormalPlayRules.DefaultSeed)
+        {
+            if (package.schema_version != 2 || package.rule_version != 1)
+                throw new InvalidDataException("通常交流にはパッケージ版2・ルール版1が必要です。");
+            var employee = package.characters.SingleOrDefault(c => c.character_id == employeeId && c.character_type == "employee");
+            var customer = package.characters.SingleOrDefault(c => c.character_id == customerId && c.character_type == "customer_or_player");
+            var interaction = package.interaction_types.SingleOrDefault(i => i.interaction_type_id == interactionId);
+            if (employee == null || customer == null || interaction == null)
+                throw new InvalidDataException("従業員・客・交流の選択が不正です。");
+
+            Scene Find(string action, string reaction) => package.FindScene(new Cell
+            {
+                character_id = employeeId, interaction_type_id = interactionId, action_id = action, reaction_id = reaction
+            });
+
+            return new NormalPlaySession(employee.feature_ids, customer.preferred_feature_ids,
+                interaction.actions.Select(action => action.id), (action, reaction) => Find(action, reaction) != null,
+                (action, reaction) =>
+                {
+                    var variant = Find(action, reaction)?.variants.SingleOrDefault()
+                        ?? throw new InvalidDataException("採用素材がありません。");
+                    try
+                    {
+                        var path = PackageReader.ImagePath(directory, variant.image);
+                        PackageReader.ReleaseImage(PackageReader.ReadImage(path));
+                        return new NormalPlayAsset(variant.id, path, variant.dialogue?.ja, variant.narration?.ja);
+                    }
+                    catch (Exception ex) when (PackageReader.IsDataError(ex))
+                    {
+                        throw new InvalidDataException(ex.Message, ex);
+                    }
+                }, stamina, seed);
+        }
+    }
+}
