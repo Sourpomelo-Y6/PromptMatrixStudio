@@ -30,7 +30,8 @@ namespace PromptMatrixStudio.ViewModels
     {
         private GamePackage package;
         private NormalPlaySession normalSession;
-        private BitmapImage decodedImage;
+        private (BitmapImage Image, IReadOnlyList<PackageSceneLine> Lines) decodedAsset;
+        private readonly uint normalPlaySeed;
         private readonly Dictionary<PackageLabel, DemoAction> actionButtons = new Dictionary<PackageLabel, DemoAction>();
         private string packageDirectory;
         private string manifestPath = "";
@@ -39,6 +40,7 @@ namespace PromptMatrixStudio.ViewModels
         private PackageCharacter selectedEmployee;
         private PackageCharacter selectedCustomer;
         private PackageInteraction selectedInteraction;
+        private bool isPlayer;
         public ObservableCollection<PackageCharacter> Employees { get; } = new ObservableCollection<PackageCharacter>();
         public ObservableCollection<PackageCharacter> Customers { get; } = new ObservableCollection<PackageCharacter>();
         public ObservableCollection<PackageInteraction> Interactions { get; } = new ObservableCollection<PackageInteraction>();
@@ -47,7 +49,8 @@ namespace PromptMatrixStudio.ViewModels
         public string LoadedManifestPath { get; private set; }
         public string Message { get => message; private set { message = value; OnPropertyChanged(); } }
         public string State => state;
-        public bool IsNormalPlay => package?.SchemaVersion == 2;
+        public bool IsNormalPlay => NormalPlayPackage.Supports(package);
+        public bool IsFullInteraction => package?.SchemaVersion == GamePackageStorage.FullInteractionVersion;
         public bool CanContinue => IsNormalPlay && IsShowingResult;
         public int RemainingStamina => normalSession?.Stamina ?? 0;
         public string StaminaStatus => normalSession == null ? "" : $"残り体力：{RemainingStamina}";
@@ -77,6 +80,17 @@ namespace PromptMatrixStudio.ViewModels
             get => selectedInteraction;
             set { if (SessionActive) return; selectedInteraction = value; OnPropertyChanged(); SelectionChanged(); }
         }
+        public IReadOnlyList<KeyValuePair<bool, string>> Roles => PackageSceneText.Roles;
+        public bool IsPlayer
+        {
+            get => isPlayer;
+            set
+            {
+                if (SessionActive || isPlayer == value) return;
+                isPlayer = value;
+                OnPropertyChanged();
+            }
+        }
         public string MatchingFeatures => package == null || SelectedEmployee == null || SelectedCustomer == null ? ""
             : string.Join("、", package.Features.Where(f => SelectedEmployee.FeatureIds.Contains(f.Id)
                 && SelectedCustomer.PreferredFeatureIds.Contains(f.Id)).Select(f => f.Name).DefaultIfEmpty("なし"));
@@ -84,6 +98,7 @@ namespace PromptMatrixStudio.ViewModels
             : Employees.Count == 0 ? "従業員が不足しています。制作側で登録して再出力してください。"
             : Customers.Count == 0 ? "客、またはプレイヤーが不足しています。制作側で登録して再出力してください。"
             : SelectedEmployee == null || SelectedCustomer == null || SelectedInteraction == null ? "参加者と交流を選択してください。"
+            : IsFullInteraction && !SelectedInteraction.Actions.Any(HasNormalPlayRule) ? "この交流には通常交流の判定規則がある行動がありません。収録素材の確認タブで確認できます。"
             : IsNormalPlay ? AvailableActions.Count > 0 ? "採用素材の揃った行動で通常交流を始められます。"
                 : "選択した従業員・交流に必要な反応セルが未収録です。別の組を選ぶか、制作側で出力してください。"
             : AvailableActions.Count == 0 ? "選択した従業員・交流のセルは未収録です。別の組を選ぶか、制作側で出力してください。"
@@ -91,6 +106,7 @@ namespace PromptMatrixStudio.ViewModels
         public BitmapImage ResultImage { get; private set; }
         public string ResultDialogue { get; private set; }
         public string ResultNarration { get; private set; }
+        public IReadOnlyList<PackageSceneLine> ResultLines { get; private set; } = Array.Empty<PackageSceneLine>();
         public string ResultReaction { get; private set; }
         public string ResultAction { get; private set; }
         public string ResultCandidateId { get; private set; }
@@ -119,8 +135,11 @@ namespace PromptMatrixStudio.ViewModels
         public ICommand Replay { get; }
         public ICommand ChooseParticipants { get; }
 
-        public DemoPlayModel()
+        public DemoPlayModel() : this(NormalPlayRules.DefaultSeed) { }
+
+        public DemoPlayModel(uint normalPlaySeed)
         {
+            this.normalPlaySeed = normalPlaySeed;
             ChoosePackage = new RelayCommand(() =>
             {
                 var dialog = new OpenFileDialog { Title = "デモ用のmanifest.jsonを開く", Filter = "manifest.json|manifest.json", CheckFileExists = true };
@@ -142,7 +161,9 @@ namespace PromptMatrixStudio.ViewModels
             package = null;
             packageDirectory = null;
             LoadedManifestPath = null;
+            isPlayer = false;
             SetState("selection");
+            OnPropertyChanged(nameof(IsPlayer));
             ClearResult();
             Employees.Clear(); Customers.Clear(); Interactions.Clear(); AvailableActions.Clear(); actionButtons.Clear();
             selectedEmployee = null; selectedCustomer = null; selectedInteraction = null;
@@ -154,22 +175,21 @@ namespace PromptMatrixStudio.ViewModels
                     throw new InvalidDataException("パッケージのmanifest.jsonを指定してください。");
                 var root = Path.GetDirectoryName(fullPath);
                 var loaded = GamePackageStorage.Load(root);
-                if (loaded.SchemaVersion == GamePackageStorage.FullInteractionVersion)
-                    throw new InvalidDataException("版3パッケージは「収録素材の確認」タブで開いてください。");
                 package = loaded;
                 packageDirectory = root;
                 LoadedManifestPath = fullPath;
+                var recordedEmployees = loaded.Scenes.Select(scene => scene.CharacterId).ToHashSet();
                 foreach (var character in loaded.Characters)
                 {
-                    if (character.CharacterType == Character.EmployeeType) Employees.Add(character);
-                    else Customers.Add(character);
+                    if (character.CharacterType == Character.CustomerOrPlayerType) Customers.Add(character);
+                    else if (!IsFullInteraction || recordedEmployees.Contains(character.Id)) Employees.Add(character);
                 }
                 foreach (var interaction in loaded.Interactions) Interactions.Add(interaction);
-                // Prefer the employee whose cell is actually included in the partial package.
-                SelectedEmployee = Employees.FirstOrDefault(c => loaded.Scenes.Any(s => s.CharacterId == c.Id)) ?? Employees.FirstOrDefault();
+                SelectedEmployee = Employees.FirstOrDefault(c => recordedEmployees.Contains(c.Id)) ?? Employees.FirstOrDefault();
                 SelectedCustomer = Customers.FirstOrDefault();
                 SelectedInteraction = Interactions.FirstOrDefault();
-                Message = IsNormalPlay ? "通常交流パッケージを読み込みました。" : "1セル部分パッケージを読み込みました。";
+                Message = IsFullInteraction ? "版3パッケージを読み込みました。通常交流はルール版1を使用します。"
+                    : IsNormalPlay ? "通常交流パッケージを読み込みました。" : "1セル部分パッケージを読み込みました。";
                 return true;
             }
             catch (Exception ex) when (IsDataError(ex))
@@ -194,9 +214,8 @@ namespace PromptMatrixStudio.ViewModels
             {
                 if (IsNormalPlay)
                 {
-                    var missing = new System.Collections.Generic.List<string>();
-                    foreach (var action in SelectedInteraction.Actions.Where(a =>
-                        a.Id == NormalPlayRules.MatchPartner || a.Id == NormalPlayRules.MoveIntensely))
+                    var missing = new List<string>();
+                    foreach (var action in SelectedInteraction.Actions.Where(HasNormalPlayRule))
                     {
                         var absent = new[] { NormalPlayRules.Normal, NormalPlayRules.Confused }.Where(reaction =>
                             package.FindScene(new PackageCell { CharacterId = SelectedEmployee.Id, InteractionId = SelectedInteraction.Id,
@@ -217,6 +236,9 @@ namespace PromptMatrixStudio.ViewModels
             OnPropertyChanged(nameof(CanStart));
             CommandManager.InvalidateRequerySuggested();
         }
+        private static bool HasNormalPlayRule(PackageLabel action) =>
+            action.Id == NormalPlayRules.MatchPartner || action.Id == NormalPlayRules.MoveIntensely;
+
         private DemoAction GetActionButton(PackageLabel action)
         {
             if (!actionButtons.TryGetValue(action, out var button))
@@ -229,21 +251,22 @@ namespace PromptMatrixStudio.ViewModels
 
         private void ClearResult()
         {
-            normalSession = null; decodedImage = null;
+            normalSession = null; decodedAsset = default;
             ResultImage = null; ResultDialogue = null; ResultNarration = null; ResultReaction = null;
+            ResultLines = Array.Empty<PackageSceneLine>();
             ResultAction = null; ResultCandidateId = null; SpeakerName = null; TurnCount = 0;
             NotifyResult();
         }
         private void NotifyResult()
         {
             foreach (var name in new[] { nameof(ResultImage), nameof(ResultDialogue), nameof(ResultNarration), nameof(ResultReaction),
-                nameof(ResultAction), nameof(ResultCandidateId), nameof(SpeakerName), nameof(TurnCount), nameof(RemainingStamina), nameof(StaminaStatus) }) OnPropertyChanged(name);
+                nameof(ResultAction), nameof(ResultCandidateId), nameof(ResultLines), nameof(SpeakerName), nameof(TurnCount), nameof(RemainingStamina), nameof(StaminaStatus) }) OnPropertyChanged(name);
         }
         private void SetState(string value) { state = value; NotifyState(); }
         private void NotifyState()
         {
             foreach (var name in new[] { nameof(State), nameof(IsChoosing), nameof(IsPlaying), nameof(IsShowingResult), nameof(IsFinished),
-                nameof(CanStart), nameof(SessionStatus), nameof(IsNormalPlay), nameof(CanContinue), nameof(HistorySummary) }) OnPropertyChanged(name);
+                nameof(CanStart), nameof(SessionStatus), nameof(IsNormalPlay), nameof(IsFullInteraction), nameof(CanContinue), nameof(HistorySummary) }) OnPropertyChanged(name);
             CommandManager.InvalidateRequerySuggested();
         }
         public bool TryStart()
@@ -285,8 +308,14 @@ namespace PromptMatrixStudio.ViewModels
             try
             {
                 if (IsNormalPlay)
-                    normalSession = NormalPlayPackage.Start(package, packageDirectory, SelectedEmployee.Id, SelectedCustomer.Id,
-                        SelectedInteraction.Id, NormalPlayRules.DefaultStamina, NormalPlayRules.DefaultSeed, image => decodedImage = image);
+                {
+                    var showSceneLines = IsFullInteraction;
+                    var employeeName = SelectedEmployee.Name;
+                    var playerRole = IsPlayer;
+                    normalSession = NormalPlayPackage.StartWithAsset(package, packageDirectory, SelectedEmployee.Id, SelectedCustomer.Id,
+                        SelectedInteraction.Id, NormalPlayRules.DefaultStamina, normalPlaySeed,
+                        (image, variant) => decodedAsset = (image, showSceneLines ? PackageSceneText.Read(variant, employeeName, playerRole) : null));
+                }
                 NotifyResult();
                 SetState("playing");
                 Message = confirmation;
@@ -306,14 +335,15 @@ namespace PromptMatrixStudio.ViewModels
 
         private bool TryPlayNormal(PackageLabel action)
         {
-            decodedImage = null;
+            decodedAsset = default;
             if (!normalSession.TryPlay(action.Id, TurnCount, out var turn, out var error))
             {
                 Message = SelectedEmployee.Name + "／" + SelectedInteraction.Name + "：" + error + " 行動回数は進めていません。";
                 return false;
             }
-            ResultImage = decodedImage;
-            decodedImage = null;
+            ResultImage = decodedAsset.Image;
+            ResultLines = decodedAsset.Lines ?? Array.Empty<PackageSceneLine>();
+            decodedAsset = default;
             ResultDialogue = turn.Asset.Dialogue;
             ResultNarration = turn.Asset.Narration;
             ResultCandidateId = turn.Asset.CandidateId;

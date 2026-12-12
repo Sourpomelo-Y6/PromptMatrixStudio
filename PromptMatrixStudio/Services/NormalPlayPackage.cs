@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows.Media.Imaging;
@@ -9,15 +10,27 @@ namespace PromptMatrixStudio.Services
 {
     public static class NormalPlayPackage
     {
+        internal static bool Supports(GamePackage package) => package?.SchemaVersion switch
+        {
+            2 => package.RuleVersion == 1,
+            GamePackageStorage.FullInteractionVersion => package.RuleVersion is 0 or 1,
+            _ => false
+        };
+
         public static NormalPlaySession Start(GamePackage package, string directory, string employeeId, string customerId,
             string interactionId, int stamina = NormalPlayRules.DefaultStamina, uint seed = NormalPlayRules.DefaultSeed)
             => Start(package, directory, employeeId, customerId, interactionId, stamina, seed, null);
 
         public static NormalPlaySession Start(GamePackage package, string directory, string employeeId, string customerId,
             string interactionId, int stamina, uint seed, Action<BitmapImage> receiveImage)
+            => StartWithAsset(package, directory, employeeId, customerId, interactionId, stamina, seed,
+                (image, _) => receiveImage?.Invoke(image));
+
+        internal static NormalPlaySession StartWithAsset(GamePackage package, string directory, string employeeId, string customerId,
+            string interactionId, int stamina, uint seed, Action<BitmapImage, PackageVariant> receiveAsset)
         {
-            if (package.SchemaVersion != 2 || package.RuleVersion != 1)
-                throw new InvalidDataException("通常交流にはパッケージ版2・ルール版1が必要です。");
+            if (!Supports(package))
+                throw new InvalidDataException("通常交流にはパッケージ版2または版3と、対応するルール版が必要です。");
             var employee = package.Characters.SingleOrDefault(c => c.Id == employeeId && c.CharacterType == Character.EmployeeType);
             var customer = package.Characters.SingleOrDefault(c => c.Id == customerId && c.CharacterType == Character.CustomerOrPlayerType);
             var interaction = package.Interactions.SingleOrDefault(i => i.Id == interactionId);
@@ -40,10 +53,10 @@ namespace PromptMatrixStudio.Services
                     {
                         var path = GamePackageStorage.ResolveImage(directory, variant.Image);
                         var image = GamePackageStorage.ReadImage(path);
-                        variant.Dialogue.TryGetValue("ja", out var dialogue);
-                        variant.Narration.TryGetValue("ja", out var narration);
+                        var dialogue = variant.Dialogue?.GetValueOrDefault("ja");
+                        var narration = variant.Narration?.GetValueOrDefault("ja");
                         var asset = new NormalPlayAsset(variant.Id, path, dialogue, narration);
-                        receiveImage?.Invoke(image);
+                        receiveAsset?.Invoke(image, variant);
                         return asset;
                     }
                     catch (Exception ex) when (ex is FormatException || ex is NotSupportedException || ex is ArgumentException

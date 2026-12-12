@@ -63,11 +63,9 @@ namespace PromptMatrixStudio.Services
             if (package == null || (package.SchemaVersion != 1 && package.SchemaVersion != 2 && package.SchemaVersion != FullInteractionVersion)
                 || package.DefaultLanguage != "ja")
                 throw new InvalidDataException("未対応の版または言語です。");
-            if (package.SchemaVersion == 2 && package.RuleVersion != 1)
-                throw new InvalidDataException("未対応の通常交流ルール版です。");
             var complete = package.SchemaVersion == FullInteractionVersion;
-            if (complete && package.RuleVersion != 0)
-                throw new InvalidDataException("交流全セル出力のルール版が不正です。");
+            if ((package.SchemaVersion == 2 || complete) && !NormalPlayPackage.Supports(package))
+                throw new InvalidDataException("未対応の通常交流ルール版です。");
             var mode = package.Scope?.Mode;
             var all = complete && mode == AllInteractionsScope;
             var validMode = complete ? all || mode == FullInteractionScope : mode == "partial";

@@ -12,8 +12,6 @@ using System.Windows.Media.Imaging;
 
 namespace PromptMatrixStudio.ViewModels
 {
-    public sealed record PackagePreviewLine(string Speaker, string Text);
-
     public class PackagePreviewModel : ObservableObject
     {
         private static readonly string[] SingleVariantName = { "1案目" };
@@ -35,7 +33,7 @@ namespace PromptMatrixStudio.ViewModels
         public string Message { get => message; private set { message = value; OnPropertyChanged(); } }
         public bool HasPackage => directory != null;
         public BitmapImage Image { get; private set; }
-        public IReadOnlyList<PackagePreviewLine> Lines { get; private set; } = Array.Empty<PackagePreviewLine>();
+        public IReadOnlyList<PackageSceneLine> Lines { get; private set; } = Array.Empty<PackageSceneLine>();
         public IReadOnlyList<PackageCharacter> Employees { get; private set; } = Array.Empty<PackageCharacter>();
         public IReadOnlyList<PackageInteraction> Interactions { get; private set; } = Array.Empty<PackageInteraction>();
         private PackageCharacter SelectedEmployee => Employees.ElementAtOrDefault(selectedEmployeeIndex);
@@ -46,11 +44,7 @@ namespace PromptMatrixStudio.ViewModels
         public IReadOnlyList<PackageLabel> Reactions => SelectedInteraction?.Reactions ?? (IReadOnlyList<PackageLabel>)Array.Empty<PackageLabel>();
         public IReadOnlyList<string> VariantNames => variants.Count == 3 ? ThreeVariantNames
             : variants.Count == 1 ? SingleVariantName : Array.Empty<string>();
-        public IReadOnlyList<KeyValuePair<bool, string>> Roles { get; } = new[]
-        {
-            new KeyValuePair<bool, string>(false, "客"),
-            new KeyValuePair<bool, string>(true, "プレイヤー")
-        };
+        public IReadOnlyList<KeyValuePair<bool, string>> Roles => PackageSceneText.Roles;
 
         public int SelectedEmployeeIndex
         {
@@ -240,21 +234,9 @@ namespace PromptMatrixStudio.ViewModels
 
         private void UpdateLines()
         {
-            var lines = new List<PackagePreviewLine>(4);
-            void Add(string speaker, Dictionary<string, string> text)
-            {
-                if (text != null && text.TryGetValue("ja", out var value) && !string.IsNullOrWhiteSpace(value))
-                    lines.Add(new PackagePreviewLine(speaker, value));
-            }
-            if (Image != null && SelectedVariantIndex >= 0)
-            {
-                var variant = variants[SelectedVariantIndex];
-                Add(IsPlayer ? "プレイヤー" : "客", IsPlayer ? variant.PlayerDialogue : variant.CustomerDialogue);
-                Add("地の文", variant.PreDialogueNarration);
-                Add(SelectedEmployee.Name, variant.Dialogue);
-                Add("描写文", variant.Narration);
-            }
-            Lines = lines;
+            Lines = Image != null && SelectedVariantIndex >= 0
+                ? PackageSceneText.Read(variants[SelectedVariantIndex], SelectedEmployee.Name, IsPlayer)
+                : Array.Empty<PackageSceneLine>();
             OnPropertyChanged(nameof(Lines));
         }
 

@@ -230,7 +230,7 @@ $legacy=$full.Scenes | Where-Object { $_.ActionId -eq 'match_partner' -and $_.Re
 Assert ($legacy.Variants.Count -eq 1 -and $null -eq $legacy.Variants[0].CustomerDialogue -and $null -eq $legacy.Variants[0].PlayerDialogue -and $null -eq $legacy.Variants[0].PreDialogueNarration) 'Legacy adoption leaves optional fields empty'
 $fullManifest=Join-Path $fullMoved 'manifest.json'
 Assert ([IO.File]::ReadAllText($fullManifest) -notmatch 'PRIVATE_|rule_version') 'Version 3 omits draft prompts and rule version'
-Assert (-not $vm.DemoPlay.TryLoad($fullManifest) -and $vm.DemoPlay.Message -match '版3') 'Current demo gives a clear message for a version 3 package'
+Assert ($vm.DemoPlay.TryLoad($fullManifest) -and $vm.DemoPlay.IsNormalPlay -and $vm.DemoPlay.Employees.Count -eq 1 -and $vm.DemoPlay.AvailableActions[0].Id -eq 'match_partner' -and $vm.DemoPlay.AvailableActions.Count -eq 1) 'Demo opens the moved version 3 interaction and offers only its supported action'
 $full.Scenes.RemoveAt(0)
 $full.Scope.Cells.RemoveAt(0)
 Expect-Rejected { [PromptMatrixStudio.Services.GamePackageStorage]::Validate($full) } 'Missing cell fails even after removing it from both scope and scenes'
@@ -405,6 +405,32 @@ try {
  $previewPath.Text=Join-Path $moved 'manifest.json'
  $onClick.Invoke($loadPreview,@())
  Assert (-not $employeeChoice.IsEnabled -and $employeeChoice.Items.Count -eq 0 -and $null -eq $previewImage.Source -and $previewLines.Items.Count -eq 0 -and $vm.PackagePreview.Message -match '版1・版2はデモプレイ') 'Older manifests clear the preview and direct the user to demo play'
+
+ $tabs.SelectedItem=$tabs.Items | Where-Object Header -eq 'デモプレイ'
+ function Click-V3Demo([string]$caption){
+  $panel.Measure([System.Windows.Size]::new(1450,1100)); $panel.Arrange([System.Windows.Rect]::new(0,0,1450,1100)); $panel.UpdateLayout()
+  $window.Dispatcher.Invoke([Action]{},[System.Windows.Threading.DispatcherPriority]::ApplicationIdle)
+  $button=Find-ExportButton $panel $caption
+  if($null -eq $button -or -not $button.IsEnabled){ throw "Unavailable button $caption" }
+  $onClick.Invoke($button,@())
+ }
+ $vm.DemoPlay.ManifestPath=Join-Path $allMoved 'manifest.json'
+ Click-V3Demo '読込'
+ $demo=$vm.DemoPlay
+ $demoRole=Find-PreviewElement $panel 'デモの相手役'
+ $demoLines=Find-PreviewElement $panel 'デモの結果文章'
+ Assert ($demo.CanStart -and $demo.Employees.Count -eq 2 -and $demo.Interactions.Count -eq 2 -and -not $demoRole.SelectedValue) 'WPF Demo opens the moved all-scope package and defaults to the customer role'
+ Select-PreviewItem (Find-PreviewElement $panel 'デモの従業員') $secondEmployee.Id
+ Select-PreviewItem (Find-PreviewElement $panel 'デモの交流') $secondInteraction.Id
+ $demoRole.SetCurrentValue([System.Windows.Controls.Primitives.Selector]::SelectedValueProperty,$true)
+ Click-V3Demo '開始'
+ Click-V3Demo '激しく動かす（消費体力 2）'
+ Assert (-not $demoRole.IsEnabled -and $demo.SelectedEmployee.Id -eq $secondEmployee.Id -and $demo.ResultReaction -eq '戸惑い' -and $demo.RemainingStamina -eq 3 -and ($demoLines.Items.Speaker -join '|') -eq "$($secondEmployee.Name)|描写文" -and ($demoLines.Items.Text -join '|') -eq '補完したセリフ|補完した描写') 'WPF Demo locks the player role and skips the blank player line'
+ Click-V3Demo '参加者を選び直す'
+ $demoRole.SetCurrentValue([System.Windows.Controls.Primitives.Selector]::SelectedValueProperty,$false)
+ Click-V3Demo '開始'
+ Click-V3Demo '激しく動かす（消費体力 2）'
+ Assert ($demo.ResultReaction -eq '戸惑い' -and $demo.RemainingStamina -eq 3 -and ($demoLines.Items.Text -join '|') -eq '補完した客のセリフ|補完したセリフ|補完した描写') 'Selecting the customer role shows its opening line with the same rule result'
 } finally { $window.Close() }
 
 $library.Scenes.RemoveAt(0)
@@ -414,6 +440,63 @@ $library=[PromptMatrixStudio.Services.GamePackageStorage]::Load($allMoved)
 $library.Scenes[0].CharacterId=$customer.Id
 $library.Scope.Cells[0].CharacterId=$customer.Id
 Expect-Rejected { [PromptMatrixStudio.Services.GamePackageStorage]::Validate($library) } 'A customer cell cannot replace a required employee cell'
+
+# Use a deterministic three-visit fixture to exercise every adopted variant in normal play.
+function New-V3DemoFixture([string]$name,$manifest){
+ $directory=Join-Path $RunDirectory $name
+ New-Item -ItemType Directory -Force -Path $directory | Out-Null
+ Copy-Item -LiteralPath (Join-Path $fullMoved 'images') -Destination $directory -Recurse
+ $path=Join-Path $directory 'manifest.json'
+ $manifest | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $path -Encoding utf8
+ return $path
+}
+$v3=Get-Content -LiteralPath $fullManifest -Raw | ConvertFrom-Json -AsHashtable
+($v3.characters | Where-Object character_type -eq 'customer_or_player').preferred_feature_ids=@()
+$threeTexts=($v3.scenes | Where-Object { $_.action_id -eq 'start' -and $_.reaction_id -eq 'normal' }).variants
+$confusedCell=$v3.scenes | Where-Object { $_.action_id -eq 'match_partner' -and $_.reaction_id -eq 'confused' }
+$confusedImage=$confusedCell.variants[0].image
+$confusedCell.variants=@(foreach($variant in $threeTexts){
+ $copy=$variant.Clone()
+ $copy.id=[guid]::NewGuid().ToString('N')
+ $copy.image=$confusedImage
+ $copy
+})
+$extraAction=$v3.interaction_types[0].actions | Where-Object id -eq 'start'
+$extraAction.id='move_intensely'; $extraAction.name='激しく動かす'
+foreach($cell in (@($v3.scenes)+@($v3.scope.cells))){ if($cell.action_id -eq 'start'){ $cell.action_id='move_intensely' } }
+foreach($rule in 0,1){
+ $v3.rule_version=$rule
+ $testManifest=New-V3DemoFixture "v3-normal-rule-$rule" $v3
+ $seededDemo=[PromptMatrixStudio.ViewModels.DemoPlayModel]::new([uint32]945)
+ Assert ($seededDemo.TryLoad($testManifest) -and $seededDemo.AvailableActions.Count -eq 2) "WPF Demo accepts version 3 rule $rule and both supported actions"
+ $seededDemo.IsPlayer=$rule -eq 1
+ Assert ($seededDemo.TryStart()) "Start version 3 normal play with rule $rule"
+ $engine=[PromptMatrixStudio.ViewModels.DemoPlayModel].GetField('normalSession',[Reflection.BindingFlags]'Instance,NonPublic').GetValue($seededDemo)
+ $rolls=@(60,99,86)
+ $action=$seededDemo.AvailableActions | Where-Object Id -eq 'match_partner'
+ for($turnNumber=1;$turnNumber -le 3;$turnNumber++){
+  if($rule -eq 1 -and $turnNumber -eq 2){
+   $file=Join-Path (Split-Path $testManifest -Parent) $confusedImage
+   [IO.File]::Move($file,"$file.off")
+   try {
+    Assert (-not $seededDemo.TryPlay($action) -and $seededDemo.TurnCount -eq 1 -and $seededDemo.RemainingStamina -eq 4 -and $engine.Seed -eq 2586880348 -and $engine.History.Count -eq 1 -and $seededDemo.ResultCandidateId -eq $confusedCell.variants[0].id -and $seededDemo.Message -match 'match_partner × confused') 'Missing image leaves the last committed version 3 turn intact'
+   } finally { [IO.File]::Move("$file.off",$file) }
+  }
+  $speaker=if($rule -eq 1){ 'プレイヤー' }else{ '客' }
+  Assert ($seededDemo.TryPlay($action) -and $engine.History[$turnNumber-1].Draw.Roll -eq $rolls[$turnNumber-1] -and $seededDemo.ResultReaction -eq '戸惑い' -and $seededDemo.TurnCount -eq $turnNumber -and $seededDemo.RemainingStamina -eq (5-$turnNumber) -and $seededDemo.ResultCandidateId -eq $confusedCell.variants[$turnNumber-1].id -and ($seededDemo.ResultLines.Text -join '|') -eq "$speaker $turnNumber|地の文 $turnNumber|従業員 $turnNumber|描写 $turnNumber") "Version 3 shows adopted variant $turnNumber in order for $speaker"
+  Assert ($seededDemo.AdvanceResult()) "Read version 3 turn $turnNumber for $speaker"
+ }
+ Assert ($seededDemo.IsFinished -and $seededDemo.SessionStatus -match '手数上限' -and $seededDemo.ReplaySession() -and $seededDemo.TryPlay($action) -and $seededDemo.ResultCandidateId -eq $confusedCell.variants[0].id -and $seededDemo.ResultLines[0].Speaker -eq $speaker) "Replay resets version 3 variants and preserves the role for $speaker"
+}
+$v3.rule_version=2
+$unknownRule=New-V3DemoFixture 'v3-normal-unknown-rule' $v3
+Assert (-not $seededDemo.TryLoad($unknownRule) -and -not $seededDemo.IsChoosing -and $seededDemo.Message -match 'ルール版') 'Version 3 rejects unsupported rule versions and clears the game'
+$v3=Get-Content -LiteralPath $fullManifest -Raw | ConvertFrom-Json -AsHashtable
+$v3.interaction_types[0].actions=@($v3.interaction_types[0].actions | Where-Object id -eq 'start')
+$v3.scenes=@($v3.scenes | Where-Object action_id -eq 'start')
+$v3.scope.cells=@($v3.scope.cells | Where-Object action_id -eq 'start')
+$onlyPreview=New-V3DemoFixture 'v3-normal-no-supported-actions' $v3
+Assert ($seededDemo.TryLoad($onlyPreview) -and -not $seededDemo.CanStart -and $seededDemo.AvailableActions.Count -eq 0 -and $seededDemo.SelectionStatus -match '判定規則がある行動がありません' -and $vm.PackagePreview.TryLoad($onlyPreview)) 'Version 3 with zero supported actions remains available for asset preview'
 
 if($WritePreviewOracle){
  $packages=foreach($folder in @('moved-interaction','moved-library')){
