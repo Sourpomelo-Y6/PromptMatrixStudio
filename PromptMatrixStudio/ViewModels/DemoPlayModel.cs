@@ -155,7 +155,7 @@ namespace PromptMatrixStudio.ViewModels
                 var root = Path.GetDirectoryName(fullPath);
                 var loaded = GamePackageStorage.Load(root);
                 if (loaded.SchemaVersion == GamePackageStorage.FullInteractionVersion)
-                    throw new InvalidDataException("交流全セルのパッケージ（版3）は、現在のデモプレイに対応していません。");
+                    throw new InvalidDataException("版3パッケージは「収録素材の確認」タブで開いてください。");
                 package = loaded;
                 packageDirectory = root;
                 LoadedManifestPath = fullPath;

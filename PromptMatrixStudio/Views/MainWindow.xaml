@@ -615,6 +615,53 @@
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
+            <TabItem Header="収録素材の確認">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="24" DataContext="{Binding PackagePreview}">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="参照…" Command="{Binding ChoosePackage}" Padding="12,6" Margin="8,0,0,0"/>
+                            <Button DockPanel.Dock="Right" Content="読込" Command="{Binding LoadPackage}" Padding="12,6" Margin="8,0,0,0"/>
+                            <TextBox Text="{Binding ManifestPath, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="版3パッケージのmanifest.json"/>
+                        </DockPanel>
+                        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Margin="0,8,0,12"/>
+                        <Grid IsEnabled="{Binding HasPackage}" Margin="0,0,0,16">
+                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="従業員"/>
+                                <ComboBox ItemsSource="{Binding Employees}" SelectedIndex="{Binding SelectedEmployeeIndex}" DisplayMemberPath="Name" Margin="0,4,0,12" AutomationProperties.Name="収録セルの従業員"/>
+                                <TextBlock Text="行動"/>
+                                <ComboBox ItemsSource="{Binding Actions}" SelectedIndex="{Binding SelectedActionIndex}" DisplayMemberPath="Name" Margin="0,4,0,0" AutomationProperties.Name="収録セルの行動"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="交流"/>
+                                <ComboBox ItemsSource="{Binding Interactions}" SelectedIndex="{Binding SelectedInteractionIndex}" DisplayMemberPath="Name" Margin="0,4,0,12" AutomationProperties.Name="収録セルの交流"/>
+                                <TextBlock Text="反応"/>
+                                <ComboBox ItemsSource="{Binding Reactions}" SelectedIndex="{Binding SelectedReactionIndex}" DisplayMemberPath="Name" Margin="0,4,0,0" AutomationProperties.Name="収録セルの反応"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="4">
+                                <TextBlock Text="相手役"/>
+                                <ComboBox ItemsSource="{Binding Roles}" SelectedValue="{Binding IsPlayer, Mode=TwoWay}" SelectedValuePath="Key" DisplayMemberPath="Value" Margin="0,4,0,12" AutomationProperties.Name="相手役"/>
+                                <TextBlock Text="文章案"/>
+                                <ComboBox ItemsSource="{Binding VariantNames}" SelectedIndex="{Binding SelectedVariantIndex}" Margin="0,4,0,0" AutomationProperties.Name="収録セルの文章案"/>
+                            </StackPanel>
+                        </Grid>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="24"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                            <Image Source="{Binding Image}" MaxHeight="440" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Top" AutomationProperties.Name="収録セルの採用画像"/>
+                            <ItemsControl Grid.Column="2" ItemsSource="{Binding Lines}" AutomationProperties.Name="収録セルの文章">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,0,0,12">
+                                            <TextBlock Text="{Binding Speaker}" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                            <TextBlock Text="{Binding Text}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Grid>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
             <TabItem Header="設定">
                 <StackPanel Margin="24" MaxWidth="600" HorizontalAlignment="Left">
                     <TextBlock Text="テーマ" FontSize="20" Margin="0,0,0,12"/>

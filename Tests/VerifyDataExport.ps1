@@ -130,7 +130,7 @@ Assert ($vm.DataExport.InteractionInspection -eq '従業員と交流を選択し
 $vm.SelectedCharacter=$employee
 $action.Enabled=$true
 # Render both themes without opening a visible application window.
-$app=[PromptMatrixStudio.App]::new(); $app.InitializeComponent()
+$app=[PromptMatrixStudio.App]::new(); $app.InitializeComponent(); $app.ShutdownMode='OnExplicitShutdown'
 $window=[PromptMatrixStudio.Views.MainWindow]::new($vm)
 $panel=$window.Content; $tabs=@($panel.Children|Where-Object {$_ -is [System.Windows.Controls.TabControl]})[0]
 $tabs.SelectedItem=@($tabs.Items|Where-Object {$_.Header -eq 'データ出力'})[0]
@@ -309,6 +309,7 @@ $missingImage=$store.ImagePath($target)
 $cellText=$vm.InteractionText.Current
 $cellText.Dialogues[0].Text='補完したセリフ'
 $cellText.Narration='補完した描写'
+$cellText.CustomerDialogue='補完した客のセリフ'
 $vm.ImageGallery.Refresh()
 Assert ($vm.ImageGallery.TryAdopt()) 'Previously missing cell is adopted'
 $allExpected["$($secondEmployee.Id)/$($secondInteraction.Id)/move_intensely/confused"]=$cellText.Adoption
@@ -335,6 +336,77 @@ foreach($entry in $library.Scenes){
 Assert ($library.Scenes.Count -eq $allExpected.Count) 'Every library cell retained its adopted candidate and text'
 $libraryThree=$library.Scenes | Where-Object { $_.CharacterId -eq $employee.Id -and $_.InteractionId -eq $interaction.Id -and $_.ActionId -eq 'start' -and $_.ReactionId -eq 'normal' }
 Assert ($libraryThree.Variants.Count -eq 3 -and $libraryThree.Variants[2].PlayerDialogue['ja'] -eq 'プレイヤー 3') 'Library preserves all three adopted text variants'
+
+# Use the preview tab controls with the published packages after moving the source images away.
+function Find-PreviewElement($visual,[string]$name){
+ if([System.Windows.Automation.AutomationProperties]::GetName($visual) -ceq $name){ return $visual }
+ for($index=0; $index -lt [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($visual); $index++){
+  $element=Find-PreviewElement ([System.Windows.Media.VisualTreeHelper]::GetChild($visual,$index)) $name
+  if($null -ne $element){ return $element }
+ }
+}
+function Select-PreviewItem($combo,[string]$id){
+ $item=$combo.Items | Where-Object Id -eq $id
+ $combo.SetCurrentValue([System.Windows.Controls.Primitives.Selector]::SelectedIndexProperty,$combo.Items.IndexOf($item))
+}
+$window=[PromptMatrixStudio.Views.MainWindow]::new($vm)
+try {
+ $panel=$window.Content
+ $tabs=$panel.Children | Where-Object {$_ -is [System.Windows.Controls.TabControl]} | Select-Object -First 1
+ $tabs.SelectedItem=$tabs.Items | Where-Object Header -eq '収録素材の確認'
+ $panel.Measure([System.Windows.Size]::new(1450,1100)); $panel.Arrange([System.Windows.Rect]::new(0,0,1450,1100)); $panel.UpdateLayout()
+ $window.Dispatcher.Invoke([Action]{},[System.Windows.Threading.DispatcherPriority]::ApplicationIdle)
+ $previewPath=Find-PreviewElement $panel '版3パッケージのmanifest.json'
+ $loadPreview=Find-ExportButton $panel '読込'
+ $employeeChoice=Find-PreviewElement $panel '収録セルの従業員'
+ $interactionChoice=Find-PreviewElement $panel '収録セルの交流'
+ $actionChoice=Find-PreviewElement $panel '収録セルの行動'
+ $reactionChoice=Find-PreviewElement $panel '収録セルの反応'
+ $roleChoice=Find-PreviewElement $panel '相手役'
+ $variantChoice=Find-PreviewElement $panel '収録セルの文章案'
+ $previewImage=Find-PreviewElement $panel '収録セルの採用画像'
+ $previewLines=Find-PreviewElement $panel '収録セルの文章'
+ $previewPath.Text=$fullManifest
+ $onClick.Invoke($loadPreview,@())
+ Assert ($employeeChoice.Items.Count -eq 1 -and $employeeChoice.SelectedIndex -eq 0 -and $employeeChoice.SelectedItem.Id -eq $employee.Id -and $interactionChoice.SelectedIndex -eq 0 -and $interactionChoice.SelectedItem.Id -eq $interaction.Id -and $vm.PackagePreview.Message -match '収録 12 セル') 'Preview button opens the moved single-interaction package with only its recorded employee'
+ Select-PreviewItem $actionChoice 'start'
+ Select-PreviewItem $reactionChoice 'normal'
+ $firstImage=$previewImage.Source
+ Assert ($firstImage.PixelWidth -eq $imageWidths['start/normal'] -and ($previewLines.Items.Speaker -join '|') -eq "客|地の文|$($employee.Name)|描写文" -and ($previewLines.Items.Text -join '|') -eq '客 1|地の文 1|従業員 1|描写 1') 'Preview displays the adopted image and first customer text in scene order'
+ $variantChoice.SetCurrentValue([System.Windows.Controls.Primitives.Selector]::SelectedIndexProperty,1)
+ Assert (($previewLines.Items.Text -join '|') -eq '客 2|地の文 2|従業員 2|描写 2') 'Second adopted text variant is available in the selector'
+ $variantChoice.SetCurrentValue([System.Windows.Controls.Primitives.Selector]::SelectedIndexProperty,2)
+ $roleChoice.SetCurrentValue([System.Windows.Controls.Primitives.Selector]::SelectedValueProperty,$true)
+ Assert (($previewLines.Items.Speaker -join '|') -eq "プレイヤー|地の文|$($employee.Name)|描写文" -and ($previewLines.Items.Text -join '|') -eq 'プレイヤー 3|地の文 3|従業員 3|描写 3' -and [object]::ReferenceEquals($firstImage,$previewImage.Source)) 'Third variant in player role keeps the same image and changes the opening speaker and text'
+ Select-PreviewItem $actionChoice 'match_partner'
+ Select-PreviewItem $reactionChoice 'confused'
+ $window.Dispatcher.Invoke([Action]{},[System.Windows.Threading.DispatcherPriority]::ApplicationIdle)
+ Assert ($variantChoice.Items.Count -eq 1 -and $variantChoice.SelectedIndex -eq 0 -and ($previewLines.Items.Speaker -join '|') -eq "$($employee.Name)|描写文" -and ($previewLines.Items.Text -join '|') -eq '採用したセリフです。|採用した描写文です。' -and $previewImage.Source.PixelWidth -eq $imageWidths['match_partner/confused']) 'Changing cell resets the variant and skips blank lines in a legacy adoption'
+
+ $previewPath.Text=Join-Path $allMoved 'manifest.json'
+ $onClick.Invoke($loadPreview,@())
+ Assert ($employeeChoice.Items.Count -eq 2 -and $interactionChoice.Items.Count -eq 2 -and $vm.PackagePreview.Message -match '収録 36 セル') 'Preview button opens the moved all-scope package'
+ Select-PreviewItem $employeeChoice $secondEmployee.Id
+ Select-PreviewItem $interactionChoice $secondInteraction.Id
+ Select-PreviewItem $reactionChoice 'confused'
+ $window.Dispatcher.Invoke([Action]{},[System.Windows.Threading.DispatcherPriority]::ApplicationIdle)
+ Assert ($actionChoice.Items.Count -eq 1 -and $actionChoice.SelectedIndex -eq 0 -and $actionChoice.SelectedItem.Id -eq 'move_intensely' -and $reactionChoice.SelectedIndex -ge 0 -and ($previewLines.Items.Text -join '|') -eq '補完した客のセリフ|補完したセリフ|補完した描写') 'Employee and interaction choices open the correct cell and only its populated text rows'
+ $roleChoice.SetCurrentValue([System.Windows.Controls.Primitives.Selector]::SelectedValueProperty,$true)
+ Assert (($previewLines.Items.Text -join '|') -eq '補完したセリフ|補完した描写') 'Blank player line is skipped without substituting the customer line'
+ $brokenScene=$library.Scenes | Where-Object { $_.CharacterId -eq $secondEmployee.Id -and $_.InteractionId -eq $secondInteraction.Id -and $_.ReactionId -eq 'normal' }
+ $brokenPreviewImage=Join-Path $allMoved $brokenScene.Variants[0].Image
+ [IO.File]::Move($brokenPreviewImage,"$brokenPreviewImage.off")
+ try {
+  Select-PreviewItem $reactionChoice 'normal'
+  Assert ($null -eq $previewImage.Source -and $previewLines.Items.Count -eq 0 -and $vm.PackagePreview.Message -match 'もう一人の従業員／別の交流／激しく動かす × 通常') 'Missing selected image clears the previous preview and names the affected cell'
+ } finally { [IO.File]::Move("$brokenPreviewImage.off",$brokenPreviewImage) }
+ $onClick.Invoke($loadPreview,@())
+ Assert ($null -ne $previewImage.Source -and $vm.PackagePreview.Message -match '収録 36 セル') 'Reload after restoring an image recovers the preview'
+ $previewPath.Text=Join-Path $moved 'manifest.json'
+ $onClick.Invoke($loadPreview,@())
+ Assert (-not $employeeChoice.IsEnabled -and $employeeChoice.Items.Count -eq 0 -and $null -eq $previewImage.Source -and $previewLines.Items.Count -eq 0 -and $vm.PackagePreview.Message -match '版1・版2はデモプレイ') 'Older manifests clear the preview and direct the user to demo play'
+} finally { $window.Close() }
+
 $library.Scenes.RemoveAt(0)
 $library.Scope.Cells.RemoveAt(0)
 Expect-Rejected { [PromptMatrixStudio.Services.GamePackageStorage]::Validate($library) } 'Library mode rejects a cell missing from both scope and scenes'
