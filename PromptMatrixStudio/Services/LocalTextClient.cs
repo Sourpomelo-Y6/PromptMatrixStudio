@@ -27,6 +27,14 @@ namespace PromptMatrixStudio.Services
 
         public async Task<SceneTextDraft> GenerateAsync(Uri endpoint, string model, string scene, SceneTextDraft[] existing, CancellationToken cancellationToken)
         {
+            var existingText = existing.Select(draft => new
+            {
+                draft.CustomerDialogue,
+                draft.PlayerDialogue,
+                draft.PreDialogueNarration,
+                draft.EmployeeDialogue,
+                draft.Narration
+            });
             var payload = new
             {
                 model,
@@ -37,10 +45,8 @@ namespace PromptMatrixStudio.Services
                         + "客とプレイヤーは同じ相手役の代替で、同時に話しません。従業員の口調を守り、図示された仕草の指定があれば維持してください。"
                         + "地の文は従業員の発言直前、描写文は発言直後の描写です。既存の候補と異なる表現にしてください。"
                         + "Markdownや解説なしで、CustomerDialogue, PlayerDialogue, PreDialogueNarration, EmployeeDialogue, Narration を"
-                        + "キーとするJSONオブジェクトだけを返してください。5項目を空欄のない文字列にしてください。"
-                        + "追加キー ImagePrompt に、この案の表情、仕草、構図を表すIllustrious用の英語タグをカンマ区切りで記述してください。"
-                        + "セリフ、画質タグ、LoRA指定は画像プロンプトに入れないでください。" },
-                    new { role = "user", content = scene + "\n既存の候補：" + JsonSerializer.Serialize(existing) }
+                        + "キーとするJSONオブジェクトだけを返してください。5項目を空欄のない文字列にしてください。" },
+                    new { role = "user", content = scene + "\n既存の候補：" + JsonSerializer.Serialize(existingText) }
                 }
             };
             using var response = await Client.PostAsJsonAsync(endpoint, payload, cancellationToken);
@@ -55,9 +61,17 @@ namespace PromptMatrixStudio.Services
                 || !message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.String)
                 throw new InvalidDataException("LLM応答に文章がありません。");
 
-            var draft = JsonSerializer.Deserialize<SceneTextDraft>(content.GetString(),
+            var text = JsonSerializer.Deserialize<TextResponse>(content.GetString(),
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-            if (draft == null || !draft.IsComplete)
+            var draft = new SceneTextDraft
+            {
+                CustomerDialogue = text?.CustomerDialogue,
+                PlayerDialogue = text?.PlayerDialogue,
+                PreDialogueNarration = text?.PreDialogueNarration,
+                EmployeeDialogue = text?.EmployeeDialogue,
+                Narration = text?.Narration
+            };
+            if (!draft.IsComplete)
                 throw new InvalidDataException("LLM応答には5項目すべての文章が必要です。");
             if (existing.Any(item => item.CustomerDialogue.Trim() == draft.CustomerDialogue.Trim()
                 && item.PlayerDialogue.Trim() == draft.PlayerDialogue.Trim()
@@ -65,8 +79,16 @@ namespace PromptMatrixStudio.Services
                 && item.EmployeeDialogue.Trim() == draft.EmployeeDialogue.Trim()
                 && item.Narration.Trim() == draft.Narration.Trim()))
                 throw new InvalidDataException("既存の案と同じ文章が返りました。");
-            draft.Id = Guid.NewGuid().ToString("N");
             return draft;
+        }
+
+        private sealed class TextResponse
+        {
+            public string CustomerDialogue { get; set; }
+            public string PlayerDialogue { get; set; }
+            public string PreDialogueNarration { get; set; }
+            public string EmployeeDialogue { get; set; }
+            public string Narration { get; set; }
         }
     }
 }

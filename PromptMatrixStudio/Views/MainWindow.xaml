@@ -284,7 +284,7 @@
                                                         <TextBox Text="{Binding EmployeeDialogue, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="42"/>
                                                         <TextBlock Text="描写文" Margin="0,4,0,0"/>
                                                         <TextBox Text="{Binding Narration, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="42"/>
-                                                        <TextBlock Text="画像プロンプト（任意）" Margin="0,4,0,0"/>
+                                                        <TextBlock Text="画像用の単語タグ（手入力・任意）" Margin="0,4,0,0"/>
                                                         <TextBox Text="{Binding ImagePrompt, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="48" AutomationProperties.Name="文章候補の画像プロンプト"/>
                                                         <Button Content="画像生成にこの案を使う" Padding="6,4" Margin="0,8,0,0"
                                                                 Command="{Binding DataContext.InteractionText.QueueImageDraft, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
