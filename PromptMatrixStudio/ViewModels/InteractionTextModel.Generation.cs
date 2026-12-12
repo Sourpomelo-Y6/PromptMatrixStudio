@@ -2,10 +2,12 @@ using PromptMatrixStudio.Common;
 using PromptMatrixStudio.Models;
 using PromptMatrixStudio.Services;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Data;
 using System.Windows.Input;
@@ -16,11 +18,12 @@ namespace PromptMatrixStudio.ViewModels
     {
         private const int DraftCount = 3;
         private readonly LocalTextClient textClient = new LocalTextClient();
-        private bool generating;
+        private CancellationTokenSource generationCancellation;
         private string generationMessage;
 
         public string TextServer { get; set; } = "http://127.0.0.1:8080/v1";
         public string TextModel { get; set; } = "";
+        private bool IsGenerating => generationCancellation != null;
 
         public string GenerationMessage
         {
@@ -28,30 +31,72 @@ namespace PromptMatrixStudio.ViewModels
             private set { generationMessage = value; OnPropertyChanged(); }
         }
 
+        public string BatchScope
+        {
+            get
+            {
+                if (!CanEdit || owner.SelectedCharacter == null || owner.InteractionList.SelectedInteraction == null) return "";
+                var missing = CountMissingDrafts();
+                return $"{owner.SelectedCharacter.Name} / {owner.InteractionList.SelectedInteraction.Name}"
+                    + $"　対象 {owner.Matrix.Cells.Count} セル・未完了 {missing.cells} セル・不足 {missing.drafts} 案";
+            }
+        }
+
         public ICommand GenerateDrafts { get; private set; }
+        public ICommand GenerateBatch { get; private set; }
+        public ICommand StopGeneration { get; private set; }
         public ICommand ClearDrafts { get; private set; }
         public ICommand UseDraft { get; private set; }
 
         private void InitializeGeneration()
         {
             GenerateDrafts = new RelayCommand(async () => await GenerateDraftsAsync(),
-                () => CanEdit && !generating && Current.TextDrafts.Count < DraftCount);
+                () => CanEdit && !IsGenerating && Current.TextDrafts.Count < DraftCount);
+            GenerateBatch = new RelayCommand(async () => await GenerateBatchAsync(),
+                () => CanEdit && !IsGenerating && CountMissingDrafts().drafts > 0);
+            StopGeneration = new RelayCommand(() => generationCancellation?.Cancel(),
+                () => IsGenerating && !generationCancellation.IsCancellationRequested);
             ClearDrafts = new RelayCommand(() =>
             {
                 Current.TextDrafts.Clear();
+                NotifyGenerationScope();
                 GenerationMessage = "候補を消去しました。文章案を生成できます。";
-            }, () => CanEdit && !generating && Current.TextDrafts.Count > 0);
+            }, () => CanEdit && !IsGenerating && Current.TextDrafts.Count > 0);
             UseDraft = new RelayCommand<SceneTextDraft>(ApplyDraft,
-                draft => CanEdit && !generating && Current.TextDrafts.Contains(draft));
+                draft => CanEdit && !IsGenerating && Current.TextDrafts.Contains(draft));
         }
 
-        public async Task GenerateDraftsAsync()
+        private (int cells, int drafts) CountMissingDrafts()
         {
-            if (!GenerateDrafts.CanExecute(null)) return;
-            var entry = Current;
-            var character = owner.SelectedCharacter;
-            var interaction = owner.InteractionList.SelectedInteraction;
-            var cell = owner.Matrix.SelectedCell;
+            var cells = 0;
+            var drafts = 0;
+            var characterId = owner.SelectedCharacter?.Id;
+            var interactionId = owner.InteractionList.SelectedInteraction?.Id;
+            if (characterId == null || interactionId == null) return (0, 0);
+            foreach (var cell in owner.Matrix.Cells)
+            {
+                if (entries.TryGetValue(Key(characterId, interactionId, cell.Action.Id, cell.Reaction.Id), out var entry)
+                    && entry.TextDrafts.Count == DraftCount) continue;
+                cells++;
+                drafts += DraftCount - (entry?.TextDrafts.Count ?? 0);
+            }
+            return (cells, drafts);
+        }
+
+        private void NotifyGenerationScope()
+        {
+            OnPropertyChanged(nameof(BatchScope));
+            CommandManager.InvalidateRequerySuggested();
+        }
+
+        public Task GenerateDraftsAsync() => GenerateDrafts.CanExecute(null)
+            ? GenerateAsync(false) : Task.CompletedTask;
+
+        public Task GenerateBatchAsync() => GenerateBatch.CanExecute(null)
+            ? GenerateAsync(true) : Task.CompletedTask;
+
+        private async Task GenerateAsync(bool batch)
+        {
             var model = TextModel?.Trim();
             if (string.IsNullOrWhiteSpace(model))
             {
@@ -63,48 +108,96 @@ namespace PromptMatrixStudio.ViewModels
             try { endpoint = LocalTextClient.ResolveEndpoint(TextServer); }
             catch (ArgumentException ex) { GenerationMessage = ex.Message; return; }
 
-            var scene = $"従業員：{character.Name}\n口調：{character.Voice}\n設定：{character.Description}"
-                + $"\n交流：{interaction.Name} {interaction.Description}"
-                + $"\n行動：{cell.Action.Label} {cell.Action.Prompt}"
-                + $"\n反応：{cell.Reaction.Label} {cell.Reaction.Prompt}"
-                + $"\nセルへの追加指示（画像に合わせる仕草など）：{entry.TextInstruction}";
-            var target = $"{character.Name} / {interaction.Name} / {cell.Label}";
-            var failures = 0;
-            var lastFailure = "";
-            generating = true;
-            CommandManager.InvalidateRequerySuggested();
+            // Confirm the referenced character and interaction are saved before creating checkpoints.
+            if (batch && !TrySave())
+            {
+                GenerationMessage = "一括生成を開始できません：" + Message;
+                return;
+            }
+
+            var character = owner.SelectedCharacter;
+            var interaction = owner.InteractionList.SelectedInteraction;
+            var scope = $"{character.Name} / {interaction.Name}";
+            var cells = batch ? owner.Matrix.Cells.ToArray() : new[] { owner.Matrix.SelectedCell };
+            var targets = cells.Select(cell =>
+            {
+                var entry = GetOrCreateEntry(character.Id, interaction.Id, cell);
+                var scene = $"従業員：{character.Name}\n口調：{character.Voice}\n設定：{character.Description}"
+                    + $"\n交流：{interaction.Name} {interaction.Description}"
+                    + $"\n行動：{cell.Action.Label} {cell.Action.Prompt}"
+                    + $"\n反応：{cell.Reaction.Label} {cell.Reaction.Prompt}"
+                    + $"\nセルへの追加指示（画像に合わせる仕草など）：{entry.TextInstruction}";
+                return (entry, cell.Label, scene);
+            }).Where(target => target.entry.TextDrafts.Count < DraftCount).ToArray();
+
+            var failures = new List<string>();
+            var generated = 0;
+            var fatalError = "";
+            using var cancellation = new CancellationTokenSource();
+            generationCancellation = cancellation;
+            NotifyGenerationScope();
             try
             {
-                var missing = DraftCount - entry.TextDrafts.Count;
-                for (var attempt = 0; attempt < missing; attempt++)
+                foreach (var (entry, label, scene) in targets)
                 {
-                    GenerationMessage = $"生成中（{attempt + 1}/{missing}） {target}";
-                    try
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    var missing = DraftCount - entry.TextDrafts.Count;
+                    var cellError = "";
+                    for (var attempt = 0; attempt < missing; attempt++)
                     {
-                        var existing = entry.TextDrafts.Where(draft => draft.IsComplete).ToArray();
-                        var draft = await textClient.GenerateAsync(endpoint, model, scene, existing);
+                        GenerationMessage = $"{scope}\n生成中：{label}（{attempt + 1}/{missing}）・追加 {generated} 案";
+                        SceneTextDraft draft;
+                        try
+                        {
+                            var existing = entry.TextDrafts.Where(item => item.IsComplete).ToArray();
+                            draft = await textClient.GenerateAsync(endpoint, model, scene, existing, cancellation.Token);
+                        }
+                        catch (Exception ex) when (ex is JsonException || ex is InvalidDataException)
+                        {
+                            cellError = ex is JsonException ? "応答のJSON形式が不正です。" : ex.Message;
+                            continue;
+                        }
+                        catch (Exception ex) when (ex is HttpRequestException || ex is OperationCanceledException || ex is IOException)
+                        {
+                            cancellation.Token.ThrowIfCancellationRequested();
+                            fatalError = $"{label}：LLMへの接続または応答に失敗しました。接続先とモデルを確認してください。";
+                            break;
+                        }
+
+                        cancellation.Token.ThrowIfCancellationRequested();
                         entry.TextDrafts.Add(draft);
+                        if (batch)
+                        {
+                            try { SaveEntries(); }
+                            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                            {
+                                entry.TextDrafts.Remove(draft);
+                                fatalError = $"{label}：文章を保存できません。{ex.Message}";
+                                break;
+                            }
+                        }
+                        generated++;
+                        NotifyGenerationScope();
                     }
-                    catch (Exception ex) when (ex is JsonException || ex is InvalidDataException)
-                    {
-                        failures++;
-                        lastFailure = ex is JsonException ? "応答のJSON形式が不正です。" : ex.Message;
-                    }
-                    catch (Exception ex) when (ex is HttpRequestException || ex is OperationCanceledException || ex is IOException)
-                    {
-                        failures++;
-                        lastFailure = "LLMへの接続または応答に失敗しました。接続先とモデルを確認してください。";
-                        break;
-                    }
+                    if (cellError.Length > 0) failures.Add($"{label}：{cellError}");
+                    if (fatalError.Length > 0) break;
                 }
-                GenerationMessage = $"{target} の候補は {entry.TextDrafts.Count}/{DraftCount} 案です。"
-                    + (failures == 0 ? "" : $" {lastFailure} 生成ボタンで不足分を再試行できます。");
             }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
             finally
             {
-                generating = false;
-                CommandManager.InvalidateRequerySuggested();
+                generationCancellation = null;
+                NotifyGenerationScope();
             }
+
+            var remaining = targets.Sum(target => DraftCount - target.entry.TextDrafts.Count);
+            var state = cancellation.IsCancellationRequested ? "中断しました。" : fatalError.Length > 0 ? "停止しました。" : "処理が完了しました。";
+            var details = string.Join("\n", failures);
+            GenerationMessage = $"{scope}　{state} 追加 {generated} 案・残り {remaining} 案"
+                + (batch && generated > 0 ? "。生成した案を保存しました。" : "。")
+                + (remaining > 0 ? "生成ボタンで不足分を再開できます。" : "")
+                + (fatalError.Length > 0 ? "\n" + fatalError : "")
+                + (details.Length > 0 ? "\n" + details : "");
         }
 
         private void ApplyDraft(SceneTextDraft draft)

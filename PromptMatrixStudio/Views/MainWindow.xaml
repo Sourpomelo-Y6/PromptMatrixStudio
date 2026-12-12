@@ -257,6 +257,11 @@
                                         <Button Content="不足分の文章案を生成" Command="{Binding InteractionText.GenerateDrafts}" Padding="12,6"/>
                                         <Button Content="このセルの候補を消去" Command="{Binding InteractionText.ClearDrafts}" Padding="12,6" Margin="8,0,0,0"/>
                                     </StackPanel>
+                                    <TextBlock Text="{Binding InteractionText.BatchScope}" TextWrapping="Wrap" Margin="0,8,0,4"/>
+                                    <WrapPanel>
+                                        <Button Content="この交流の不足分を一括生成・再開" Command="{Binding InteractionText.GenerateBatch}" Padding="12,6"/>
+                                        <Button Content="生成を中断" Command="{Binding InteractionText.StopGeneration}" Padding="12,6" Margin="8,0,0,0"/>
+                                    </WrapPanel>
                                     <TextBlock Text="{Binding InteractionText.GenerationMessage}" TextWrapping="Wrap" Margin="0,6,0,6"/>
                                     <Image Source="{Binding ImageGallery.Preview}" MaxHeight="160" HorizontalAlignment="Left" AutomationProperties.Name="生成画像一覧で選択した参照画像"/>
                                     <ItemsControl ItemsSource="{Binding InteractionText.Current.TextDrafts}">

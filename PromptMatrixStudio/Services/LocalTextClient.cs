@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace PromptMatrixStudio.Services
@@ -24,7 +25,7 @@ namespace PromptMatrixStudio.Services
             return new Uri(address.AbsoluteUri.TrimEnd('/') + "/chat/completions");
         }
 
-        public async Task<SceneTextDraft> GenerateAsync(Uri endpoint, string model, string scene, SceneTextDraft[] existing)
+        public async Task<SceneTextDraft> GenerateAsync(Uri endpoint, string model, string scene, SceneTextDraft[] existing, CancellationToken cancellationToken)
         {
             var payload = new
             {
@@ -40,7 +41,7 @@ namespace PromptMatrixStudio.Services
                     new { role = "user", content = scene + "\n既存の候補：" + JsonSerializer.Serialize(existing) }
                 }
             };
-            using var response = await Client.PostAsJsonAsync(endpoint, payload);
+            using var response = await Client.PostAsJsonAsync(endpoint, payload, cancellationToken);
             response.EnsureSuccessStatusCode();
             using var envelope = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
             if (envelope.RootElement.ValueKind != JsonValueKind.Object

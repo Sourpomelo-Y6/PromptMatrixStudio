@@ -65,13 +65,14 @@ namespace PromptMatrixStudio.ViewModels
             }
             InitializeGeneration();
             owner.Matrix.PropertyChanged += SelectionChanged;
+            owner.Matrix.Cells.CollectionChanged += (_, _) => NotifyGenerationScope();
             SelectCell();
         }
 
         public CellPromptSettings GetPromptSettings(string characterId, string interactionId, string actionId, string reactionId)
         {
             if (loadFailed) throw new InvalidDataException("セル設定の読み込みに失敗しています。交流文章タブを確認してください。");
-            var key = JsonSerializer.Serialize(new[] { characterId, interactionId, actionId, reactionId });
+            var key = Key(characterId, interactionId, actionId, reactionId);
             return entries.TryGetValue(key, out var entry) ? entry.PromptSettings : new CellPromptSettings();
         }
 
@@ -81,17 +82,23 @@ namespace PromptMatrixStudio.ViewModels
             return entries.TryGetValue(cell.Key, out var entry) ? entry.Adoption : null;
         }
 
-        private static string Key(CellText entry) => JsonSerializer.Serialize(new[] { entry.CharacterId, entry.InteractionId, entry.ActionId, entry.ReactionId });
+        private static string Key(CellText entry) => Key(entry.CharacterId, entry.InteractionId, entry.ActionId, entry.ReactionId);
+        private static string Key(string characterId, string interactionId, string actionId, string reactionId)
+            => JsonSerializer.Serialize(new[] { characterId, interactionId, actionId, reactionId });
         private void SelectionChanged(object sender, PropertyChangedEventArgs e)
         {
             if (e.PropertyName == nameof(MatrixModel.SelectedCell)) SelectCell();
         }
         private void SelectCell()
         {
-            if (loadFailed || !owner.Matrix.HasCell) { Current = null; return; }
-            var cell = owner.Matrix.SelectedCell;
-            var entry = new CellText { CharacterId = owner.SelectedCharacter.Id,
-                InteractionId = owner.InteractionList.SelectedInteraction.Id,
+            if (loadFailed || !owner.Matrix.HasCell) { Current = null; NotifyGenerationScope(); return; }
+            Current = GetOrCreateEntry(owner.SelectedCharacter.Id, owner.InteractionList.SelectedInteraction.Id, owner.Matrix.SelectedCell);
+            NotifyGenerationScope();
+        }
+
+        private CellText GetOrCreateEntry(string characterId, string interactionId, MatrixCell cell)
+        {
+            var entry = new CellText { CharacterId = characterId, InteractionId = interactionId,
                 ActionId = cell.Action.Id, ReactionId = cell.Reaction.Id };
             var key = Key(entry);
             if (!entries.TryGetValue(key, out var existing))
@@ -99,8 +106,16 @@ namespace PromptMatrixStudio.ViewModels
                 entry.Dialogues.Add(new DialoguePattern());
                 entries.Add(key, existing = entry);
             }
-            Current = existing;
+            return existing;
         }
+        private void SaveEntries()
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(storagePath));
+            var temporaryPath = storagePath + ".tmp";
+            File.WriteAllText(temporaryPath, JsonSerializer.Serialize(entries.Values.ToList(), new JsonSerializerOptions { WriteIndented = true }));
+            File.Move(temporaryPath, storagePath, true);
+        }
+
         public bool TrySave()
         {
             if (!CanEdit) return false;
@@ -109,10 +124,7 @@ namespace PromptMatrixStudio.ViewModels
                 // Newly added characters and interactions need their IDs saved as well.
                 if (!owner.TrySave()) { Message = owner.Message; return false; }
                 if (!owner.InteractionList.TrySave()) { Message = owner.InteractionList.Message; return false; }
-                Directory.CreateDirectory(Path.GetDirectoryName(storagePath));
-                var temporaryPath = storagePath + ".tmp";
-                File.WriteAllText(temporaryPath, JsonSerializer.Serialize(entries.Values.ToList(), new JsonSerializerOptions { WriteIndented = true }));
-                File.Move(temporaryPath, storagePath, true);
+                SaveEntries();
                 Message = "すべての編集中セルの文章・項目の除外設定と、キャラクター・交流の設定を保存しました。";
                 return true;
             }
