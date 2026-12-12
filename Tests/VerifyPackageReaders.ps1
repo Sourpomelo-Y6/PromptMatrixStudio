@@ -1,7 +1,8 @@
 param(
     [string]$UnityPath = 'C:/Program Files/Unity 2021.3.45f2/Editor/Unity.exe',
     [string]$RunDirectory,
-    [switch]$FixtureOnly
+    [switch]$FixtureOnly,
+    [switch]$PlaytestMaterials
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
@@ -27,7 +28,7 @@ $vm.SelectedCharacter.PreferredFeatureIds.Add($feature.Id)
 $vm.SelectedCharacter = $employee
 $vm.InteractionList.AddInteraction.Execute($null)
 $interaction = $vm.InteractionList.SelectedInteraction
-$interaction.Name = 'お茶を注ぐ'
+$interaction.Name = if ($PlaytestMaterials) { '客の手の動きに合わせる' } else { 'お茶を注ぐ' }
 $store = [PromptMatrixStudio.Services.CandidateStorage]::new((Join-Path $sourceRoot 'generated'))
 $export = $vm.DataExport
 $export.OutputDirectory = Join-Path $root 'normal-exports'
@@ -41,25 +42,52 @@ Assert-Export (-not $export.TryPrepareNormalPlay($true) -and
 $expected = @{}
 $dimensions = 2
 Add-Type -AssemblyName System.Drawing
+if ($PlaytestMaterials) {
+    Write-Output 'Using the four playtest illustrations.'
+    $referenceAssets = Join-Path $repo 'Docs/MaterialComparison/MossThreeReactions'
+    $intenseAssets = Join-Path $repo 'Docs/MaterialComparison/NormalPlay'
+    $reference = Get-Content -LiteralPath (Join-Path $referenceAssets 'manifest.json') -Raw | ConvertFrom-Json
+    $intense = Get-Content -LiteralPath (Join-Path $intenseAssets 'scenes.json') -Raw | ConvertFrom-Json
+}
 foreach ($action in @('match_partner', 'move_intensely')) {
     foreach ($reaction in @('normal', 'confused')) {
         $vm.Matrix.SelectedCell = @($vm.Matrix.Cells | Where-Object { $_.Action.Id -eq $action -and $_.Reaction.Id -eq $reaction })[0]
         $candidate = $vm.Matrix.CaptureGenerationTarget()
         $name = "$action-$reaction"
-        $dimensions++
-        $image = [Drawing.Bitmap]::new($dimensions, 2)
-        $memory = [IO.MemoryStream]::new()
-        try {
-            $paint = [Drawing.Graphics]::FromImage($image)
-            try { $paint.Clear([Drawing.Color]::FromArgb(255, 40 + 24 * $dimensions, 120, 155)) }
-            finally { $paint.Dispose() }
-            $image.Save($memory, [Drawing.Imaging.ImageFormat]::Png)
-            $store.SaveImage($candidate, $memory.ToArray())
+        if ($PlaytestMaterials) {
+            if ($action -eq 'match_partner') {
+                $asset = ($reference.scenes | Where-Object reaction_id -eq $reaction).variants[0]
+                $assetPath = Join-Path $referenceAssets $asset.image
+                $dialogue = $asset.dialogue.ja
+                $narration = $asset.narration.ja
+            } else {
+                $asset = $intense | Where-Object reaction_id -eq $reaction
+                $assetPath = Join-Path $intenseAssets $asset.image
+                $dialogue = $asset.dialogue
+                $narration = $asset.narration
+            }
+            $store.SaveImage($candidate, [IO.File]::ReadAllBytes($assetPath))
+            $sourceImage = [Drawing.Bitmap]::new($assetPath)
+            try { $dimensions = $sourceImage.Width }
+            finally { $sourceImage.Dispose() }
+        } else {
+            $dimensions++
+            $image = [Drawing.Bitmap]::new($dimensions, 2)
+            $memory = [IO.MemoryStream]::new()
+            try {
+                $paint = [Drawing.Graphics]::FromImage($image)
+                try { $paint.Clear([Drawing.Color]::FromArgb(255, 40 + 24 * $dimensions, 120, 155)) }
+                finally { $paint.Dispose() }
+                $image.Save($memory, [Drawing.Imaging.ImageFormat]::Png)
+                $store.SaveImage($candidate, $memory.ToArray())
+            }
+            finally { $memory.Dispose(); $image.Dispose() }
+            $dialogue = "採用セリフ $name"
+            $narration = "採用描写 $name"
         }
-        finally { $memory.Dispose(); $image.Dispose() }
         $text = $vm.InteractionText.Current
-        $text.Dialogues[0].Text = "採用セリフ $name"
-        $text.Narration = "採用描写 $name"
+        $text.Dialogues[0].Text = $dialogue
+        $text.Narration = $narration
         $vm.ImageGallery.Refresh()
         Assert-Export ($vm.ImageGallery.TryAdopt()) "Adoption of $name"
         $expected[$name] = @{ candidate = $candidate.Id; dialogue = $text.Adoption.Dialogue; narration = $text.Adoption.Narration; width = $dimensions }
@@ -98,6 +126,7 @@ Assert-Export ($export.TryPrepareNormalPlay($true)) 'Single selected action expo
 [IO.Directory]::Move($sourceRoot, (Join-Path $root 'authoring-unavailable'))
 
 $images = Join-Path $root 'ordered/images'
+Assert-Export (@(Get-ChildItem -LiteralPath $images -File | Get-FileHash | Select-Object -ExpandProperty Hash -Unique).Count -eq 4) 'Four distinct exported images'
 $package = Get-Content (Join-Path $root 'ordered/manifest.json') -Raw | ConvertFrom-Json -AsHashtable
 Assert-Export ($package.schema_version -eq 2 -and $package.rule_version -eq 1 -and $package.scenes.Count -eq 4 -and
     @($package.scenes | ForEach-Object { $_.variants[0].image } | Select-Object -Unique).Count -eq 4) 'Exported version and image paths'

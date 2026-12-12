@@ -56,10 +56,16 @@ namespace PromptMatrixGame.Rules
         public const int TurnLimit = 3;
         private const ulong RandomRange = 4294967296UL;
 
+        public static int StaminaCost(string actionId)
+        {
+            if (actionId == MatchPartner) return 1;
+            if (actionId == MoveIntensely) return 2;
+            throw new ArgumentException("未対応の行動です。", nameof(actionId));
+        }
+
         public static ReactionDraw Draw(string actionId, bool matches, string previousReaction, int stamina, uint seed)
         {
-            if (actionId != MatchPartner && actionId != MoveIntensely)
-                throw new ArgumentException("未対応の行動です。", nameof(actionId));
+            var cost = StaminaCost(actionId);
             var matchPartner = actionId == MatchPartner;
             var adjustment = matches ? 15 : 0;
             if (matchPartner && previousReaction == Confused) adjustment += 20;
@@ -69,7 +75,7 @@ namespace PromptMatrixGame.Rules
             var nextSeed = (uint)((1664525UL * seed + 1013904223UL) % RandomRange);
             var roll = (int)((ulong)nextSeed * (ulong)(normalWeight + confusedWeight) / RandomRange);
             return new ReactionDraw(SelectReaction(roll, normalWeight, confusedWeight), nextSeed, roll,
-                normalWeight, confusedWeight, matchPartner ? 1 : 2);
+                normalWeight, confusedWeight, cost);
         }
 
         public static string SelectReaction(int roll, int normalWeight, int confusedWeight)

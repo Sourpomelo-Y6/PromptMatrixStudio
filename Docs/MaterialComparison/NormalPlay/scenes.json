@@ -1,0 +1,14 @@
+[
+  {
+    "reaction_id": "normal",
+    "image": "move-intensely-normal.png",
+    "dialogue": "この速さなら合わせられそうです。",
+    "narration": "手をすばやく上げ、客の手の向きに合わせる。"
+  },
+  {
+    "reaction_id": "confused",
+    "image": "move-intensely-confused.png",
+    "dialogue": "少し速いです。もう一度お願いします。",
+    "narration": "客の動きが速まり、かざしかけた手を途中で止める。"
+  }
+]

@@ -56,7 +56,7 @@ try {
     Assert-Demo ($demo.IsChoosing -and $demo.IsNormalPlay -and $demo.CanStart -and $demo.AvailableActions.Count -eq 2) 'Version 2 loaded from the demo tab'
     Click-Demo '開始'
     Assert-Demo ($demo.IsPlaying -and $demo.RemainingStamina -eq 5 -and $demo.MatchingFeatures -eq 'なし') 'Session starts with full stamina'
-    Click-Demo '相手に合わせる'
+    Click-Demo '相手に合わせる（消費体力 1）'
     Save-DemoTurn ''
     $image = $demo.ResultImage
     $candidate = $demo.ResultCandidateId
@@ -72,17 +72,17 @@ try {
     $bytes = [IO.File]::ReadAllBytes($imagePath)
     try {
         [IO.File]::WriteAllBytes($imagePath, [byte[]](1, 2, 3))
-        Click-Demo '相手に合わせる'
+        Click-Demo '相手に合わせる（消費体力 1）'
         Assert-Demo ($demo.IsPlaying -and $demo.TurnCount -eq 1 -and $demo.RemainingStamina -eq 4 -and
             $demo.ResultImage -eq $image -and $demo.Message.Contains('match_partner × confused')) 'Missing result asset returns to selection without advancing'
     }
     finally { [IO.File]::WriteAllBytes($imagePath, $bytes) }
-    Click-Demo '相手に合わせる'
+    Click-Demo '相手に合わせる（消費体力 1）'
     Assert-Demo ($demo.IsShowingResult -and $demo.TurnCount -eq 2 -and $demo.RemainingStamina -eq 3 -and
         $demo.ResultCandidateId -ceq $candidate) 'Retry shows the expected second result'
     Save-DemoTurn ''
     Click-Demo '読み終えた'
-    Click-Demo '相手に合わせる'
+    Click-Demo '相手に合わせる（消費体力 1）'
     Assert-Demo ($demo.IsShowingResult -and $demo.TurnCount -eq 3 -and $demo.ResultReaction -eq '通常' -and
         $demo.RemainingStamina -eq 2) 'Final result remains visible until acknowledged'
     Click-Demo '読み終えた'
@@ -92,7 +92,7 @@ try {
     Click-Demo '同じ組でもう一度'
     Assert-Demo ($demo.IsPlaying -and $demo.TurnCount -eq 0 -and $demo.RemainingStamina -eq 5 -and
         $null -eq $demo.ResultImage -and -not $demo.HistorySummary) 'Replay clears results and resets stamina'
-    Click-Demo '相手に合わせる'
+    Click-Demo '相手に合わせる（消費体力 1）'
     Assert-Demo ($demo.ResultCandidateId -eq $candidate -and $demo.ResultReaction -eq '戸惑い') 'Replay resets the seed too'
     Click-Demo '読み終えた'
     Click-Demo '交流を終える'
@@ -101,13 +101,24 @@ try {
     Click-Demo '参加者を選び直す'
     $demo.SelectedCustomer = $demo.Customers | Where-Object { $_.PreferredFeatureIds.Count -gt 0 } | Select-Object -First 1
     Click-Demo '開始'
-    Click-Demo '相手に合わせる'
+    Click-Demo '相手に合わせる（消費体力 1）'
     Assert-Demo ($demo.MatchingFeatures -eq '丁寧' -and $demo.ResultReaction -eq '通常') 'Changing customer recalculates affinity'
     Click-Demo '読み終えた'
-    Click-Demo '激しく動かす'
+    Click-Demo '激しく動かす（消費体力 2）'
+    $intenseConfused = ($package.scenes | Where-Object { $_.action_id -eq 'move_intensely' -and $_.reaction_id -eq 'confused' }).variants[0].id
+    Assert-Demo ($demo.ResultCandidateId -ceq $intenseConfused -and $demo.RemainingStamina -eq 2) 'The cost 2 button shows the intense confused candidate'
     Click-Demo '読み終えた'
-    Click-Demo '激しく動かす'
-    Assert-Demo ($demo.IsShowingResult -and $demo.RemainingStamina -eq 0) 'Stamina zero still shows the final result'
+    Click-Demo '激しく動かす（消費体力 2）'
+    $intenseNormal = ($package.scenes | Where-Object { $_.action_id -eq 'move_intensely' -and $_.reaction_id -eq 'normal' }).variants[0].id
+    Assert-Demo ($demo.IsShowingResult -and $demo.RemainingStamina -eq 0 -and
+        $demo.ResultCandidateId -ceq $intenseNormal) 'Stamina zero still shows the final intense normal result'
+    $panel.UpdateLayout()
+    $bitmap = [System.Windows.Media.Imaging.RenderTargetBitmap]::new(1450, 1100, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+    $bitmap.Render($panel)
+    $encoder = [System.Windows.Media.Imaging.PngBitmapEncoder]::new()
+    $encoder.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($bitmap))
+    $capture = [IO.File]::Create((Join-Path $Root 'wpf-normal-result.png'))
+    try { $encoder.Save($capture) } finally { $capture.Dispose() }
     Click-Demo '読み終えた'
     Assert-Demo ($demo.IsFinished -and $demo.SessionStatus.Contains('体力切れ')) 'Stamina takes priority over the turn limit'
 

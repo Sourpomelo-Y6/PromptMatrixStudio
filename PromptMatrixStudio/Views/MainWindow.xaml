@@ -458,7 +458,7 @@
                         <ItemsControl ItemsSource="{Binding DemoPlay.AvailableActions}" IsEnabled="{Binding DemoPlay.IsPlaying}">
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate><DataTemplate>
-                                <Button Content="{Binding Name}" Command="{Binding DataContext.DemoPlay.PlayAction, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" Padding="12,6" Margin="0,0,8,8"/>
+                                <Button Content="{Binding ButtonText}" Command="{Binding DataContext.DemoPlay.PlayAction, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" Padding="12,6" Margin="0,0,8,8"/>
                             </DataTemplate></ItemsControl.ItemTemplate>
                         </ItemsControl>
                         <WrapPanel Margin="0,8,0,8">

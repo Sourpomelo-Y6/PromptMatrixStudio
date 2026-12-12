@@ -4,6 +4,7 @@ using PromptMatrixStudio.Common;
 using PromptMatrixStudio.Models;
 using PromptMatrixStudio.Services;
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
@@ -13,11 +14,24 @@ using System.Windows.Media.Imaging;
 
 namespace PromptMatrixStudio.ViewModels
 {
+    public sealed class DemoAction : PackageLabel
+    {
+        public string ButtonText { get; }
+
+        internal DemoAction(PackageLabel action, bool normalPlay)
+        {
+            Id = action.Id;
+            Name = action.Name;
+            ButtonText = normalPlay ? $"{Name}（消費体力 {NormalPlayRules.StaminaCost(Id)}）" : Name;
+        }
+    }
+
     public class DemoPlayModel : ObservableObject
     {
         private GamePackage package;
         private NormalPlaySession normalSession;
         private BitmapImage decodedImage;
+        private readonly Dictionary<PackageLabel, DemoAction> actionButtons = new Dictionary<PackageLabel, DemoAction>();
         private string packageDirectory;
         private string manifestPath = "";
         private string state = "selection";
@@ -130,7 +144,7 @@ namespace PromptMatrixStudio.ViewModels
             LoadedManifestPath = null;
             SetState("selection");
             ClearResult();
-            Employees.Clear(); Customers.Clear(); Interactions.Clear(); AvailableActions.Clear();
+            Employees.Clear(); Customers.Clear(); Interactions.Clear(); AvailableActions.Clear(); actionButtons.Clear();
             selectedEmployee = null; selectedCustomer = null; selectedInteraction = null;
             try
             {
@@ -185,7 +199,7 @@ namespace PromptMatrixStudio.ViewModels
                         var absent = new[] { NormalPlayRules.Normal, NormalPlayRules.Confused }.Where(reaction =>
                             package.FindScene(new PackageCell { CharacterId = SelectedEmployee.Id, InteractionId = SelectedInteraction.Id,
                                 ActionId = action.Id, ReactionId = reaction }) == null).ToArray();
-                        if (absent.Length == 0) AvailableActions.Add(action);
+                        if (absent.Length == 0) AvailableActions.Add(GetActionButton(action));
                         else missing.AddRange(absent.Select(reaction => action.Name + " × " + ReactionName(reaction)));
                     }
                     if (missing.Count > 0) MissingCells = "未収録セル：" + string.Join("、", missing);
@@ -193,7 +207,7 @@ namespace PromptMatrixStudio.ViewModels
                 else
                 {
                     foreach (var action in SelectedInteraction.Actions.Where(a => package.Scenes.Any(s => s.CharacterId == SelectedEmployee.Id
-                        && s.InteractionId == SelectedInteraction.Id && s.ActionId == a.Id))) AvailableActions.Add(action);
+                        && s.InteractionId == SelectedInteraction.Id && s.ActionId == a.Id))) AvailableActions.Add(GetActionButton(action));
                 }
             }
             OnPropertyChanged(nameof(MissingCells));
@@ -201,6 +215,16 @@ namespace PromptMatrixStudio.ViewModels
             OnPropertyChanged(nameof(CanStart));
             CommandManager.InvalidateRequerySuggested();
         }
+        private DemoAction GetActionButton(PackageLabel action)
+        {
+            if (!actionButtons.TryGetValue(action, out var button))
+            {
+                button = new DemoAction(action, IsNormalPlay);
+                actionButtons.Add(action, button);
+            }
+            return button;
+        }
+
         private void ClearResult()
         {
             normalSession = null; decodedImage = null;

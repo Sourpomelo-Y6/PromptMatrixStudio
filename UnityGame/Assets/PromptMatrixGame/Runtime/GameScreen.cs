@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.IO;
+using PromptMatrixGame.Rules;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -169,7 +170,11 @@ namespace PromptMatrixGame
             RowText(choices, session.SelectionStatus);
             if (choosing && !string.IsNullOrEmpty(session.MissingCells)) RowText(choices, "未収録セル：" + session.MissingCells);
             RowButton(choices, "開始", () => session.Start(), session.CanStart);
-            foreach (var action in session.AvailableActions) RowButton(choices, action.name, () => session.Play(action.id), session.State == PlayState.Playing);
+            foreach (var action in session.AvailableActions)
+            {
+                var caption = session.IsNormalPlay ? $"{action.name}（消費体力 {NormalPlayRules.StaminaCost(action.id)}）" : action.name;
+                RowButton(choices, caption, () => session.Play(action.id), session.State == PlayState.Playing);
+            }
             RowButton(choices, "交流を終える", () => session.Finish(), session.CanFinish);
             RowButton(choices, "同じ組でもう一度", () => session.Replay(), session.State == PlayState.Finished);
             RowButton(choices, "参加者を選び直す", () => session.ChooseParticipants(), session.HasPackage && !choosing);
@@ -245,10 +250,10 @@ namespace PromptMatrixGame
             Click("同じ組でもう一度");
             Check(session.State == PlayState.Playing && session.Image == null && session.TurnCount == 0 && session.RemainingStamina == 5,
                 "Canvas replay resets image, turn and stamina");
-            Click("相手に合わせる");
+            Click("相手に合わせる（消費体力 1）");
             Check(session.State == PlayState.Result && session.Image != null && session.ReactionName == "戸惑い" && session.RemainingStamina == 4,
                 "Canvas action shows adopted image and resets draw on replay");
-            var disabledAction = Find("相手に合わせる");
+            var disabledAction = Find("相手に合わせる（消費体力 1）");
             Check(!disabledAction.IsInteractable(), "Canvas action disabled during result");
             PointerClick(disabledAction);
             Check(session.TurnCount == 1 && session.State == PlayState.Result, "Disabled click cannot consume another turn");
@@ -260,12 +265,12 @@ namespace PromptMatrixGame
             try
             {
                 File.WriteAllBytes(path, new byte[] { 1, 2, 3 });
-                Click("相手に合わせる");
+                Click("相手に合わせる（消費体力 1）");
                 Check(session.State == PlayState.Playing && session.TurnCount == 1 && session.RemainingStamina == 4
                     && session.Message.Contains("match_partner × confused"), "Missing asset leaves Canvas at action selection");
             }
             finally { File.WriteAllBytes(path, bytes); }
-            Click("相手に合わせる");
+            Click("相手に合わせる（消費体力 1）");
             Check(session.State == PlayState.Result && session.TurnCount == 2 && session.RemainingStamina == 3
                 && session.ResultImagePath == path, "Canvas retries the same reaction after restoration");
             Click("読み終えた");
@@ -278,13 +283,16 @@ namespace PromptMatrixGame
             var matched = System.Linq.Enumerable.Single(session.Customers, c => c.preferred_feature_ids.Length > 0);
             Click(matched.name);
             Click("開始");
-            Click("相手に合わせる");
+            Click("相手に合わせる（消費体力 1）");
             Check(session.Customer == matched && session.ReactionName == "通常", "Canvas customer change recalculates affinity");
             Click("読み終えた");
-            Click("激しく動かす");
+            Click("激しく動かす（消費体力 2）");
+            Check(session.ResultCell.action_id == NormalPlayRules.MoveIntensely && session.ResultCell.reaction_id == NormalPlayRules.Confused
+                && session.RemainingStamina == 2, "Cost 2 selects the intense confused result");
             Click("読み終えた");
-            Click("激しく動かす");
-            Check(session.State == PlayState.Result && session.RemainingStamina == 0, "Final exhaustion result stays until read");
+            Click("激しく動かす（消費体力 2）");
+            Check(session.State == PlayState.Result && session.RemainingStamina == 0 && session.ResultCell.reaction_id == NormalPlayRules.Normal,
+                "Final intense normal result stays until read at zero stamina");
             Click("読み終えた");
             Check(session.State == PlayState.Finished && session.EndReason == "体力切れ" && session.HistorySummary.Length == 3,
                 "Canvas shows exhaustion and final history");
@@ -296,8 +304,8 @@ namespace PromptMatrixGame
             manifest.text = Path.Combine(root, "ordered", "manifest.json");
             Click("パッケージ読込");
             Click("開始");
-            Click("相手に合わせる");
-            Check(session.IsNormalPlay && session.State == PlayState.Result && session.Image != null, "Normal result ready for capture");
+            Click("激しく動かす（消費体力 2）");
+            Check(session.IsNormalPlay && session.State == PlayState.Result && session.Image != null, "Intense result ready for capture");
 
             File.WriteAllText(PackageReader.Resolve(reportPath), JsonUtility.ToJson(new UIReport { allPassed = true, checks = checks.ToArray() }, true));
         }

@@ -1,4 +1,4 @@
-param([string]$UnityPath,[switch]$SkipBuild)
+param([string]$UnityPath,[switch]$SkipBuild,[switch]$PlaytestMaterials)
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot -Parent
 $project=Join-Path $repo 'UnityGame'
@@ -27,7 +27,12 @@ New-Item -ItemType Directory -Force $run | Out-Null
 if($LASTEXITCODE -ne 0){throw 'WPF fixture verification failed'}
 $manifest=Join-Path $run 'moved-package/manifest.json';$oracle=Join-Path $run 'wpf-oracle.json'
 $normalRoot=Join-Path $run 'normal'
-& pwsh -NoProfile -Sta -File (Join-Path $PSScriptRoot 'VerifyPackageReaders.ps1') -RunDirectory $normalRoot -FixtureOnly
+$readerScript=Join-Path $PSScriptRoot 'VerifyPackageReaders.ps1'
+if($PlaytestMaterials){
+ & pwsh -NoProfile -Sta -File $readerScript -RunDirectory $normalRoot -FixtureOnly -PlaytestMaterials
+}else{
+ & pwsh -NoProfile -Sta -File $readerScript -RunDirectory $normalRoot -FixtureOnly
+}
 if($LASTEXITCODE -ne 0){throw 'WPF normal demo fixture verification failed'}
 $env:PROMPT_MATRIX_NORMAL_ROOT=$normalRoot
 $env:PROMPT_MATRIX_MANIFEST=$manifest;$env:PROMPT_MATRIX_ORACLE=$oracle;$env:PROMPT_MATRIX_REPORT=Join-Path $run 'unity-editor-report.json'
