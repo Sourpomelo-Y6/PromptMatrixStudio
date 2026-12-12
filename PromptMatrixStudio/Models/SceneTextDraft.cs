@@ -5,6 +5,8 @@ namespace PromptMatrixStudio.Models
 {
     public class SceneTextDraft
     {
+        public string Id { get; set; } = Guid.NewGuid().ToString("N");
+        public string ImagePrompt { get; set; }
         public string CustomerDialogue { get; set; }
         public string PlayerDialogue { get; set; }
         public string PreDialogueNarration { get; set; }

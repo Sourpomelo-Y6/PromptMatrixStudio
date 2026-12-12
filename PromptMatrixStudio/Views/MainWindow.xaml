@@ -264,6 +264,8 @@
                                     </WrapPanel>
                                     <TextBlock Text="{Binding InteractionText.GenerationMessage}" TextWrapping="Wrap" Margin="0,6,0,6"/>
                                     <Image Source="{Binding ImageGallery.Preview}" MaxHeight="160" HorizontalAlignment="Left" AutomationProperties.Name="生成画像一覧で選択した参照画像"/>
+                                    <TextBlock Text="{Binding InteractionText.QueuedImageDraftLabel}" TextWrapping="Wrap" Margin="0,8,0,4"/>
+                                    <Button Content="このセルの画像生成指定を解除" Command="{Binding InteractionText.UnqueueImageDraft}" HorizontalAlignment="Left" Padding="6,4"/>
                                     <ItemsControl ItemsSource="{Binding InteractionText.Current.TextDrafts}">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate>
@@ -282,6 +284,10 @@
                                                         <TextBox Text="{Binding EmployeeDialogue, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="42"/>
                                                         <TextBlock Text="描写文" Margin="0,4,0,0"/>
                                                         <TextBox Text="{Binding Narration, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="42"/>
+                                                        <TextBlock Text="画像プロンプト（任意）" Margin="0,4,0,0"/>
+                                                        <TextBox Text="{Binding ImagePrompt, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="48" AutomationProperties.Name="文章候補の画像プロンプト"/>
+                                                        <Button Content="画像生成にこの案を使う" Padding="6,4" Margin="0,8,0,0"
+                                                                Command="{Binding DataContext.InteractionText.QueueImageDraft, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
                                                         <Button Content="この案を交流文章に反映" Padding="6,4" Margin="0,8,0,0"
                                                                 Command="{Binding DataContext.InteractionText.UseDraft, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
                                                     </StackPanel>
@@ -343,6 +349,7 @@
                                          MaxHeight="110" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="一括生成の対象セル"/>
                                 <WrapPanel Margin="0,8,0,0">
                                     <Button Content="一括対象を確認" Command="{Binding ImageGeneration.PrepareBatch}" Padding="12,6" Margin="0,0,8,0"/>
+                                    <Button Content="文章候補の一括対象を確認" Command="{Binding ImageGeneration.PrepareTextImageBatch}" Padding="12,6" Margin="0,0,8,0"/>
                                     <Button Content="一括絵生成・再開" Command="{Binding ImageGeneration.GenerateBatch}" Padding="12,6" Margin="0,0,8,0"/>
                                     <Button Content="一括停止" Command="{Binding ImageGeneration.StopBatch}" Padding="12,6" Margin="0,0,8,0"/>
                                     <Button Content="一括計画を終了" Command="{Binding ImageGeneration.CloseBatch}" Padding="12,6"/>
@@ -455,6 +462,9 @@
                                 <TextBox Text="{Binding ImageGallery.Adoption.Narration, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="50" Margin="0,4,0,0" AutomationProperties.Name="保存済みの採用描写文"/>
                             </StackPanel>
                             <StackPanel IsEnabled="{Binding ImageGallery.HasSelection}" Margin="0,12,0,0">
+                                <TextBlock Text="元の文章候補と画像プロンプト" Margin="0,0,0,4"/>
+                                <TextBlock Text="{Binding ImageGallery.SelectedCandidate.Candidate.SourceEmployeeDialogue}" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding ImageGallery.SelectedCandidate.Candidate.SourceImagePrompt}" TextWrapping="Wrap" Margin="0,0,0,8"/>
                                 <TextBlock Text="生成日時"/>
                                 <TextBlock Text="{Binding ImageGallery.SelectedCandidate.CreatedAtLabel}" Margin="0,4,0,12"/>
                                 <TextBlock Text="seed"/>

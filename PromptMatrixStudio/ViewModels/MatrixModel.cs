@@ -81,6 +81,25 @@ namespace PromptMatrixStudio.ViewModels
                 textModel.GetPromptSettings(character.Id, interaction.Id, cell.Action.Id, cell.Reaction.Id))).ToArray();
         }
 
+        public IReadOnlyList<GenerationCandidate> CaptureQueuedTextImageTargets()
+        {
+            var targets = new List<GenerationCandidate>();
+            foreach (var target in CaptureBatchTargets())
+            {
+                var draft = textModel.FindQueuedImageDraft(target);
+                if (draft == null) continue;
+                if (string.IsNullOrWhiteSpace(draft.ImagePrompt))
+                    throw new System.IO.InvalidDataException("画像プロンプトが空です：" + target.CellLabel);
+                target.SourceTextDraftId = draft.Id;
+                target.SourceImagePrompt = draft.ImagePrompt.Trim();
+                target.SourceEmployeeDialogue = draft.EmployeeDialogue;
+                target.Positive = string.Join(", ", new[] { target.Positive, target.SourceImagePrompt }
+                    .Where(text => !string.IsNullOrWhiteSpace(text)));
+                targets.Add(target);
+            }
+            return targets;
+        }
+
         private GenerationCandidate CaptureTarget(MatrixCell cell, CellPromptSettings settings)
         {
             return new GenerationCandidate

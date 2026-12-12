@@ -50,7 +50,10 @@ namespace PromptMatrixStudio.ViewModels
                             || entry.PromptSettings.ExcludedFeatureIds.Any(string.IsNullOrWhiteSpace)
                             || entry.PromptSettings.ExcludedFeatureIds.Distinct().Count() != entry.PromptSettings.ExcludedFeatureIds.Count
                             || entry.Dialogues == null || entry.Dialogues.Any(pattern => pattern == null)
-                            || entry.TextDrafts == null || entry.TextDrafts.Count > DraftCount || entry.TextDrafts.Any(draft => draft == null)
+                            || entry.TextDrafts == null || entry.TextDrafts.Count > DraftCount
+                            || entry.TextDrafts.Any(draft => draft == null || !Guid.TryParseExact(draft.Id, "N", out _))
+                            || entry.TextDrafts.Select(draft => draft.Id).Distinct().Count() != entry.TextDrafts.Count
+                            || (entry.QueuedImageDraftId != null && !entry.TextDrafts.Any(draft => draft.Id == entry.QueuedImageDraftId))
                             || !entries.TryAdd(Key(entry), entry))
                             throw new InvalidDataException("文章データのID・セリフ・採用設定が不正、または重複しています。");
                         entry.ImportLegacyDialogue();
@@ -74,6 +77,15 @@ namespace PromptMatrixStudio.ViewModels
             if (loadFailed) throw new InvalidDataException("セル設定の読み込みに失敗しています。交流文章タブを確認してください。");
             var key = Key(characterId, interactionId, actionId, reactionId);
             return entries.TryGetValue(key, out var entry) ? entry.PromptSettings : new CellPromptSettings();
+        }
+
+        public SceneTextDraft FindQueuedImageDraft(GenerationCandidate target)
+        {
+            if (loadFailed) throw new InvalidDataException("文章データの読込エラーを解消してください。");
+            var key = Key(target.CharacterId, target.InteractionId, target.ActionId, target.ReactionId);
+            return entries.TryGetValue(key, out var entry)
+                ? entry.TextDrafts.FirstOrDefault(draft => draft.Id == entry.QueuedImageDraftId)
+                : null;
         }
 
         public AdoptedScene FindAdoption(PackageCell cell)

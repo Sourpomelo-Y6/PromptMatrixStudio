@@ -13,6 +13,9 @@ namespace PromptMatrixStudio.Models
         public string ReactionId { get; set; }
         public string CellLabel { get; set; }
         public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+        public string SourceTextDraftId { get; set; }
+        public string SourceImagePrompt { get; set; }
+        public string SourceEmployeeDialogue { get; set; }
         public string Positive { get; set; }
         public string Negative { get; set; }
         public ulong Seed { get; set; }

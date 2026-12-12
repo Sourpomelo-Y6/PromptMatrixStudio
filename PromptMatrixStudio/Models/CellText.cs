@@ -26,6 +26,7 @@ namespace PromptMatrixStudio.Models
         public string ReactionId { get; set; }
         public ObservableCollection<DialoguePattern> Dialogues { get; set; } = new ObservableCollection<DialoguePattern>();
 
+        public string QueuedImageDraftId { get; set; }
         public string TextInstruction { get; set; } = "";
         public ObservableCollection<SceneTextDraft> TextDrafts { get; set; } = new ObservableCollection<SceneTextDraft>();
 

@@ -37,8 +37,10 @@ namespace PromptMatrixStudio.ViewModels
                 + "件 / 生成済み " + batchPlan.SkippedGeneratedCount + "件・結果待ち "
                 + batchPlan.SkippedPendingCount + "件を対象外";
         public string BatchTargets => batchPlan == null ? "" :
-            string.Join(Environment.NewLine, batchPlan.Items.Select(item => item.CellLabel));
+            string.Join(Environment.NewLine, batchPlan.Items.Select(item => item.CellLabel
+                + (item.SourceTextDraftId == null ? "" : " ／ 文章候補：" + item.SourceEmployeeDialogue)));
         public ICommand PrepareBatch { get; private set; }
+        public ICommand PrepareTextImageBatch { get; private set; }
         public ICommand GenerateBatch { get; private set; }
         public ICommand StopBatch { get; private set; }
         public ICommand CloseBatch { get; private set; }
@@ -47,6 +49,7 @@ namespace PromptMatrixStudio.ViewModels
         {
             batchStorage = new BatchPlanStorage(Path.Combine(Path.GetDirectoryName(storagePath), "batch-generation.json"));
             PrepareBatch = new RelayCommand(() => PrepareBatchPlan(), () => CanPrepareBatch);
+            PrepareTextImageBatch = new RelayCommand(() => PrepareBatchPlan(fromTextDrafts: true), () => CanPrepareBatch);
             GenerateBatch = new RelayCommand(async () => await RunBatchAsync(), () => CanRunBatch);
             StopBatch = new RelayCommand(() => generationCancellation?.Cancel(), () => IsBatchRunning && IsGenerating);
             CloseBatch = new RelayCommand(() => CloseBatchPlan(), () => HasOpenBatch && !IsGenerating && !batchLoadFailed);
@@ -88,7 +91,8 @@ namespace PromptMatrixStudio.ViewModels
                 var saved = candidates.Load(item.Id);
                 if (saved == null) continue;
                 if (saved.CharacterId != plan.CharacterId || saved.InteractionId != plan.InteractionId
-                    || saved.ActionId != item.ActionId || saved.ReactionId != item.ReactionId || saved.Seed != plan.Seed)
+                    || saved.ActionId != item.ActionId || saved.ReactionId != item.ReactionId || saved.Seed != plan.Seed
+                    || saved.SourceTextDraftId != item.SourceTextDraftId || saved.SourceImagePrompt != item.SourceImagePrompt)
                     throw new InvalidDataException("一括計画と保存済み候補の対象が一致しません。");
                 plan.Items[index] = saved;
             }
@@ -96,7 +100,7 @@ namespace PromptMatrixStudio.ViewModels
                 plan.State = "Completed";
         }
 
-        public bool PrepareBatchPlan()
+        public bool PrepareBatchPlan(bool fromTextDrafts = false)
         {
             if (!CanPrepareBatch) return false;
             try
@@ -116,8 +120,11 @@ namespace PromptMatrixStudio.ViewModels
                 if (!ulong.TryParse(Seed, NumberStyles.None, CultureInfo.InvariantCulture, out var fixedSeed))
                     throw new InvalidDataException("seedには0～18446744073709551615の整数を入力してください。");
                 if (!Comfy.Validate()) throw new InvalidDataException(Comfy.WorkflowMessage);
-                var targets = matrix.CaptureBatchTargets();
-                if (targets.Count == 0) throw new InvalidDataException("一括生成するセルがありません。");
+                var targets = fromTextDrafts ? matrix.CaptureQueuedTextImageTargets() : matrix.CaptureBatchTargets();
+                if (targets.Count == 0)
+                    throw new InvalidDataException(fromTextDrafts
+                        ? "交流文章タブで画像生成に使う案を指定してください。"
+                        : "一括生成するセルがありません。");
                 var plan = new BatchGenerationPlan
                 {
                     CharacterId = targets[0].CharacterId, CharacterName = targets[0].CharacterName,
@@ -135,7 +142,10 @@ namespace PromptMatrixStudio.ViewModels
                     var previous = existingCandidates.Where(item => item.CharacterId == target.CharacterId
                         && item.InteractionId == target.InteractionId && item.ActionId == target.ActionId
                         && item.ReactionId == target.ReactionId).ToArray();
-                    if (previous.Any(item => item.Status == "Completed" && File.Exists(candidates.ImagePath(item))))
+                    if (fromTextDrafts)
+                        previous = previous.Where(item => item.SourceTextDraftId == target.SourceTextDraftId).ToArray();
+                    if (previous.Any(item => item.Status == "Completed" && File.Exists(candidates.ImagePath(item))
+                        && (!fromTextDrafts || item.SourceImagePrompt == target.SourceImagePrompt)))
                     {
                         plan.SkippedGeneratedCount++;
                         continue;

@@ -47,6 +47,11 @@ namespace PromptMatrixStudio.ViewModels
         public ICommand StopGeneration { get; private set; }
         public ICommand ClearDrafts { get; private set; }
         public ICommand UseDraft { get; private set; }
+        public ICommand QueueImageDraft { get; private set; }
+        public ICommand UnqueueImageDraft { get; private set; }
+        public string QueuedImageDraftLabel => Current?.QueuedImageDraftId == null
+            ? "このセルの画像生成候補は未指定です。"
+            : "画像生成に指定した案：" + (Current.TextDrafts.ToList().FindIndex(draft => draft.Id == Current.QueuedImageDraftId) + 1);
 
         private void InitializeGeneration()
         {
@@ -58,12 +63,29 @@ namespace PromptMatrixStudio.ViewModels
                 () => IsGenerating && !generationCancellation.IsCancellationRequested);
             ClearDrafts = new RelayCommand(() =>
             {
+                Current.QueuedImageDraftId = null;
                 Current.TextDrafts.Clear();
                 NotifyGenerationScope();
                 GenerationMessage = "候補を消去しました。文章案を生成できます。";
             }, () => CanEdit && !IsGenerating && Current.TextDrafts.Count > 0);
             UseDraft = new RelayCommand<SceneTextDraft>(ApplyDraft,
                 draft => CanEdit && !IsGenerating && Current.TextDrafts.Contains(draft));
+            QueueImageDraft = new RelayCommand<SceneTextDraft>(draft =>
+            {
+                if (string.IsNullOrWhiteSpace(draft.ImagePrompt))
+                {
+                    GenerationMessage = "画像プロンプトを入力してください。";
+                    return;
+                }
+                Current.QueuedImageDraftId = draft.Id;
+                NotifyGenerationScope();
+                GenerationMessage = "画像生成に使う案を指定しました。「画像生成」タブで文章候補の一括対象を確認できます。";
+            }, draft => CanEdit && !IsGenerating && Current.TextDrafts.Contains(draft));
+            UnqueueImageDraft = new RelayCommand(() =>
+            {
+                Current.QueuedImageDraftId = null;
+                NotifyGenerationScope();
+            }, () => CanEdit && !IsGenerating && Current.QueuedImageDraftId != null);
         }
 
         private (int cells, int drafts) CountMissingDrafts()
@@ -86,6 +108,7 @@ namespace PromptMatrixStudio.ViewModels
         private void NotifyGenerationScope()
         {
             OnPropertyChanged(nameof(BatchScope));
+            OnPropertyChanged(nameof(QueuedImageDraftLabel));
             CommandManager.InvalidateRequerySuggested();
         }
 
