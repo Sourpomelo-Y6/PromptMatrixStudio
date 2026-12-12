@@ -65,7 +65,7 @@ namespace PromptMatrixStudio.Services
                 {
                     new { role = "system", content = "日本語のゲーム場面の文章を1案作成してください。"
                         + "客とプレイヤーは同じ相手役の代替で、同時に話しません。従業員の口調を守り、図示された仕草の指定があれば維持してください。"
-                        + "地の文は従業員の発言直前、描写文は発言直後の描写です。既存の候補と異なる表現にしてください。"
+                        + "地の文は従業員の発言直前、描写文は発言直後の描写です。既存の候補と異なる表現にしてください。特に従業員のセリフは毎回変えてください。"
                         + "Markdownや解説なしで、CustomerDialogue, PlayerDialogue, PreDialogueNarration, EmployeeDialogue, Narration を"
                         + "キーとするJSONオブジェクトだけを返してください。5項目を空欄のない文字列にしてください。" },
                     new { role = "user", content = scene + "\n既存の候補：" + JsonSerializer.Serialize(existingText) }
@@ -95,12 +95,8 @@ namespace PromptMatrixStudio.Services
             };
             if (!draft.IsComplete)
                 throw new InvalidDataException("LLM応答には5項目すべての文章が必要です。");
-            if (existing.Any(item => item.CustomerDialogue.Trim() == draft.CustomerDialogue.Trim()
-                && item.PlayerDialogue.Trim() == draft.PlayerDialogue.Trim()
-                && item.PreDialogueNarration.Trim() == draft.PreDialogueNarration.Trim()
-                && item.EmployeeDialogue.Trim() == draft.EmployeeDialogue.Trim()
-                && item.Narration.Trim() == draft.Narration.Trim()))
-                throw new InvalidDataException("既存の案と同じ文章が返りました。");
+            if (existing.Any(item => item.EmployeeDialogue.Trim() == draft.EmployeeDialogue.Trim()))
+                throw new InvalidDataException("既存の案と同じ従業員のセリフが返りました。");
             return draft;
         }
 

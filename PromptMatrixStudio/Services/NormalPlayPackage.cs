@@ -31,10 +31,11 @@ namespace PromptMatrixStudio.Services
 
             return new NormalPlaySession(employee.FeatureIds, customer.PreferredFeatureIds,
                 interaction.Actions.Select(action => action.Id), (action, reaction) => Find(action, reaction) != null,
-                (action, reaction) =>
+                (action, reaction, visits) =>
                 {
-                    var variant = Find(action, reaction)?.Variants.SingleOrDefault()
-                        ?? throw new InvalidDataException("採用素材がありません。");
+                    var variants = Find(action, reaction)?.Variants;
+                    if (variants == null || variants.Count == 0) throw new InvalidDataException("採用素材がありません。");
+                    var variant = variants[visits % variants.Count];
                     try
                     {
                         var path = GamePackageStorage.ResolveImage(directory, variant.Image);

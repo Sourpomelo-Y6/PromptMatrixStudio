@@ -27,10 +27,11 @@ namespace PromptMatrixGame
 
             return new NormalPlaySession(employee.feature_ids, customer.preferred_feature_ids,
                 interaction.actions.Select(action => action.id), (action, reaction) => Find(action, reaction) != null,
-                (action, reaction) =>
+                (action, reaction, visits) =>
                 {
-                    var variant = Find(action, reaction)?.variants.SingleOrDefault()
-                        ?? throw new InvalidDataException("採用素材がありません。");
+                    var variants = Find(action, reaction)?.variants;
+                    if (variants == null || variants.Length == 0) throw new InvalidDataException("採用素材がありません。");
+                    var variant = variants[visits % variants.Length];
                     try
                     {
                         var path = PackageReader.ImagePath(directory, variant.image);

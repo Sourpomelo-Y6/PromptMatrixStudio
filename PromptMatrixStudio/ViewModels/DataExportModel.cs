@@ -110,7 +110,7 @@ namespace PromptMatrixStudio.ViewModels
             return package;
         }
 
-        private PackageScene PrepareScene(PackageCell key, AdoptedScene adoption, out byte[] png)
+        private PackageScene PrepareScene(PackageCell key, AdoptedScene adoption, out byte[] png, bool includeAlternatives = false)
         {
             if (adoption == null) throw new InvalidDataException("未採用です。生成画像一覧で画像と文章を採用してください。");
             if (string.IsNullOrWhiteSpace(adoption.Dialogue) || string.IsNullOrWhiteSpace(adoption.Narration))
@@ -125,16 +125,20 @@ namespace PromptMatrixStudio.ViewModels
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(image));
             using (var stream = new MemoryStream()) { encoder.Save(stream); png = stream.ToArray(); }
+            PackageVariant MakeVariant(string id, string dialogue, string narration) => new PackageVariant
+            {
+                Id = id, Image = "images/image.png",
+                Dialogue = new Dictionary<string, string> { ["ja"] = dialogue },
+                Narration = new Dictionary<string, string> { ["ja"] = narration }
+            };
+            var variants = new List<PackageVariant> { MakeVariant(candidate.Id, adoption.Dialogue, adoption.Narration) };
+            if (includeAlternatives && adoption.AdditionalText != null)
+                variants.AddRange(adoption.AdditionalText.Select(draft => MakeVariant(draft.Id, draft.EmployeeDialogue, draft.Narration)));
             return new PackageScene
             {
                 CharacterId = key.CharacterId, InteractionId = key.InteractionId,
                 ActionId = key.ActionId, ReactionId = key.ReactionId,
-                Variants = new List<PackageVariant> { new PackageVariant
-                {
-                    Id = candidate.Id, Image = "images/image.png",
-                    Dialogue = new Dictionary<string, string> { ["ja"] = adoption.Dialogue },
-                    Narration = new Dictionary<string, string> { ["ja"] = adoption.Narration }
-                } }
+                Variants = variants
             };
         }
 
@@ -199,7 +203,7 @@ namespace PromptMatrixStudio.ViewModels
                                 CharacterId = character.Id, InteractionId = interaction.Id,
                                 ActionId = actionId, ReactionId = reactionId
                             };
-                            scenes.Add(PrepareScene(key, owner.InteractionText.FindAdoption(key), out var png));
+                            scenes.Add(PrepareScene(key, owner.InteractionText.FindAdoption(key), out var png, includeAlternatives: true));
                             images.Add(png);
                             details.Add(label + "：出力可能");
                         }

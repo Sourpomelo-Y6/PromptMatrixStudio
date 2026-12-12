@@ -113,7 +113,7 @@ namespace PromptMatrixGame.Rules
     // The host checks and decodes the selected asset synchronously. A failed read never commits the draw.
     public sealed class NormalPlaySession
     {
-        private readonly Func<string, string, NormalPlayAsset> loadAsset;
+        private readonly Func<string, string, int, NormalPlayAsset> loadAsset;
         private readonly List<NormalPlayTurn> history = new List<NormalPlayTurn>();
         private bool resolving;
         public IReadOnlyList<NormalPlayTurn> History { get; }
@@ -126,6 +126,15 @@ namespace PromptMatrixGame.Rules
         public NormalPlaySession(IEnumerable<string> employeeFeatures, IEnumerable<string> customerPreferences,
             IEnumerable<string> declaredActions, Func<string, string, bool> hasCell,
             Func<string, string, NormalPlayAsset> loadAsset,
+            int initialStamina = NormalPlayRules.DefaultStamina, uint seed = NormalPlayRules.DefaultSeed)
+            : this(employeeFeatures, customerPreferences, declaredActions, hasCell,
+                loadAsset == null ? null : (action, reaction, _) => loadAsset(action, reaction), initialStamina, seed)
+        {
+        }
+
+        public NormalPlaySession(IEnumerable<string> employeeFeatures, IEnumerable<string> customerPreferences,
+            IEnumerable<string> declaredActions, Func<string, string, bool> hasCell,
+            Func<string, string, int, NormalPlayAsset> loadAsset,
             int initialStamina = NormalPlayRules.DefaultStamina, uint seed = NormalPlayRules.DefaultSeed)
         {
             if (initialStamina <= 0) throw new ArgumentOutOfRangeException(nameof(initialStamina));
@@ -158,7 +167,8 @@ namespace PromptMatrixGame.Rules
                 var draw = NormalPlayRules.Draw(actionId, Matches, previous, Stamina, Seed);
                 try
                 {
-                    var asset = loadAsset(actionId, draw.ReactionId)
+                    var visits = history.Count(previousTurn => previousTurn.ActionId == actionId && previousTurn.Draw.ReactionId == draw.ReactionId);
+                    var asset = loadAsset(actionId, draw.ReactionId, visits)
                         ?? throw new InvalidDataException("採用素材がありません。");
                     turn = new NormalPlayTurn(actionId, draw, asset, Math.Max(0, Stamina - draw.Cost), history.Count + 1);
                 }

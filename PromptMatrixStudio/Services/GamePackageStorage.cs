@@ -119,7 +119,8 @@ namespace PromptMatrixStudio.Services
             if (type == null || !type.Actions.Any(a => a.Id == scene.ActionId) || !type.Reactions.Any(r => r.Id == scene.ReactionId))
                 throw new InvalidDataException("セルの交流・行動・反応の参照が不正です。");
             CheckUnique(scene.Variants, v => v?.Id, "採用候補");
-            if (scene.Variants.Count != 1) throw new InvalidDataException("採用した画像・文章1組が必要です。");
+            if (scene.Variants.Count != 1 && (package.SchemaVersion != 2 || scene.Variants.Count != 3))
+                throw new InvalidDataException("採用した画像・文章が必要です。版2では1案または3案を収録できます。");
             foreach (var variant in scene.Variants)
             {
                 if (variant.Dialogue == null || !variant.Dialogue.TryGetValue("ja", out var dialogue)
@@ -182,7 +183,7 @@ namespace PromptMatrixStudio.Services
                 for (var i = 0; i < package.Scenes.Count; i++)
                 {
                     var relative = package.SchemaVersion == 1 ? "images/image.png" : $"images/cell-{i + 1}.png";
-                    package.Scenes[i].Variants[0].Image = relative;
+                    foreach (var variant in package.Scenes[i].Variants) variant.Image = relative;
                     File.WriteAllBytes(StudioStorage.ResolveDataFile(Path.Combine(staging, relative)), images[i]);
                 }
                 File.WriteAllText(StudioStorage.ResolveDataFile(Path.Combine(staging, "manifest.json")),

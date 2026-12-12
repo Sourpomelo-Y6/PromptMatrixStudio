@@ -451,10 +451,13 @@
                                 <TextBlock Text="セリフと描写文は交流文章タブで登録できます。" Margin="0,6,0,8"/>
                                 <WrapPanel>
                                     <Button Content="選択画像と文章を採用" Command="{Binding ImageGallery.AdoptCandidate}" Padding="12,6" Margin="0,0,8,0"/>
+                                    <Button Content="選択画像と文章3案を採用" Command="{Binding ImageGallery.AdoptThreeDrafts}" Padding="12,6" Margin="0,0,8,0"/>
                                     <Button Content="このセルの採用を解除" Command="{Binding ImageGallery.ReleaseAdoption}" Padding="12,6"/>
                                 </WrapPanel>
                                 <TextBlock Text="{Binding ImageGallery.AdoptionMessage}" TextWrapping="Wrap" Margin="0,8,0,0"/>
                                 <TextBlock Text="{Binding ImageGallery.AdoptionStatus}" FontSize="16" Margin="0,12,0,4"/>
+                                <TextBlock Text="{Binding ImageGallery.Adoption.TextCount, StringFormat=採用した文章案数 {0}, TargetNullValue=''}"/>
+                                <ItemsControl ItemsSource="{Binding ImageGallery.Adoption.AdditionalText}" DisplayMemberPath="EmployeeDialogue"/>
                                 <TextBox Text="{Binding ImageGallery.Adoption.Dialogue, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="50" AutomationProperties.Name="保存済みの採用セリフ"/>
                                 <TextBlock Text="採用済みの客のセリフ" Margin="0,6,0,0"/>
                                 <TextBlock Text="{Binding ImageGallery.Adoption.CustomerDialogue}" TextWrapping="Wrap"/>

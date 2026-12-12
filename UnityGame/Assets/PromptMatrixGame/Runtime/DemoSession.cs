@@ -149,7 +149,7 @@ namespace PromptMatrixGame
             Image = decodedImage;
             decodedImage = null;
             ResultCell = FindCell(action, turn.Draw.ReactionId);
-            ResultVariant = ResultCell.variants[0];
+            ResultVariant = ResultCell.variants.Single(variant => variant.id == turn.Asset.CandidateId);
             ResultImagePath = turn.Asset.ImagePath;
             ActionName = ActionLabel(action);
             ReactionName = ReactionLabel(turn.Draw.ReactionId);

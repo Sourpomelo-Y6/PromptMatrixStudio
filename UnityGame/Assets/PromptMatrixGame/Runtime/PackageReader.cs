@@ -104,9 +104,11 @@ namespace PromptMatrixGame
             var interaction = p.interaction_types.SingleOrDefault(i => i.interaction_type_id == scene.interaction_type_id);
             Require(interaction != null && interaction.actions.Any(a => a.id == scene.action_id) && interaction.reactions.Any(r => r.id == scene.reaction_id), "セルの交流・行動・反応が未登録です。");
             Unique(scene.variants, v => v?.id, "採用候補");
-            Require(scene.variants.Length == 1, "採用した画像・文章1組が必要です。");
-            var variant = scene.variants[0];
-            Require(!string.IsNullOrWhiteSpace(variant.dialogue?.ja) && !string.IsNullOrWhiteSpace(variant.narration?.ja), "採用した日本語文章が不足しています。");
+            Require(scene.variants.Length == 1 || (p.schema_version == 2 && scene.variants.Length == 3),
+                "採用した画像・文章が必要です。版2では1案または3案を収録できます。");
+            foreach (var variant in scene.variants)
+                Require(!string.IsNullOrWhiteSpace(variant.dialogue?.ja) && !string.IsNullOrWhiteSpace(variant.narration?.ja),
+                    "採用した日本語文章が不足しています。");
         }
         private static void Unique<T>(T[] values, Func<T, string> getId, string name)
         {

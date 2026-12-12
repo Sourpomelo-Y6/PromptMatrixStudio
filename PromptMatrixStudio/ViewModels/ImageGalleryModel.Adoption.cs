@@ -41,11 +41,14 @@ namespace PromptMatrixStudio.ViewModels
             && !string.IsNullOrWhiteSpace(SelectedDialogue.Text) && !string.IsNullOrWhiteSpace(currentText.Narration);
         public bool CanRelease => owner.InteractionText.CanEdit && Adoption != null;
         public ICommand AdoptCandidate { get; private set; }
+        public ICommand AdoptThreeDrafts { get; private set; }
         public ICommand ReleaseAdoption { get; private set; }
 
         private void InitializeAdoption()
         {
             AdoptCandidate = new RelayCommand(() => TryAdopt(), () => CanAdopt);
+            AdoptThreeDrafts = new RelayCommand(() => TryAdoptThreeDrafts(),
+                () => owner.InteractionText.CanEdit && Preview != null && currentText?.TextDrafts.Count == 3);
             ReleaseAdoption = new RelayCommand(() => TryReleaseAdoption(), () => CanRelease);
             owner.InteractionText.PropertyChanged += (sender, args) =>
             {
@@ -102,9 +105,32 @@ namespace PromptMatrixStudio.ViewModels
             UpdateAdoptionCommands();
         }
 
-        public bool TryAdopt()
+        public bool TryAdopt() => TryAdopt(null);
+
+        public bool TryAdoptThreeDrafts()
         {
-            if (!CanAdopt)
+            var drafts = currentText?.TextDrafts.ToArray();
+            if (drafts == null || drafts.Length != 3 || drafts.Any(draft => !draft.IsComplete)
+                || drafts.Select(draft => draft.EmployeeDialogue.Trim()).Distinct(StringComparer.Ordinal).Count() != 3)
+            {
+                AdoptionMessage = "5項目を入力した文章候補を3案用意し、従業員のセリフをそれぞれ変えてください。";
+                return false;
+            }
+
+            return TryAdopt(drafts.Select(draft => new SceneTextDraft
+            {
+                Id = draft.Id,
+                CustomerDialogue = draft.CustomerDialogue,
+                PlayerDialogue = draft.PlayerDialogue,
+                PreDialogueNarration = draft.PreDialogueNarration,
+                EmployeeDialogue = draft.EmployeeDialogue,
+                Narration = draft.Narration
+            }).ToArray());
+        }
+
+        private bool TryAdopt(SceneTextDraft[] drafts)
+        {
+            if (drafts == null ? !CanAdopt : !owner.InteractionText.CanEdit || SelectedCandidate == null || Preview == null)
             {
                 AdoptionMessage = "表示できる画像と、交流文章に登録したセリフ・描写文を選んでください。";
                 return false;
@@ -129,12 +155,13 @@ namespace PromptMatrixStudio.ViewModels
             return SaveAdoption(new AdoptedScene
             {
                 CandidateId = candidate.Id,
-                Dialogue = SelectedDialogue.Text,
-                Narration = currentText.Narration,
-                CustomerDialogue = currentText.CustomerDialogue,
-                PlayerDialogue = currentText.PlayerDialogue,
-                PreDialogueNarration = currentText.PreDialogueNarration
-            }, "画像と文章の組を採用して保存しました。");
+                Dialogue = drafts == null ? SelectedDialogue.Text : drafts[0].EmployeeDialogue,
+                Narration = drafts == null ? currentText.Narration : drafts[0].Narration,
+                CustomerDialogue = drafts == null ? currentText.CustomerDialogue : drafts[0].CustomerDialogue,
+                PlayerDialogue = drafts == null ? currentText.PlayerDialogue : drafts[0].PlayerDialogue,
+                PreDialogueNarration = drafts == null ? currentText.PreDialogueNarration : drafts[0].PreDialogueNarration,
+                AdditionalText = drafts?.Skip(1).ToArray()
+            }, drafts == null ? "画像と文章の組を採用して保存しました。" : "選択画像と文章3案を採用して保存しました。");
         }
 
         public bool TryReleaseAdoption()
