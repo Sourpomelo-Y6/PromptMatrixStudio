@@ -3,6 +3,7 @@ using PromptMatrixStudio.Models;
 using PromptMatrixStudio.Services;
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -21,8 +22,40 @@ namespace PromptMatrixStudio.ViewModels
         private CancellationTokenSource generationCancellation;
         private string generationMessage;
 
-        public string TextServer { get; set; } = "http://127.0.0.1:8080/v1";
-        public string TextModel { get; set; } = "";
+        private string textServer = "http://127.0.0.1:8080/v1";
+        private string textModel;
+        private string modelListMessage;
+        private bool loadingModels;
+
+        public string TextServer
+        {
+            get => textServer;
+            set
+            {
+                if (textServer == value) return;
+                textServer = value;
+                textModels.Clear();
+                TextModel = null;
+                ModelListMessage = "";
+                OnPropertyChanged();
+            }
+        }
+
+        public string TextModel
+        {
+            get => textModel;
+            set { textModel = value; OnPropertyChanged(); }
+        }
+
+        private readonly ObservableCollection<string> textModels = new ObservableCollection<string>();
+        public ObservableCollection<string> TextModels => textModels;
+        public string ModelListMessage
+        {
+            get => modelListMessage;
+            private set { modelListMessage = value; OnPropertyChanged(); }
+        }
+
+        public ICommand RefreshTextModels { get; private set; }
         private bool IsGenerating => generationCancellation != null;
 
         public string GenerationMessage
@@ -55,6 +88,7 @@ namespace PromptMatrixStudio.ViewModels
 
         private void InitializeGeneration()
         {
+            RefreshTextModels = new RelayCommand(async () => await RefreshTextModelsAsync(), () => !loadingModels && !IsGenerating);
             GenerateDrafts = new RelayCommand(async () => await GenerateDraftsAsync(),
                 () => CanEdit && !IsGenerating && Current.TextDrafts.Count < DraftCount);
             GenerateBatch = new RelayCommand(async () => await GenerateBatchAsync(),
@@ -86,6 +120,38 @@ namespace PromptMatrixStudio.ViewModels
                 Current.QueuedImageDraftId = null;
                 NotifyGenerationScope();
             }, () => CanEdit && !IsGenerating && Current.QueuedImageDraftId != null);
+        }
+
+        public async Task RefreshTextModelsAsync()
+        {
+            if (!RefreshTextModels.CanExecute(null)) return;
+            var server = TextServer;
+            var selected = TextModel;
+            loadingModels = true;
+            CommandManager.InvalidateRequerySuggested();
+            ModelListMessage = "モデル一覧を取得しています…";
+            try
+            {
+                var models = await textClient.ListModelsAsync(server);
+                if (server != TextServer) return;
+
+                textModels.Clear();
+                foreach (var model in models) textModels.Add(model);
+                TextModel = models.Contains(selected) ? selected : models.Length == 1 ? models[0] : null;
+                ModelListMessage = models.Length == 0 ? "利用できるモデルがありません。"
+                    : TextModel == null ? "使用するモデルを選んでください。" : $"モデル一覧を取得しました（{models.Length}件）。";
+            }
+            catch (Exception ex) when (ex is ArgumentException || ex is HttpRequestException || ex is OperationCanceledException
+                || ex is JsonException || ex is IOException || ex is InvalidDataException)
+            {
+                if (server == TextServer)
+                    ModelListMessage = ex is ArgumentException ? ex.Message : "モデル一覧を取得できません。llama-serverの起動状態とAPI URLを確認してください。";
+            }
+            finally
+            {
+                loadingModels = false;
+                CommandManager.InvalidateRequerySuggested();
+            }
         }
 
         private (int cells, int drafts) CountMissingDrafts()
@@ -123,7 +189,7 @@ namespace PromptMatrixStudio.ViewModels
             var model = TextModel?.Trim();
             if (string.IsNullOrWhiteSpace(model))
             {
-                GenerationMessage = "ローカルLLMのモデルIDを入力してください。";
+                GenerationMessage = "モデル一覧を取得し、使用するモデルを選んでください。";
                 return;
             }
 

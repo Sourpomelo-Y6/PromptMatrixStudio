@@ -16,13 +16,35 @@ namespace PromptMatrixStudio.Services
             new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
             { Timeout = TimeSpan.FromMinutes(2) };
 
-        public static Uri ResolveEndpoint(string server)
+        public static Uri ResolveEndpoint(string server) => ResolveEndpoint(server, "chat/completions");
+
+        private static Uri ResolveEndpoint(string server, string route)
         {
             if (!Uri.TryCreate(server?.Trim(), UriKind.Absolute, out var address)
                 || !address.IsLoopback || (address.Scheme != "http" && address.Scheme != "https")
                 || address.UserInfo.Length != 0 || address.Query.Length != 0 || address.Fragment.Length != 0)
                 throw new ArgumentException("接続先にはローカルのAPI URLを入力してください。");
-            return new Uri(address.AbsoluteUri.TrimEnd('/') + "/chat/completions");
+            return new Uri(address.AbsoluteUri.TrimEnd('/') + "/" + route);
+        }
+
+        public async Task<string[]> ListModelsAsync(string server)
+        {
+            var endpoint = ResolveEndpoint(server, "models");
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var response = await Client.GetAsync(endpoint, timeout.Token);
+            response.EnsureSuccessStatusCode();
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            if (document.RootElement.ValueKind != JsonValueKind.Object
+                || !document.RootElement.TryGetProperty("data", out var models) || models.ValueKind != JsonValueKind.Array)
+                throw new InvalidDataException("モデル一覧の形式が不正です。");
+
+            return models.EnumerateArray()
+                .Where(item => item.ValueKind == JsonValueKind.Object && item.TryGetProperty("id", out var id)
+                    && id.ValueKind == JsonValueKind.String)
+                .Select(item => item.GetProperty("id").GetString())
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
         }
 
         public async Task<SceneTextDraft> GenerateAsync(Uri endpoint, string model, string scene, SceneTextDraft[] existing, CancellationToken cancellationToken)

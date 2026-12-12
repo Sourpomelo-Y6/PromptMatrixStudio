@@ -249,8 +249,12 @@
                                 <StackPanel>
                                     <TextBlock Text="OpenAI互換APIのURL（例 http://127.0.0.1:8080/v1）"/>
                                     <TextBox Text="{Binding InteractionText.TextServer, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,8" AutomationProperties.Name="ローカルLLMのAPI URL"/>
-                                    <TextBlock Text="モデルID"/>
-                                    <TextBox Text="{Binding InteractionText.TextModel, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,8" AutomationProperties.Name="ローカルLLMのモデルID"/>
+                                    <TextBlock Text="モデル"/>
+                                    <DockPanel Margin="0,4,0,4">
+                                        <Button Content="モデル一覧を取得" Command="{Binding InteractionText.RefreshTextModels}" DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,4"/>
+                                        <ComboBox ItemsSource="{Binding InteractionText.TextModels}" SelectedItem="{Binding InteractionText.TextModel, Mode=TwoWay}" AutomationProperties.Name="ローカルLLMのモデル"/>
+                                    </DockPanel>
+                                    <TextBlock Text="{Binding InteractionText.ModelListMessage}" TextWrapping="Wrap" Margin="0,0,0,8"/>
                                     <TextBlock Text="追加の指示（画像に合わせる仕草など）"/>
                                     <TextBox Text="{Binding InteractionText.Current.TextInstruction, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="44" Margin="0,4,0,8" AutomationProperties.Name="文章生成の追加指示"/>
                                     <StackPanel Orientation="Horizontal">
