@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using PromptMatrixGame.Rules;
@@ -41,6 +42,8 @@ namespace PromptMatrixGame
         public bool CanFinish => IsNormalPlay ? State == PlayState.Playing : State == PlayState.Result;
         public bool CanContinue => IsNormalPlay && State == PlayState.Result;
         public int RemainingStamina => normalSession?.Stamina ?? 0;
+        internal bool NormalPlayMatches => normalSession.Matches;
+        internal IReadOnlyList<NormalPlayTurn> NormalPlayHistory => normalSession.History;
         public NormalPlayEnd End => normalSession?.End ?? NormalPlayEnd.None;
         public string EndReason => End == NormalPlayEnd.Stamina ? "体力切れ"
             : End == NormalPlayEnd.TurnLimit ? "手数上限" : End == NormalPlayEnd.Manual ? "手動終了" : "";

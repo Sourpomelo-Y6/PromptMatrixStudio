@@ -60,6 +60,8 @@ try{
  $normalPlayer=Get-Content (Join-Path $run 'unity-normal-player-report.json') -Raw|ConvertFrom-Json
  $normalUi=Get-Content (Join-Path $run 'unity-normal-ui-report.json') -Raw|ConvertFrom-Json
  if(-not $normalPlayer.allPassed -or -not $normalUi.allPassed){throw 'Debug Player normal play or normal Canvas verification failed'}
+ $serviceUi=Get-Content (Join-Path $run 'unity-service-ui-report.json') -Raw|ConvertFrom-Json
+ if(-not $serviceUi.allPassed -or -not (Test-Path (Join-Path $run 'unity-service-checkout.png'))){throw 'Single-seat Canvas checkout verification failed'}
  $normalWpf=Get-Content (Join-Path $normalRoot 'normal-demo-report.json') -Raw|ConvertFrom-Json
  Add-Type -AssemblyName System.Drawing
  $capture=[Drawing.Bitmap]::new((Join-Path $run 'unity-player.png'))
@@ -68,7 +70,7 @@ try{
   for($x=20;$x -lt $capture.Width;$x+=40){for($y=20;$y -lt $capture.Height;$y+=40){$colors.Add($capture.GetPixel($x,$y).ToArgb())|Out-Null}}
   if($colors.Count -lt 12){throw 'Captured screen is blank or still covered by the splash screen'}
  }finally{$capture.Dispose()}
- $summary=[ordered]@{allPassed=$true;screenshotNonBlank=$true;unityVersion=$player.engine;configuration=$player.configuration;editorChecks=$editorReport.checks.Count;playerChecks=$player.checks.Count;canvasChecks=$ui.checks.Count;normalWpfChecks=$normalWpf.count;normalEditorTurns=$normalEditor.turns.Count;normalPlayerTurns=$normalPlayer.turns.Count;normalCanvasChecks=$normalUi.checks.Count;runDirectory=$run;build=$exe;buildBytes=(Get-ChildItem (Split-Path $exe -Parent) -Recurse -File|Measure-Object Length -Sum).Sum}
+ $summary=[ordered]@{allPassed=$true;screenshotNonBlank=$true;unityVersion=$player.engine;configuration=$player.configuration;editorChecks=$editorReport.checks.Count;playerChecks=$player.checks.Count;canvasChecks=$ui.checks.Count;normalWpfChecks=$normalWpf.count;normalEditorTurns=$normalEditor.turns.Count;normalPlayerTurns=$normalPlayer.turns.Count;normalCanvasChecks=$normalUi.checks.Count;serviceCanvasChecks=$serviceUi.checks.Count;runDirectory=$run;build=$exe;buildBytes=(Get-ChildItem (Split-Path $exe -Parent) -Recurse -File|Measure-Object Length -Sum).Sum}
  [IO.File]::WriteAllText((Join-Path $run 'summary.json'),($summary|ConvertTo-Json -Depth 10))
  $summary|ConvertTo-Json -Depth 10
 }finally{

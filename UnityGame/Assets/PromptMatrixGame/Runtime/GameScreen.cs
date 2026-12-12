@@ -8,12 +8,15 @@ using UnityEngine.UI;
 
 namespace PromptMatrixGame
 {
-    public sealed class GameScreen : MonoBehaviour
+    public sealed partial class GameScreen : MonoBehaviour
     {
         private readonly DemoSession session = new DemoSession();
         private Font font;
         private InputField manifest;
         private Text loadedPath, notice;
+        private Button loadButton;
+        private SingleSeatService service;
+        private bool serviceMode;
         private RectTransform choices, result;
         private Camera cameraView;
         private readonly Color panelColor = new Color(0.14f, 0.17f, 0.22f);
@@ -45,6 +48,7 @@ namespace PromptMatrixGame
                         manifest.text = session.ManifestPath;
                         Refresh();
                         VerifyNormalButtons(normalRoot, Path.Combine(folder, "unity-normal-ui-report.json"));
+                        VerifyServiceButtons(Path.Combine(folder, "unity-service-ui-report.json"));
                     }
                     controlsPassed = true;
                 }
@@ -128,7 +132,7 @@ namespace PromptMatrixGame
             manifest.textComponent = Label(Rect("Text", input, 8, 6, 1132, 26), "", 16);
             manifest.textComponent.verticalOverflow = VerticalWrapMode.Truncate;
             manifest.placeholder = Label(Rect("Placeholder", input, 8, 6, 1132, 26), "出力済みmanifest.jsonのフルパスを貼り付け", 16);
-            Button(Rect("Load", transformCanvas, 1184, 102, 192, 38), "パッケージ読込", () => session.Load(manifest.text));
+            loadButton = Button(Rect("Load", transformCanvas, 1184, 102, 192, 38), "パッケージ読込", LoadPackage);
             loadedPath = Label(Rect("LoadedPath", transformCanvas, 24, 148, 1352, 38), "", 14);
             choices = StackScroll("Participants", 24, 196, 420, 680);
             result = StackScroll("Result", 460, 196, 916, 680);
@@ -150,13 +154,62 @@ namespace PromptMatrixGame
             rect.gameObject.AddComponent<LayoutElement>().preferredHeight = 40;
             Button(rect, text, action, enabled, selected);
         }
+        private void LoadPackage()
+        {
+            if (serviceMode && !service.CanLeave) return;
+            serviceMode = false;
+            service = null;
+            session.Load(manifest.text);
+        }
+
+        private void EnterService()
+        {
+            if (!session.IsNormalPlay || session.State != PlayState.Selection) return;
+            if (service == null) service = new SingleSeatService(session);
+            serviceMode = true;
+        }
+
+        private void LeaveService()
+        {
+            if (!service.CanLeave) return;
+            serviceMode = false;
+            session.ChooseParticipants();
+        }
+
         private void Refresh()
         {
             loadedPath.text = session.ManifestPath ?? "manifest.jsonのパスを入力して読込してください。";
             notice.text = !session.HasPackage ? "版1は固定反応、版2は通常交流を再生します。"
                 : session.IsNormalPlay ? "通常交流　最大3ターン" : "検証用　収録セルの固定反応を1回再生";
             Clear(choices); Clear(result);
+            loadButton.interactable = !serviceMode || service.CanLeave;
+            if (serviceMode)
+            {
+                notice.text = "1席営業　来客から精算まで";
+                if (service.Phase != ServicePhase.Serving)
+                {
+                    RenderService();
+                    return;
+                }
+            }
             var choosing = session.State == PlayState.Selection;
+            if (!serviceMode)
+            {
+                RenderDemoSelection(choosing);
+                if (choosing && session.IsNormalPlay) RowButton(choices, "1席営業へ", EnterService, true);
+            }
+            else
+            {
+                RowText(choices, "接客中", 23);
+                RowText(choices, session.Employee.name + " ／ " + session.Customer.name);
+                RowText(choices, session.Interaction.name);
+                RowText(choices, "好みと一致した特徴：" + session.MatchingFeatures);
+            }
+            RenderExchange(choosing);
+        }
+
+        private void RenderDemoSelection(bool choosing)
+        {
             RowText(choices, "従業員", 23);
             foreach (var employee in session.Employees)
                 RowButton(choices, employee.name, () => session.Select(employee, session.Customer, session.Interaction), choosing, session.Employee == employee);
@@ -170,14 +223,24 @@ namespace PromptMatrixGame
             RowText(choices, session.SelectionStatus);
             if (choosing && !string.IsNullOrEmpty(session.MissingCells)) RowText(choices, "未収録セル：" + session.MissingCells);
             RowButton(choices, "開始", () => session.Start(), session.CanStart);
+        }
+
+        private void RenderExchange(bool choosing)
+        {
             foreach (var action in session.AvailableActions)
             {
                 var caption = session.IsNormalPlay ? $"{action.name}（消費体力 {NormalPlayRules.StaminaCost(action.id)}）" : action.name;
                 RowButton(choices, caption, () => session.Play(action.id), session.State == PlayState.Playing);
             }
-            RowButton(choices, "交流を終える", () => session.Finish(), session.CanFinish);
-            RowButton(choices, "同じ組でもう一度", () => session.Replay(), session.State == PlayState.Finished);
-            RowButton(choices, "参加者を選び直す", () => session.ChooseParticipants(), session.HasPackage && !choosing);
+            RowButton(choices, "交流を終える", () =>
+            {
+                if (session.Finish() && serviceMode) service.PrepareCheckout();
+            }, session.CanFinish);
+            if (!serviceMode)
+            {
+                RowButton(choices, "同じ組でもう一度", () => session.Replay(), session.State == PlayState.Finished);
+                RowButton(choices, "参加者を選び直す", () => session.ChooseParticipants(), session.HasPackage && !choosing);
+            }
             var state = session.State == PlayState.Playing ? "行動を選んでください" : session.State == PlayState.Result ? "結果表示" : session.State == PlayState.Finished ? "交流終了" : "参加者選択";
             if (session.IsNormalPlay && session.State == PlayState.Finished) state += "（" + session.EndReason + "）";
             var stamina = session.IsNormalPlay && !choosing ? "　残り体力：" + session.RemainingStamina : "";
@@ -196,7 +259,10 @@ namespace PromptMatrixGame
                 RowText(result, session.ResultVariant.narration.ja);
             }
             else RowText(result, "行動を選ぶと採用画像と文章を表示します。");
-            if (session.CanContinue) RowButton(result, "読み終えた", () => session.AdvanceResult(), true);
+            if (session.CanContinue) RowButton(result, "読み終えた", () =>
+            {
+                if (session.AdvanceResult() && serviceMode) service.PrepareCheckout();
+            }, true);
             if (session.IsNormalPlay && session.State == PlayState.Finished)
             {
                 RowText(result, "行動履歴", 21);
@@ -205,6 +271,58 @@ namespace PromptMatrixGame
             }
             RowText(result, session.Message);
         }
+        private void RenderService()
+        {
+            RowText(choices, service.SeatOccupied ? "使用中" : "空席", 23);
+            RowText(choices, $"累計売上 {service.Sales:N0}円　接客完了 {service.CompletedCount}件");
+            switch (service.Phase)
+            {
+                case ServicePhase.Waiting:
+                case ServicePhase.Complete:
+                    RowButton(choices, "次の客を迎える", () => service.ReceiveCustomer(), session.Customers.Length > 0);
+                    RowButton(choices, "単独交流へ戻る", LeaveService, true);
+                    if (session.Customers.Length == 0) RowText(choices, "パッケージに客が登録されていません。");
+                    if (service.Phase == ServicePhase.Complete) RenderReceipt(service.LastReceipt, true);
+                    else RowText(result, "来客待ち", 24);
+                    break;
+                case ServicePhase.Seating:
+                    RowText(choices, "来客　" + session.Customer.name, 21);
+                    foreach (var employee in session.Employees)
+                        RowButton(choices, employee.name, () => session.Select(employee, session.Customer, session.Interaction), true, employee == session.Employee);
+                    foreach (var interaction in session.Interactions)
+                        RowButton(choices, interaction.name, () => session.Select(session.Employee, session.Customer, interaction), true, interaction == session.Interaction);
+                    RowText(result, "配席", 24);
+                    RowText(result, "好みと一致した特徴：" + session.MatchingFeatures);
+                    RowText(result, session.SelectionStatus);
+                    if (!string.IsNullOrEmpty(session.MissingCells)) RowText(result, "未収録セル：" + session.MissingCells);
+                    RowButton(choices, "配席して開始", () => service.Seat(), session.CanStart);
+                    RowButton(choices, "見送る", () => service.TurnAway(), true);
+                    break;
+                case ServicePhase.Checkout:
+                    var pending = service.Pending;
+                    RenderReceipt(pending, false);
+                    RowButton(result, pending.Cancelled ? "取消を確定" : "精算する", () => service.Settle(pending.Id), true);
+                    break;
+            }
+        }
+
+        private void RenderReceipt(ServiceReceipt receipt, bool settled)
+        {
+            RowText(result, settled ? (receipt.Cancelled ? "取消完了" : "精算完了") : "精算", 24);
+            RowText(result, receipt.Customer + " ／ " + receipt.Employee);
+            var reason = receipt.End == NormalPlayEnd.Stamina ? "体力切れ" : receipt.End == NormalPlayEnd.Manual ? "手動終了" : "手数上限";
+            RowText(result, "終了理由　" + reason);
+            if (receipt.Cancelled) RowText(result, "満足度　対象外（確定した行動なし）");
+            else
+            {
+                RowText(result, "満足度　" + receipt.Satisfaction, 23);
+                RowText(result, $"基礎点 50 ／ 相性{(receipt.Matches ? "一致" : "不一致")} {receipt.AffinityPoints:+0;-0;0}");
+                RowText(result, $"通常 {receipt.NormalCount}回・戸惑い {receipt.ConfusedCount}回　反応点 {receipt.ReactionPoints:+0;-0;0}");
+                RowText(result, $"終了点 {receipt.EndPoints:+0;-0;0}");
+            }
+            RowText(result, $"今回料金　{receipt.Fee:N0}円", 23);
+        }
+
         [Serializable] private class UIReport { public bool allPassed; public string[] checks; }
         private void VerifyButtons(string reportPath)
         {
