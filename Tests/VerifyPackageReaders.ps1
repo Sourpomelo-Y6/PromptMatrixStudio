@@ -1,7 +1,11 @@
-param([string]$UnityPath = 'C:/Program Files/Unity 2021.3.45f2/Editor/Unity.exe')
+param(
+    [string]$UnityPath = 'C:/Program Files/Unity 2021.3.45f2/Editor/Unity.exe',
+    [string]$RunDirectory,
+    [switch]$FixtureOnly
+)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
-$root = Join-Path $repo ('TestResults/PackageReaders-' + [guid]::NewGuid().ToString('N'))
+$root = if ($RunDirectory) { $RunDirectory } else { Join-Path $repo ('TestResults/PackageReaders-' + [guid]::NewGuid().ToString('N')) }
 & (Join-Path $PSScriptRoot 'PrepareUnityFixture.ps1') -RunDirectory $root | Out-Null
 $sourceRoot = Join-Path $root 'normal-authoring'
 New-Item -ItemType Directory -Force $sourceRoot | Out-Null
@@ -14,8 +18,10 @@ $feature = $vm.FeatureList.SelectedFeature
 $feature.Name = '丁寧'
 $employee.FeatureIds.Add($feature.Id)
 $vm.AddCharacter.Execute($null)
+$vm.SelectedCharacter.Name = '客A'
 $vm.SelectedCharacter.CharacterType = 'customer_or_player'
 $vm.AddCharacter.Execute($null)
+$vm.SelectedCharacter.Name = '客B'
 $vm.SelectedCharacter.CharacterType = 'customer_or_player'
 $vm.SelectedCharacter.PreferredFeatureIds.Add($feature.Id)
 $vm.SelectedCharacter = $employee
@@ -44,6 +50,9 @@ foreach ($action in @('match_partner', 'move_intensely')) {
         $image = [Drawing.Bitmap]::new($dimensions, 2)
         $memory = [IO.MemoryStream]::new()
         try {
+            $paint = [Drawing.Graphics]::FromImage($image)
+            try { $paint.Clear([Drawing.Color]::FromArgb(255, 40 + 24 * $dimensions, 120, 155)) }
+            finally { $paint.Dispose() }
             $image.Save($memory, [Drawing.Imaging.ImageFormat]::Png)
             $store.SaveImage($candidate, $memory.ToArray())
         }
@@ -197,6 +206,7 @@ Read-WpfPackage 'outside-image' $fixture '画像パス'
 Copy-Item (Join-Path $PSScriptRoot 'NormalPlayCases.json') $root
 & (Join-Path $PSScriptRoot 'VerifyNormalPlay.ps1') -Root $root
 & (Join-Path $PSScriptRoot 'VerifyNormalDemo.ps1') -Root $root
+if ($FixtureOnly) { return }
 $env:PROMPT_MATRIX_READER_FIXTURES = $root
 $project = Join-Path $repo 'UnityGame'
 $log = Join-Path $root 'unity-reader.log'

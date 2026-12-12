@@ -35,8 +35,14 @@ namespace PromptMatrixGame.Editor
         {
             Setup();
             using (var session = new DemoSession())
-                Verification.Run(Environment.GetEnvironmentVariable("PROMPT_MATRIX_MANIFEST"), Environment.GetEnvironmentVariable("PROMPT_MATRIX_ORACLE"),
-                    Environment.GetEnvironmentVariable("PROMPT_MATRIX_REPORT"), session);
+            {
+                var report = Environment.GetEnvironmentVariable("PROMPT_MATRIX_REPORT");
+                Verification.Run(Environment.GetEnvironmentVariable("PROMPT_MATRIX_MANIFEST"),
+                    Environment.GetEnvironmentVariable("PROMPT_MATRIX_ORACLE"), report, session);
+                var normalRoot = Environment.GetEnvironmentVariable("PROMPT_MATRIX_NORMAL_ROOT");
+                if (!string.IsNullOrEmpty(normalRoot))
+                    Verification.RunNormal(normalRoot, Path.Combine(Path.GetDirectoryName(report), "unity-normal-editor-report.json"), session);
+            }
         }
         public static void VerifyPackageReaders()
         {

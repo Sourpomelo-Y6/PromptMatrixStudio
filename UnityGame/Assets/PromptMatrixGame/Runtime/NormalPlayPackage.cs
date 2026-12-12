@@ -2,13 +2,15 @@ using System;
 using System.IO;
 using System.Linq;
 using PromptMatrixGame.Rules;
+using UnityEngine;
 
 namespace PromptMatrixGame
 {
     public static class NormalPlayPackage
     {
         public static NormalPlaySession Start(Package package, string directory, string employeeId, string customerId,
-            string interactionId, int stamina = NormalPlayRules.DefaultStamina, uint seed = NormalPlayRules.DefaultSeed)
+            string interactionId, int stamina = NormalPlayRules.DefaultStamina, uint seed = NormalPlayRules.DefaultSeed,
+            Action<Texture2D> receiveImage = null)
         {
             if (package.schema_version != 2 || package.rule_version != 1)
                 throw new InvalidDataException("通常交流にはパッケージ版2・ルール版1が必要です。");
@@ -32,8 +34,11 @@ namespace PromptMatrixGame
                     try
                     {
                         var path = PackageReader.ImagePath(directory, variant.image);
-                        PackageReader.ReleaseImage(PackageReader.ReadImage(path));
-                        return new NormalPlayAsset(variant.id, path, variant.dialogue?.ja, variant.narration?.ja);
+                        var asset = new NormalPlayAsset(variant.id, path, variant.dialogue?.ja, variant.narration?.ja);
+                        var image = PackageReader.ReadImage(path);
+                        if (receiveImage == null) PackageReader.ReleaseImage(image);
+                        else receiveImage(image);
+                        return asset;
                     }
                     catch (Exception ex) when (PackageReader.IsDataError(ex))
                     {

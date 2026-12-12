@@ -1,4 +1,4 @@
-﻿param([string]$UnityPath,[switch]$SkipBuild)
+param([string]$UnityPath,[switch]$SkipBuild)
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot -Parent
 $project=Join-Path $repo 'UnityGame'
@@ -26,6 +26,10 @@ New-Item -ItemType Directory -Force $run | Out-Null
 & pwsh -NoProfile -Sta -File (Join-Path $PSScriptRoot 'PrepareUnityFixture.ps1') -RunDirectory $run
 if($LASTEXITCODE -ne 0){throw 'WPF fixture verification failed'}
 $manifest=Join-Path $run 'moved-package/manifest.json';$oracle=Join-Path $run 'wpf-oracle.json'
+$normalRoot=Join-Path $run 'normal'
+& pwsh -NoProfile -Sta -File (Join-Path $PSScriptRoot 'VerifyPackageReaders.ps1') -RunDirectory $normalRoot -FixtureOnly
+if($LASTEXITCODE -ne 0){throw 'WPF normal demo fixture verification failed'}
+$env:PROMPT_MATRIX_NORMAL_ROOT=$normalRoot
 $env:PROMPT_MATRIX_MANIFEST=$manifest;$env:PROMPT_MATRIX_ORACLE=$oracle;$env:PROMPT_MATRIX_REPORT=Join-Path $run 'unity-editor-report.json'
 function Run-Process([string]$Executable,[string[]]$Arguments,[int]$TimeoutSeconds=600){
  $process=Start-Process -FilePath $Executable -ArgumentList $Arguments -WindowStyle Hidden -PassThru
@@ -36,16 +40,22 @@ try{
  Run-Process $UnityPath @('-batchmode','-quit','-projectPath',('"'+$project+'"'),'-executeMethod','PromptMatrixGame.Editor.ProjectSetup.Verify','-logFile',('"'+(Join-Path $run 'editor.log')+'"'))
  $editorReport=Get-Content (Join-Path $run 'unity-editor-report.json') -Raw|ConvertFrom-Json
  if(-not $editorReport.allPassed){throw 'Unity Editor verification failed'}
+ $normalEditor=Get-Content (Join-Path $run 'unity-normal-editor-report.json') -Raw|ConvertFrom-Json
+ if(-not $normalEditor.allPassed){throw 'Unity Editor normal play verification failed'}
  if(-not $SkipBuild){
   Run-Process $UnityPath @('-batchmode','-quit','-projectPath',('"'+$project+'"'),'-executeMethod','PromptMatrixGame.Editor.ProjectSetup.BuildDebug','-logFile',('"'+(Join-Path $run 'build.log')+'"'))
   if(-not (Select-String -Path (Join-Path $run 'build.log') -SimpleMatch 'PROMPT_MATRIX_BUILD_OK:')){throw 'No successful build marker'}
  }
  $exe=Join-Path $repo 'TestResults/UnityBuild/Latest/PromptMatrixGame.exe'
- Run-Process $exe @('-screen-fullscreen','0','-screen-width','1400','-screen-height','900','-logFile',('"'+(Join-Path $run 'player.log')+'"'),'--manifest',('"'+$manifest+'"'),'--oracle',('"'+$oracle+'"'),'--verify-report',('"'+(Join-Path $run 'unity-player-report.json')+'"'),'--capture',('"'+(Join-Path $run 'unity-player.png')+'"')) 90
+ Run-Process $exe @('-screen-fullscreen','0','-screen-width','1400','-screen-height','900','-logFile',('"'+(Join-Path $run 'player.log')+'"'),'--manifest',('"'+$manifest+'"'),'--oracle',('"'+$oracle+'"'),'--verify-report',('"'+(Join-Path $run 'unity-player-report.json')+'"'),'--capture',('"'+(Join-Path $run 'unity-player.png')+'"'),'--normal-root',('"'+$normalRoot+'"')) 90
  $player=Get-Content (Join-Path $run 'unity-player-report.json') -Raw|ConvertFrom-Json
  if(-not $player.allPassed -or -not (Test-Path (Join-Path $run 'unity-player.png'))){throw 'Player verification or screenshot failed'}
  $ui=Get-Content (Join-Path $run 'unity-ui-report.json') -Raw|ConvertFrom-Json
  if(-not $ui.allPassed){throw 'Canvas button verification failed'}
+ $normalPlayer=Get-Content (Join-Path $run 'unity-normal-player-report.json') -Raw|ConvertFrom-Json
+ $normalUi=Get-Content (Join-Path $run 'unity-normal-ui-report.json') -Raw|ConvertFrom-Json
+ if(-not $normalPlayer.allPassed -or -not $normalUi.allPassed){throw 'Debug Player normal play or normal Canvas verification failed'}
+ $normalWpf=Get-Content (Join-Path $normalRoot 'normal-demo-report.json') -Raw|ConvertFrom-Json
  Add-Type -AssemblyName System.Drawing
  $capture=[Drawing.Bitmap]::new((Join-Path $run 'unity-player.png'))
  try{
@@ -53,11 +63,12 @@ try{
   for($x=20;$x -lt $capture.Width;$x+=40){for($y=20;$y -lt $capture.Height;$y+=40){$colors.Add($capture.GetPixel($x,$y).ToArgb())|Out-Null}}
   if($colors.Count -lt 12){throw 'Captured screen is blank or still covered by the splash screen'}
  }finally{$capture.Dispose()}
- $summary=[ordered]@{allPassed=$true;screenshotNonBlank=$true;unityVersion=$player.engine;configuration=$player.configuration;editorChecks=$editorReport.checks.Count;playerChecks=$player.checks.Count;canvasChecks=$ui.checks.Count;runDirectory=$run;build=$exe;buildBytes=(Get-ChildItem (Split-Path $exe -Parent) -Recurse -File|Measure-Object Length -Sum).Sum}
+ $summary=[ordered]@{allPassed=$true;screenshotNonBlank=$true;unityVersion=$player.engine;configuration=$player.configuration;editorChecks=$editorReport.checks.Count;playerChecks=$player.checks.Count;canvasChecks=$ui.checks.Count;normalWpfChecks=$normalWpf.count;normalEditorTurns=$normalEditor.turns.Count;normalPlayerTurns=$normalPlayer.turns.Count;normalCanvasChecks=$normalUi.checks.Count;runDirectory=$run;build=$exe;buildBytes=(Get-ChildItem (Split-Path $exe -Parent) -Recurse -File|Measure-Object Length -Sum).Sum}
  [IO.File]::WriteAllText((Join-Path $run 'summary.json'),($summary|ConvertTo-Json -Depth 10))
  $summary|ConvertTo-Json -Depth 10
 }finally{
  Remove-Item Env:PROMPT_MATRIX_MANIFEST -ErrorAction SilentlyContinue
  Remove-Item Env:PROMPT_MATRIX_ORACLE -ErrorAction SilentlyContinue
  Remove-Item Env:PROMPT_MATRIX_REPORT -ErrorAction SilentlyContinue
+ Remove-Item Env:PROMPT_MATRIX_NORMAL_ROOT -ErrorAction SilentlyContinue
 }

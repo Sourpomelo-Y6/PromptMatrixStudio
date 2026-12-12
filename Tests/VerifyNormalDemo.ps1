@@ -4,6 +4,21 @@ $vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new((Join-Path $Root 'nor
 $demo = $vm.DemoPlay
 $manifest = Join-Path $Root 'ordered/manifest.json'
 $before = (Get-FileHash $manifest).Hash
+$package = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
+$oracleTurns = [Collections.Generic.List[object]]::new()
+function Save-DemoTurn([string]$endReason) {
+    $action = $demo.SelectedInteraction.Actions | Where-Object Name -ceq $demo.ResultAction
+    $reaction = $demo.SelectedInteraction.Reactions | Where-Object Name -ceq $demo.ResultReaction
+    $scene = $package.scenes | Where-Object { $_.action_id -ceq $action.Id -and $_.reaction_id -ceq $reaction.Id }
+    $asset = $scene.variants[0]
+    $oracleTurns.Add([ordered]@{
+        character_id = $demo.SelectedEmployee.Id; customer_id = $demo.SelectedCustomer.Id
+        interaction_type_id = $demo.SelectedInteraction.Id; action_id = $action.Id; reaction_id = $reaction.Id
+        candidate_id = $demo.ResultCandidateId; dialogue = $demo.ResultDialogue; narration = $demo.ResultNarration
+        image_sha256 = (Get-FileHash (Join-Path (Split-Path $manifest -Parent) $asset.image)).Hash.ToLowerInvariant()
+        stamina = $demo.RemainingStamina; number = $demo.TurnCount; end_reason = $endReason
+    })
+}
 $window = [PromptMatrixStudio.Views.MainWindow]::new($vm)
 $panel = $window.Content
 $tabs = $panel.Children | Where-Object { $_ -is [System.Windows.Controls.TabControl] } | Select-Object -First 1
@@ -42,6 +57,7 @@ try {
     Click-Demo '開始'
     Assert-Demo ($demo.IsPlaying -and $demo.RemainingStamina -eq 5 -and $demo.MatchingFeatures -eq 'なし') 'Session starts with full stamina'
     Click-Demo '相手に合わせる'
+    Save-DemoTurn ''
     $image = $demo.ResultImage
     $candidate = $demo.ResultCandidateId
     Assert-Demo ($demo.IsShowingResult -and $demo.TurnCount -eq 1 -and $demo.ResultReaction -eq '戸惑い' -and
@@ -51,7 +67,6 @@ try {
     Click-Demo '読み終えた'
     Assert-Demo ($demo.IsPlaying -and -not $demo.AdvanceResult() -and $demo.TurnCount -eq 1) 'Reading advances the screen once'
 
-    $package = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
     $variant = ($package.scenes | Where-Object { $_.action_id -eq 'match_partner' -and $_.reaction_id -eq 'confused' }).variants[0]
     $imagePath = Join-Path (Split-Path $manifest -Parent) $variant.image
     $bytes = [IO.File]::ReadAllBytes($imagePath)
@@ -65,6 +80,7 @@ try {
     Click-Demo '相手に合わせる'
     Assert-Demo ($demo.IsShowingResult -and $demo.TurnCount -eq 2 -and $demo.RemainingStamina -eq 3 -and
         $demo.ResultCandidateId -ceq $candidate) 'Retry shows the expected second result'
+    Save-DemoTurn ''
     Click-Demo '読み終えた'
     Click-Demo '相手に合わせる'
     Assert-Demo ($demo.IsShowingResult -and $demo.TurnCount -eq 3 -and $demo.ResultReaction -eq '通常' -and
@@ -72,6 +88,7 @@ try {
     Click-Demo '読み終えた'
     Assert-Demo ($demo.IsFinished -and $demo.SessionStatus.Contains('手数上限') -and
         ($demo.HistorySummary -split [Environment]::NewLine).Count -eq 3) 'Turn-limit result shows history'
+    Save-DemoTurn (($demo.SessionStatus -split '[（）]')[1])
     Click-Demo '同じ組でもう一度'
     Assert-Demo ($demo.IsPlaying -and $demo.TurnCount -eq 0 -and $demo.RemainingStamina -eq 5 -and
         $null -eq $demo.ResultImage -and -not $demo.HistorySummary) 'Replay clears results and resets stamina'
@@ -105,4 +122,6 @@ finally { $window.Close() }
 
 @{configuration = 'Debug'; allPassed = $true; count = $checks.Count; checks = $checks} |
     ConvertTo-Json -Depth 4 | Set-Content (Join-Path $Root 'normal-demo-report.json') -Encoding utf8
+@{turns = $oracleTurns.ToArray()} | ConvertTo-Json -Depth 5 |
+    Set-Content (Join-Path $Root 'normal-wpf-oracle.json') -Encoding utf8
 Write-Output "WPF normal demo passed $($checks.Count) assertions using the actual tab buttons."

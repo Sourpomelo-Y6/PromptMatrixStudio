@@ -12,7 +12,7 @@ namespace PromptMatrixGame
         private readonly DemoSession session = new DemoSession();
         private Font font;
         private InputField manifest;
-        private Text loadedPath;
+        private Text loadedPath, notice;
         private RectTransform choices, result;
         private Camera cameraView;
         private readonly Color panelColor = new Color(0.14f, 0.17f, 0.22f);
@@ -33,7 +33,20 @@ namespace PromptMatrixGame
                 if (!passed) yield break;
                 Refresh();
                 var controlsPassed = false;
-                try { VerifyButtons(Path.Combine(Path.GetDirectoryName(report), "unity-ui-report.json")); controlsPassed = true; }
+                try
+                {
+                    var folder = Path.GetDirectoryName(report);
+                    VerifyButtons(Path.Combine(folder, "unity-ui-report.json"));
+                    var normalRoot = Argument(args, "--normal-root");
+                    if (!string.IsNullOrEmpty(normalRoot))
+                    {
+                        Verification.RunNormal(normalRoot, Path.Combine(folder, "unity-normal-player-report.json"), session);
+                        manifest.text = session.ManifestPath;
+                        Refresh();
+                        VerifyNormalButtons(normalRoot, Path.Combine(folder, "unity-normal-ui-report.json"));
+                    }
+                    controlsPassed = true;
+                }
                 catch (Exception ex) { Debug.LogException(ex); Application.Quit(1); }
                 if (!controlsPassed) yield break;
                 yield return null;
@@ -107,7 +120,7 @@ namespace PromptMatrixGame
             var background = Rect("Background", transformCanvas, 0, 0, 1400, 900); Stretch(background);
             background.gameObject.AddComponent<UnityEngine.UI.Image>().color = new Color(0.09f, 0.11f, 0.15f);
             Label(Rect("Title", transformCanvas, 24, 16, 1352, 40), "PromptMatrixGame　単独交流", 26);
-            Label(Rect("Notice", transformCanvas, 24, 62, 1352, 30), "検証用：収録セルの固定反応・1回の行動で終了");
+            notice = Label(Rect("Notice", transformCanvas, 24, 62, 1352, 30), "");
             var input = Rect("Manifest", transformCanvas, 24, 102, 1148, 38);
             input.gameObject.AddComponent<UnityEngine.UI.Image>().color = panelColor;
             manifest = input.gameObject.AddComponent<InputField>();
@@ -139,6 +152,8 @@ namespace PromptMatrixGame
         private void Refresh()
         {
             loadedPath.text = session.ManifestPath ?? "manifest.jsonのパスを入力して読込してください。";
+            notice.text = !session.HasPackage ? "版1は固定反応、版2は通常交流を再生します。"
+                : session.IsNormalPlay ? "通常交流　最大3ターン" : "検証用　収録セルの固定反応を1回再生";
             Clear(choices); Clear(result);
             var choosing = session.State == PlayState.Selection;
             RowText(choices, "従業員", 23);
@@ -152,13 +167,16 @@ namespace PromptMatrixGame
                 RowButton(choices, interaction.name, () => session.Select(session.Employee, session.Customer, interaction), choosing, session.Interaction == interaction);
             RowText(choices, "好みと一致した特徴：" + session.MatchingFeatures);
             RowText(choices, session.SelectionStatus);
+            if (choosing && !string.IsNullOrEmpty(session.MissingCells)) RowText(choices, "未収録セル：" + session.MissingCells);
             RowButton(choices, "開始", () => session.Start(), session.CanStart);
             foreach (var action in session.AvailableActions) RowButton(choices, action.name, () => session.Play(action.id), session.State == PlayState.Playing);
-            RowButton(choices, "交流を終える", () => session.Finish(), session.State == PlayState.Result);
+            RowButton(choices, "交流を終える", () => session.Finish(), session.CanFinish);
             RowButton(choices, "同じ組でもう一度", () => session.Replay(), session.State == PlayState.Finished);
             RowButton(choices, "参加者を選び直す", () => session.ChooseParticipants(), session.HasPackage && !choosing);
             var state = session.State == PlayState.Playing ? "行動を選んでください" : session.State == PlayState.Result ? "結果表示" : session.State == PlayState.Finished ? "交流終了" : "参加者選択";
-            RowText(result, state + "　行動回数：" + session.TurnCount, 24);
+            if (session.IsNormalPlay && session.State == PlayState.Finished) state += "（" + session.EndReason + "）";
+            var stamina = session.IsNormalPlay && !choosing ? "　残り体力：" + session.RemainingStamina : "";
+            RowText(result, state + "　行動回数：" + session.TurnCount + stamina, 24);
             if (session.Image != null)
             {
                 RowText(result, session.ActionName + " × " + session.ReactionName);
@@ -173,6 +191,13 @@ namespace PromptMatrixGame
                 RowText(result, session.ResultVariant.narration.ja);
             }
             else RowText(result, "行動を選ぶと採用画像と文章を表示します。");
+            if (session.CanContinue) RowButton(result, "読み終えた", () => session.AdvanceResult(), true);
+            if (session.IsNormalPlay && session.State == PlayState.Finished)
+            {
+                RowText(result, "行動履歴", 21);
+                if (session.HistorySummary.Length == 0) RowText(result, "行動履歴なし");
+                foreach (var turn in session.HistorySummary) RowText(result, turn);
+            }
             RowText(result, session.Message);
         }
         [Serializable] private class UIReport { public bool allPassed; public string[] checks; }
@@ -196,6 +221,87 @@ namespace PromptMatrixGame
             click(action); check(session.State == PlayState.Result && session.Image != null, "Canvas action button restores verified image");
             File.WriteAllText(PackageReader.Resolve(reportPath), JsonUtility.ToJson(new UIReport { allPassed = true, checks = checks.ToArray() }, true));
         }
+        private void VerifyNormalButtons(string root, string reportPath)
+        {
+            var checks = new System.Collections.Generic.List<string>();
+            Button Find(string caption) => System.Linq.Enumerable.Single(transformCanvas.GetComponentsInChildren<Button>(),
+                button => button.GetComponentInChildren<Text>().text == caption);
+            void PointerClick(Button button) => button.OnPointerClick(new PointerEventData(EventSystem.current)
+                { button = PointerEventData.InputButton.Left });
+            void Click(string caption)
+            {
+                var button = Find(caption);
+                if (!button.IsInteractable()) throw new InvalidOperationException("UI button disabled: " + caption);
+                PointerClick(button);
+            }
+            void Check(bool valid, string caption)
+            {
+                if (!valid) throw new InvalidOperationException(caption + ": " + session.Message);
+                checks.Add(caption);
+            }
+
+            Check(session.State == PlayState.Finished && session.EndReason == "手数上限" && session.HistorySummary.Length == 3,
+                "Verified run shows turn limit and history");
+            Click("同じ組でもう一度");
+            Check(session.State == PlayState.Playing && session.Image == null && session.TurnCount == 0 && session.RemainingStamina == 5,
+                "Canvas replay resets image, turn and stamina");
+            Click("相手に合わせる");
+            Check(session.State == PlayState.Result && session.Image != null && session.ReactionName == "戸惑い" && session.RemainingStamina == 4,
+                "Canvas action shows adopted image and resets draw on replay");
+            var disabledAction = Find("相手に合わせる");
+            Check(!disabledAction.IsInteractable(), "Canvas action disabled during result");
+            PointerClick(disabledAction);
+            Check(session.TurnCount == 1 && session.State == PlayState.Result, "Disabled click cannot consume another turn");
+            Click("読み終えた");
+            Check(session.State == PlayState.Playing && session.TurnCount == 1, "Canvas advance returns to actions");
+
+            var path = session.ResultImagePath;
+            var bytes = File.ReadAllBytes(path);
+            try
+            {
+                File.WriteAllBytes(path, new byte[] { 1, 2, 3 });
+                Click("相手に合わせる");
+                Check(session.State == PlayState.Playing && session.TurnCount == 1 && session.RemainingStamina == 4
+                    && session.Message.Contains("match_partner × confused"), "Missing asset leaves Canvas at action selection");
+            }
+            finally { File.WriteAllBytes(path, bytes); }
+            Click("相手に合わせる");
+            Check(session.State == PlayState.Result && session.TurnCount == 2 && session.RemainingStamina == 3
+                && session.ResultImagePath == path, "Canvas retries the same reaction after restoration");
+            Click("読み終えた");
+            Click("交流を終える");
+            Check(session.State == PlayState.Finished && session.EndReason == "手動終了" && session.HistorySummary.Length == 2,
+                "Canvas manual end preserves two turns");
+
+            Click("参加者を選び直す");
+            Check(session.State == PlayState.Selection && session.Image == null, "Canvas resets participant selection");
+            var matched = System.Linq.Enumerable.Single(session.Customers, c => c.preferred_feature_ids.Length > 0);
+            Click(matched.name);
+            Click("開始");
+            Click("相手に合わせる");
+            Check(session.Customer == matched && session.ReactionName == "通常", "Canvas customer change recalculates affinity");
+            Click("読み終えた");
+            Click("激しく動かす");
+            Click("読み終えた");
+            Click("激しく動かす");
+            Check(session.State == PlayState.Result && session.RemainingStamina == 0, "Final exhaustion result stays until read");
+            Click("読み終えた");
+            Check(session.State == PlayState.Finished && session.EndReason == "体力切れ" && session.HistorySummary.Length == 3,
+                "Canvas shows exhaustion and final history");
+
+            manifest.text = Path.Combine(root, "partial", "manifest.json");
+            Click("パッケージ読込");
+            Check(session.CanStart && session.AvailableActions.Length == 1 && session.MissingCells.Contains("激しく動かす × 戸惑い"),
+                "Canvas load exposes the uncollected reaction cell");
+            manifest.text = Path.Combine(root, "ordered", "manifest.json");
+            Click("パッケージ読込");
+            Click("開始");
+            Click("相手に合わせる");
+            Check(session.IsNormalPlay && session.State == PlayState.Result && session.Image != null, "Normal result ready for capture");
+
+            File.WriteAllText(PackageReader.Resolve(reportPath), JsonUtility.ToJson(new UIReport { allPassed = true, checks = checks.ToArray() }, true));
+        }
+
         private void Capture(string path)
         {
             if (string.IsNullOrWhiteSpace(path)) return;

@@ -18,8 +18,74 @@ namespace PromptMatrixGame
         public string[] checks;
         public Oracle result;
     }
+    [Serializable] public class NormalOracle { public NormalTurnRecord[] turns; }
+    [Serializable] public class NormalTurnRecord : Oracle { public int stamina, number; public string end_reason; }
+    [Serializable] public class NormalVerificationReport
+    {
+        public bool allPassed;
+        public string engine, configuration, error;
+        public NormalTurnRecord[] turns;
+    }
     public static class Verification
     {
+        public static void RunNormal(string root, string reportPath, DemoSession session)
+        {
+            root = PackageReader.Resolve(root);
+            reportPath = PackageReader.Resolve(reportPath);
+            var oracle = JsonUtility.FromJson<NormalOracle>(File.ReadAllText(Path.Combine(root, "normal-wpf-oracle.json")));
+            var manifest = Path.Combine(root, "ordered", "manifest.json");
+            var report = new NormalVerificationReport { engine = Application.unityVersion, configuration = "Debug/Development" };
+            var turns = new List<NormalTurnRecord>();
+            try
+            {
+                Check(Application.isEditor || Debug.isDebugBuild, "Editor or development build required.");
+                Check(oracle.turns?.Length > 0, "No WPF turns.");
+                Check(session.Load(manifest) && session.IsNormalPlay, session.Message);
+                var first = oracle.turns[0];
+                Check(session.Select(session.Employees.Single(c => c.character_id == first.character_id),
+                    session.Customers.Single(c => c.character_id == first.customer_id),
+                    session.Interactions.Single(i => i.interaction_type_id == first.interaction_type_id))
+                    && session.Start(), session.Message);
+                foreach (var expected in oracle.turns)
+                {
+                    Check(session.Play(expected.action_id) && session.State == PlayState.Result && session.Image != null, session.Message);
+                    var actual = new NormalTurnRecord
+                    {
+                        character_id = session.ResultCell.character_id,
+                        customer_id = session.Customer.character_id,
+                        interaction_type_id = session.ResultCell.interaction_type_id,
+                        action_id = session.ResultCell.action_id,
+                        reaction_id = session.ResultCell.reaction_id,
+                        candidate_id = session.ResultVariant.id,
+                        dialogue = session.ResultVariant.dialogue.ja,
+                        narration = session.ResultVariant.narration.ja,
+                        image_sha256 = Hash(session.ResultImagePath),
+                        stamina = session.RemainingStamina,
+                        number = session.TurnCount,
+                        end_reason = session.EndReason
+                    };
+                    turns.Add(actual);
+                    Check(JsonUtility.ToJson(actual) == JsonUtility.ToJson(expected), "WPF mismatch on turn " + actual.number);
+                    Check(!session.Play(expected.action_id) && session.TurnCount == actual.number, "Duplicate action consumed a turn.");
+                    Check(session.AdvanceResult() && session.State == (string.IsNullOrEmpty(expected.end_reason) ? PlayState.Playing : PlayState.Finished),
+                        "Result advance did not reach the expected screen.");
+                }
+                Check(session.State == PlayState.Finished && session.HistorySummary.Length == turns.Count, "Final history is incomplete.");
+                report.allPassed = true;
+            }
+            catch (Exception ex) { report.error = ex.ToString(); throw; }
+            finally
+            {
+                report.turns = turns.ToArray();
+                File.WriteAllText(reportPath, JsonUtility.ToJson(report, true));
+            }
+        }
+
+        private static void Check(bool valid, string reason)
+        {
+            if (!valid) throw new InvalidOperationException(reason);
+        }
+
         public static string Hash(string path)
         {
             using (var hash = SHA256.Create()) return BitConverter.ToString(hash.ComputeHash(File.ReadAllBytes(PackageReader.Resolve(path)))).Replace("-", "").ToLowerInvariant();

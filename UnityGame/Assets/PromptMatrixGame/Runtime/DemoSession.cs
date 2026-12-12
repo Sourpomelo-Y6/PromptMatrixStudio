@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using UnityEngine;
+using PromptMatrixGame.Rules;
 
 namespace PromptMatrixGame
 {
@@ -10,6 +11,8 @@ namespace PromptMatrixGame
     {
         private Package package;
         private string directory;
+        private NormalPlaySession normalSession;
+        private Texture2D decodedImage;
         public Character[] Employees { get; private set; } = Array.Empty<Character>();
         public Character[] Customers { get; private set; } = Array.Empty<Character>();
         public Interaction[] Interactions { get; private set; } = Array.Empty<Interaction>();
@@ -17,22 +20,45 @@ namespace PromptMatrixGame
         public Character Customer { get; private set; }
         public Interaction Interaction { get; private set; }
         public Label[] AvailableActions => package == null || Employee == null || Interaction == null ? Array.Empty<Label>()
+            : IsNormalPlay ? NormalActions.Where(a => !MissingReactions(a).Any()).ToArray()
             : Interaction.actions.Where(a => package.scenes.Any(s => s.character_id == Employee.character_id && s.interaction_type_id == Interaction.interaction_type_id && s.action_id == a.id)).ToArray();
+        private Label[] NormalActions => Interaction.actions.Where(a =>
+            a.id == NormalPlayRules.MatchPartner || a.id == NormalPlayRules.MoveIntensely).ToArray();
+        private string[] MissingReactions(Label action) => new[] { NormalPlayRules.Normal, NormalPlayRules.Confused }
+            .Where(reaction => FindCell(action.id, reaction) == null).ToArray();
+        private Scene FindCell(string action, string reaction) => package.FindScene(new Cell
+        {
+            character_id = Employee.character_id, interaction_type_id = Interaction.interaction_type_id,
+            action_id = action, reaction_id = reaction
+        });
+        public string MissingCells => !IsNormalPlay || Employee == null || Interaction == null ? "" :
+            string.Join("、", NormalActions.SelectMany(action => MissingReactions(action).Select(reaction => action.name + " × " + ReactionLabel(reaction))));
         public PlayState State { get; private set; }
         public string ManifestPath { get; private set; }
         public string Message { get; private set; } = "出力済みのmanifest.jsonを指定してください。";
         public bool HasPackage => package != null;
+        public bool IsNormalPlay => package?.schema_version == 2;
+        public bool CanFinish => IsNormalPlay ? State == PlayState.Playing : State == PlayState.Result;
+        public bool CanContinue => IsNormalPlay && State == PlayState.Result;
+        public int RemainingStamina => normalSession?.Stamina ?? 0;
+        public NormalPlayEnd End => normalSession?.End ?? NormalPlayEnd.None;
+        public string EndReason => End == NormalPlayEnd.Stamina ? "体力切れ"
+            : End == NormalPlayEnd.TurnLimit ? "手数上限" : End == NormalPlayEnd.Manual ? "手動終了" : "";
+        public string[] HistorySummary => normalSession?.History.Select(turn =>
+            $"{turn.Number}. {ActionLabel(turn.ActionId)} → {ReactionLabel(turn.Draw.ReactionId)}（残り体力 {turn.Stamina}）").ToArray()
+            ?? Array.Empty<string>();
         public bool CanStart => HasPackage && State == PlayState.Selection && Employees.Contains(Employee) && Customers.Contains(Customer) && Interactions.Contains(Interaction) && AvailableActions.Length > 0;
         public string SelectionStatus => !HasPackage ? "パッケージ未読込"
             : Employees.Length == 0 ? "従業員が不足しています。"
             : Customers.Length == 0 ? "客、またはプレイヤーが不足しています。"
             : Employee == null || Customer == null || Interaction == null ? "参加者と交流を選んでください。"
-            : AvailableActions.Length == 0 ? "選択した従業員・交流のセルは未収録です。" : "収録された行動を1回選択できます。";
+            : AvailableActions.Length == 0 ? "選択した従業員・交流のセルは未収録です。" : IsNormalPlay ? "採用素材の揃った行動で通常交流を始められます。" : "収録された行動を1回選択できます。";
         public string MatchingFeatures => package == null || Employee == null || Customer == null ? ""
             : string.Join("、", package.features.Where(f => Employee.feature_ids.Contains(f.feature_id) && Customer.preferred_feature_ids.Contains(f.feature_id)).Select(f => f.name).DefaultIfEmpty("なし"));
         public Texture2D Image { get; private set; }
         public Scene ResultCell { get; private set; }
         public Variant ResultVariant { get; private set; }
+        public string ResultImagePath { get; private set; }
         public string ActionName { get; private set; }
         public string ReactionName { get; private set; }
         public int TurnCount { get; private set; }
@@ -45,14 +71,14 @@ namespace PromptMatrixGame
             {
                 var full = PackageReader.Resolve(path);
                 var loaded = PackageReader.Load(full);
-                if (loaded.schema_version != 1) throw new InvalidDataException("固定反応デモには版1のパッケージを指定してください。");
                 package = loaded; directory = Path.GetDirectoryName(full); ManifestPath = full;
                 Employees = loaded.characters.Where(c => c.character_type == "employee").ToArray();
                 Customers = loaded.characters.Where(c => c.character_type == "customer_or_player").ToArray();
                 Interactions = loaded.interaction_types;
                 Employee = Employees.FirstOrDefault(c => loaded.scenes.Any(s => s.character_id == c.character_id)) ?? Employees.FirstOrDefault();
                 Customer = Customers.FirstOrDefault(); Interaction = Interactions.FirstOrDefault();
-                Message = "1セル部分パッケージを読み込みました。"; return true;
+                Message = IsNormalPlay ? "通常交流パッケージを読み込みました。" : "1セル部分パッケージを読み込みました。";
+                return true;
             }
             catch (Exception ex) when (PackageReader.IsDataError(ex)) { Message = "読込失敗：" + path + "／" + ex.Message; return false; }
         }
@@ -64,11 +90,12 @@ namespace PromptMatrixGame
         public bool Start()
         {
             if (!CanStart) { Message = SelectionStatus; return false; }
-            ClearResult(); State = PlayState.Playing; Message = "収録済みの行動を選んでください。"; return true;
+            return Begin("収録済みの行動を選んでください。");
         }
         public bool Play(string actionId)
         {
             if (State != PlayState.Playing || !AvailableActions.Any(a => a.id == actionId)) return false;
+            if (IsNormalPlay) return PlayNormal(actionId);
             var scene = package.scenes.Single(s => s.character_id == Employee.character_id && s.interaction_type_id == Interaction.interaction_type_id && s.action_id == actionId);
             try
             {
@@ -84,12 +111,69 @@ namespace PromptMatrixGame
                 Message = Employee.name + "／" + Interaction.name + "／" + actionId + "／" + scene.reaction_id + "：素材不足。行動回数は進めていません。" + ex.Message; return false;
             }
         }
-        public bool Finish() { if (State != PlayState.Result) return false; State = PlayState.Finished; Message = "1回の交流を終了しました。"; return true; }
-        public bool Replay() { if (State != PlayState.Finished) return false; ClearResult(); State = PlayState.Playing; Message = "同じ組で新しい交流を開始しました。"; return true; }
+        private bool Begin(string confirmation)
+        {
+            ClearResult();
+            try
+            {
+                if (IsNormalPlay)
+                    normalSession = NormalPlayPackage.Start(package, directory, Employee.character_id, Customer.character_id,
+                        Interaction.interaction_type_id, receiveImage: image => decodedImage = image);
+                State = PlayState.Playing;
+                Message = confirmation;
+                return true;
+            }
+            catch (Exception ex) when (PackageReader.IsDataError(ex))
+            {
+                State = PlayState.Selection;
+                Message = ex.Message;
+                return false;
+            }
+        }
+        private string ActionLabel(string id) => Interaction.actions.Single(a => a.id == id).name;
+        private string ReactionLabel(string id) => Interaction.reactions.FirstOrDefault(r => r.id == id)?.name
+            ?? (id == NormalPlayRules.Normal ? "通常" : "戸惑い");
+        private bool PlayNormal(string action)
+        {
+            if (!normalSession.TryPlay(action, TurnCount, out var turn, out var error))
+            {
+                Message = Employee.name + "／" + Interaction.name + "／" + error + " 行動回数は進めていません。";
+                return false;
+            }
+            PackageReader.ReleaseImage(Image);
+            Image = decodedImage;
+            decodedImage = null;
+            ResultCell = FindCell(action, turn.Draw.ReactionId);
+            ResultVariant = ResultCell.variants[0];
+            ResultImagePath = turn.Asset.ImagePath;
+            ActionName = ActionLabel(action);
+            ReactionName = ReactionLabel(turn.Draw.ReactionId);
+            TurnCount = turn.Number;
+            State = PlayState.Result;
+            Message = "通常交流の結果を表示しています。";
+            return true;
+        }
+        public bool AdvanceResult()
+        {
+            if (!CanContinue) return false;
+            State = End == NormalPlayEnd.None ? PlayState.Playing : PlayState.Finished;
+            Message = State == PlayState.Playing ? "次の行動を選んでください。" : "交流を終了しました。";
+            return true;
+        }
+        public bool Finish()
+        {
+            if (!CanFinish || (IsNormalPlay && !normalSession.TryEnd(TurnCount))) return false;
+            State = PlayState.Finished;
+            Message = IsNormalPlay ? "交流を終了しました。" : "1回の交流を終了しました。";
+            return true;
+        }
+        public bool Replay() => State == PlayState.Finished && Begin("同じ組で新しい交流を開始しました。");
         public void ChooseParticipants() { ClearResult(); State = PlayState.Selection; Message = "参加者を選び直してください。"; }
         private void ClearResult()
         {
-            PackageReader.ReleaseImage(Image); Image = null; ResultCell = null; ResultVariant = null; ActionName = null; ReactionName = null; TurnCount = 0;
+            normalSession = null;
+            PackageReader.ReleaseImage(decodedImage); decodedImage = null;
+            PackageReader.ReleaseImage(Image); Image = null; ResultImagePath = null; ResultCell = null; ResultVariant = null; ActionName = null; ReactionName = null; TurnCount = 0;
         }
         public void Dispose() { ClearResult(); }
     }
