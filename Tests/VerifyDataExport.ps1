@@ -32,6 +32,10 @@ $vm.InteractionText.Current.Narration='採用した描写文です。'
 $vm.ImageGallery.Refresh()
 Assert ($vm.ImageGallery.TryAdopt()) 'Adoption saved'
 Assert ($null -ne $vm.DataExport.Preview) 'Adoption updates export preview'
+$vm.DataExport.CheckInteraction.Execute($null)
+$inspection=$vm.DataExport.InteractionInspection
+Assert ($inspection -match '対象 48 セル、採用済み 1 セル、出力可能 1 セル' -and $inspection -match '相手に合わせる × 通常：未採用') 'Full inspection counts enabled cells, including unvisited ones'
+Assert ($vm.DataExport.LastExportDirectory -eq $null) 'Full inspection does not publish a package'
 $vm.InteractionText.Current.Dialogues[0].Text='まだ採用していない編集内容'
 $vm.InteractionText.Current.Narration='編集後の描写文'
 $unadopted=$vm.Matrix.CaptureGenerationTarget(); $store.SaveImage($unadopted,$fixture)
@@ -64,6 +68,9 @@ $imagePath=$store.ImagePath($candidate)
 $original=[IO.File]::ReadAllBytes($imagePath)
 [IO.File]::Delete($imagePath)
 Assert (-not $vm.DataExport.TryExport() -and $vm.DataExport.Message.Contains('相手に合わせる')) 'Missing adopted image rejected with cell label'
+$vm.DataExport.CheckInteraction.Execute($null)
+$inspection=$vm.DataExport.InteractionInspection
+Assert ($inspection -match '採用済み 1 セル、出力可能 0 セル' -and $inspection -match '相手に合わせる × 戸惑い：採用画像のファイルが見つかりません') 'Missing image remains adopted and has a cell-specific reason'
 [IO.File]::WriteAllBytes($imagePath,[byte[]](1,2,3,4))
 Assert (-not $vm.DataExport.TryCheck()) 'Corrupt image rejected'
 [IO.File]::WriteAllBytes($imagePath,$original)
@@ -84,6 +91,8 @@ Assert (-not $vm.DataExport.TryExport()) 'Missing adopted dialogue rejected'
 $adoption.Dialogue='採用したセリフです。'
 $adoption.Narration=' '
 Assert (-not $vm.DataExport.TryExport()) 'Missing adopted narration rejected'
+$vm.DataExport.CheckInteraction.Execute($null)
+Assert ($vm.DataExport.InteractionInspection -match '採用済み 1 セル、出力可能 0 セル' -and $vm.DataExport.InteractionInspection -match '相手に合わせる × 戸惑い：採用済みのセリフまたは描写文が不足') 'Full inspection identifies incomplete adopted text'
 $adoption.Narration='採用した描写文です。'
 $package.Characters.Add($package.Characters[0])
 Expect-Rejected { [PromptMatrixStudio.Services.GamePackageStorage]::Validate($package) } 'Duplicate character ID rejected'
@@ -110,6 +119,16 @@ Assert (-not $vm.DataExport.TryExport() -and [IO.File]::ReadAllText($invalidOutp
 Assert (@(Get-ChildItem (Join-Path $RunDirectory 'exports') -Filter '.staging-*').Count -eq 0) 'No incomplete staging package remains'
 $vm.DataExport.OutputDirectory=Join-Path $RunDirectory 'exports'
 Assert ($vm.DataExport.TryCheck()) 'Valid state restored'
+$action=$vm.Matrix.SelectedCell.Action
+$action.Enabled=$false
+Assert ($vm.DataExport.InteractionInspection -notmatch '対象 48 セル') 'Changing enabled actions clears the previous inspection'
+$vm.DataExport.CheckInteraction.Execute($null)
+Assert ($vm.DataExport.InteractionInspection -match '対象 42 セル、採用済み 0 セル、出力可能 0 セル' -and $vm.DataExport.InteractionInspection -notmatch '相手に合わせる ×') 'Disabled action and its adopted cell are excluded'
+$vm.SelectedCharacter=$customer
+$vm.DataExport.CheckInteraction.Execute($null)
+Assert ($vm.DataExport.InteractionInspection -eq '従業員と交流を選択してください。') 'Full inspection requires an employee'
+$vm.SelectedCharacter=$employee
+$action.Enabled=$true
 # Render both themes without opening a visible application window.
 $app=[PromptMatrixStudio.App]::new(); $app.InitializeComponent()
 $window=[PromptMatrixStudio.Views.MainWindow]::new($vm)

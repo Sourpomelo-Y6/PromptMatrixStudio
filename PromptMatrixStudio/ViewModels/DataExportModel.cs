@@ -14,11 +14,13 @@ namespace PromptMatrixStudio.ViewModels
 {
     public class DataExportModel : ObservableObject
     {
+        private const string InspectInteractionPrompt = "従業員と交流を選択して検査してください。";
         private readonly MainWindowModel owner;
         private readonly CandidateStorage storage;
         private CellText current;
         private string outputDirectory = "";
         private string message;
+        private string interactionInspection = InspectInteractionPrompt;
         private BitmapImage preview;
         public string OutputDirectory { get => outputDirectory; set { outputDirectory = value; OnPropertyChanged(); } }
         public string Message { get => message; private set { message = value; OnPropertyChanged(); } }
@@ -30,6 +32,17 @@ namespace PromptMatrixStudio.ViewModels
         public ICommand ExportCell { get; }
         public ICommand CheckNormalPlay { get; }
         public ICommand ExportNormalPlay { get; }
+        public ICommand CheckInteraction { get; }
+        public string InteractionInspection
+        {
+            get => interactionInspection;
+            private set
+            {
+                if (interactionInspection == value) return;
+                interactionInspection = value;
+                OnPropertyChanged();
+            }
+        }
         private bool includeMatchPartner = true;
         private bool includeMoveIntensely = true;
         public bool IncludeMatchPartner
@@ -61,6 +74,8 @@ namespace PromptMatrixStudio.ViewModels
             ExportCell = new RelayCommand(() => TryExport());
             CheckNormalPlay = new RelayCommand(() => TryPrepareNormalPlay(false));
             ExportNormalPlay = new RelayCommand(() => TryPrepareNormalPlay(true));
+            CheckInteraction = new RelayCommand(InspectInteraction);
+            owner.Matrix.Cells.CollectionChanged += (_, _) => InteractionInspection = InspectInteractionPrompt;
             owner.InteractionText.PropertyChanged += (sender, args) =>
             {
                 if (args.PropertyName == nameof(InteractionTextModel.Current)) BindCurrent();
@@ -77,7 +92,9 @@ namespace PromptMatrixStudio.ViewModels
         }
         private void CurrentChanged(object sender, PropertyChangedEventArgs args)
         {
-            if (args.PropertyName == nameof(CellText.Adoption)) Refresh();
+            if (args.PropertyName != nameof(CellText.Adoption)) return;
+            InteractionInspection = InspectInteractionPrompt;
+            Refresh();
         }
         private void Refresh()
         {
@@ -112,15 +129,7 @@ namespace PromptMatrixStudio.ViewModels
 
         private PackageScene PrepareScene(PackageCell key, AdoptedScene adoption, out byte[] png, bool includeAlternatives = false)
         {
-            if (adoption == null) throw new InvalidDataException("未採用です。生成画像一覧で画像と文章を採用してください。");
-            if (string.IsNullOrWhiteSpace(adoption.Dialogue) || string.IsNullOrWhiteSpace(adoption.Narration))
-                throw new InvalidDataException("採用済みのセリフまたは描写文が不足しています。");
-            var candidate = storage.Load(adoption.CandidateId) ?? throw new InvalidDataException("採用画像の候補データが見つかりません。");
-            if (candidate.Status != "Completed" || candidate.CharacterId != key.CharacterId
-                || candidate.InteractionId != key.InteractionId || candidate.ActionId != key.ActionId
-                || candidate.ReactionId != key.ReactionId)
-                throw new InvalidDataException("採用画像と選択セルの4つのID、または完了状態が一致しません。");
-            var image = GamePackageStorage.ReadImage(storage.ImagePath(candidate));
+            var image = ReadAdoptedImage(key, adoption, out var candidate);
             // Normalize the copied asset to PNG and release the source before publishing the package.
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(image));
@@ -140,6 +149,70 @@ namespace PromptMatrixStudio.ViewModels
                 ActionId = key.ActionId, ReactionId = key.ReactionId,
                 Variants = variants
             };
+        }
+
+        private BitmapImage ReadAdoptedImage(PackageCell key, AdoptedScene adoption, out GenerationCandidate candidate)
+        {
+            if (adoption == null) throw new InvalidDataException("未採用です。生成画像一覧で画像と文章を採用してください。");
+            if (string.IsNullOrWhiteSpace(adoption.Dialogue) || string.IsNullOrWhiteSpace(adoption.Narration))
+                throw new InvalidDataException("採用済みのセリフまたは描写文が不足しています。");
+            candidate = storage.Load(adoption.CandidateId) ?? throw new InvalidDataException("採用画像の候補データが見つかりません。");
+            if (candidate.Status != "Completed" || candidate.CharacterId != key.CharacterId
+                || candidate.InteractionId != key.InteractionId || candidate.ActionId != key.ActionId
+                || candidate.ReactionId != key.ReactionId)
+                throw new InvalidDataException("採用画像と選択セルの4つのID、または完了状態が一致しません。");
+            return GamePackageStorage.ReadImage(storage.ImagePath(candidate));
+        }
+
+        private void InspectInteraction()
+        {
+            var character = owner.SelectedCharacter;
+            var interaction = owner.InteractionList.SelectedInteraction;
+            if (character?.CharacterType != Character.EmployeeType || interaction == null)
+            {
+                InteractionInspection = "従業員と交流を選択してください。";
+                return;
+            }
+
+            var cells = owner.Matrix.Cells;
+            var adoptedCount = 0;
+            var issues = new List<string>();
+            try
+            {
+                foreach (var cell in cells)
+                {
+                    var key = new PackageCell
+                    {
+                        CharacterId = character.Id, InteractionId = interaction.Id,
+                        ActionId = cell.Action.Id, ReactionId = cell.Reaction.Id
+                    };
+                    var adoption = owner.InteractionText.FindAdoption(key);
+                    if (adoption != null) adoptedCount++;
+                    try
+                    {
+                        ReadAdoptedImage(key, adoption, out _);
+                    }
+                    catch (Exception ex) when (ex is FileNotFoundException || ex is DirectoryNotFoundException)
+                    {
+                        issues.Add(cell.Label + "：採用画像のファイルが見つかりません。");
+                    }
+                    catch (Exception ex) when (IsDataError(ex))
+                    {
+                        issues.Add(cell.Label + "：" + ex.Message);
+                    }
+                }
+            }
+            catch (InvalidDataException ex)
+            {
+                InteractionInspection = ex.Message;
+                return;
+            }
+
+            var heading = $"{character.Name}／{interaction.Name}：対象 {cells.Count} セル、採用済み {adoptedCount} セル、出力可能 {cells.Count - issues.Count} セル";
+            var details = cells.Count == 0 ? "有効なセルがありません。"
+                : issues.Count == 0 ? "すべての対象セルに採用済みの画像・セリフ・描写文があります。"
+                : string.Join(Environment.NewLine, issues);
+            InteractionInspection = heading + Environment.NewLine + details;
         }
 
         private GamePackage BuildPackage(int version, Character character, InteractionType interaction, List<PackageScene> scenes)
