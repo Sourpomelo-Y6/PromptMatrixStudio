@@ -38,6 +38,15 @@ namespace PromptMatrixStudio.Models
             legacyDialogue = null;
         }
 
+        private string customerDialogue = "";
+        public string CustomerDialogue { get => customerDialogue; set { customerDialogue = value; OnPropertyChanged(); } }
+
+        private string playerDialogue = "";
+        public string PlayerDialogue { get => playerDialogue; set { playerDialogue = value; OnPropertyChanged(); } }
+
+        private string preDialogueNarration = "";
+        public string PreDialogueNarration { get => preDialogueNarration; set { preDialogueNarration = value; OnPropertyChanged(); } }
+
         private string narration = "";
         public string Narration { get => narration; set { narration = value; OnPropertyChanged(); } }
     }
