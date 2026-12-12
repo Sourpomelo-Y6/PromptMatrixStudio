@@ -1,6 +1,6 @@
 # Unity外部ゲームの単独交流
 
-Unityで[データ出力](DATA_EXPORT.md)のパッケージを開き、[WPFデモ](DEMO_PLAY.md)と同じ画像・日本語文章を再生できる。版1は固定反応を1回、版2は[通常交流](NORMAL_PLAY.md)を最大3ターン遊べる。
+Unityで[データ出力](DATA_EXPORT.md)のパッケージを開き、WPFと同じ画像・日本語文章を表示できる。版1は固定反応を1回、版2は[通常交流](NORMAL_PLAY.md)を最大3ターン遊べる。版3は収録素材の確認に使う。
 
 ## 配置と環境
 
@@ -23,6 +23,12 @@ Unity Hubで `UnityGame` を追加し、2021.3.45f2で開く。`SingleCell.unity
 5. 版1は結果表示中、版2は行動選択中に「交流を終える」を押せる。版2は体力切れまたは手数上限でも終了し、終了理由と履歴を表示する。
 6. 「同じ組でもう一度」で初期状態から再開する。「参加者を選び直す」で選択へ戻り、版2は組の特徴と好みから相性を再判定する。左右のパネルはマウスホイールでスクロールできる。
 
+### 版3の収録素材を確認する
+
+1. 交流全セル出力または全件出力の `manifest.json` を指定して「パッケージ読込」を押す。「収録素材の確認」画面が開く。
+2. 左側で従業員・交流・行動・反応を選ぶ。選択したセルの採用画像と1案目の文章が右側に表示される。
+3. 右側で文章案と相手役を切り替える。相手役のセリフ、地の文、従業員のセリフ、描写文の順に表示し、空欄は飛ばす。読込後に画像が消えた場合は該当セルと理由を表示する。画像を復旧してセルを選び直すか、パッケージを再読込する。
+
 ## Debug実行ファイル
 
 Unityメニューの `PromptMatrixGame > Build Windows Debug` で作成する。保存先は常に次の1組。
@@ -43,7 +49,7 @@ manifestを指定して起動することもできる。リポジトリのルー
 
 ## 読込契約と不足時の動作
 
-[データ出力契約](DATA_EXPORT.md)の、版1（1セル）と版2（複数セル）に対応する。Unityでは `JsonUtility` 用のDTOと `PackageReader` を使い、画像を `Texture2D` としてデコードする。制作側のWPFアセンブリは参照しない。
+[データ出力契約](DATA_EXPORT.md)の版1・版2・版3に対応する。Unityでは `JsonUtility` 用のDTOと `PackageReader` を使い、画像を `Texture2D` としてデコードする。制作側のWPFアセンブリは参照しない。
 
 版・収録範囲・ID重複・参照・役割・日本語文章・画像パス・画像実体を検査する。絶対画像パス、親フォルダーへの遡及、画像経路のリンクは拒否する。読込失敗時は以前の参加者・結果をクリアし、ファイルと原因を画面に表示する。役割が足りない場合は開始できない。版2で必要な反応セルが未収録なら対象セルを案内し、揃った行動だけを選べる。全行動が不足する場合は開始できない。
 
@@ -65,12 +71,15 @@ pwsh -NoProfile -File Tests/VerifyUnityGame.ps1
 1. 制作ツールから版1と版2を一時出力し、元素材から切り離して移動する。WPFのデモで再生し、版1は `wpf-oracle.json`、版2は `normal/normal-wpf-oracle.json` に比較基準を記録する。
 2. Unity EditorとWindows Debug Playerの両方で同じパッケージと参加者・行動列を使う。版2は3ターン分のセルID、客ID、採用候補ID、セリフ、描写文、画像SHA-256、残り体力、手数、終了理由をWPFと比較する。
 3. Debug PlayerのCanvasで開始・行動・読み進め・終了・再プレイ・参加者変更を確認する。一時画像を破損させて行動選択へ戻ることと、画像を復旧して同じ結果を取得できることも試す。
-4. カメラとCanvasをRenderTextureに描画し、版2の結果画面のPNGを作る。色の分布を確認して空の画像を検出する。
+4. 版3の交流全セル出力と全件出力を移動し、全収録セル・全採用案・両方の相手役で、画像の寸法とSHA-256、話者、文章、表示順をWPF・Unity Editor・Debug Playerで比較する。Debug PlayerではCanvasの素材選択ボタンでも確認する。
+5. カメラとCanvasをRenderTextureに描画し、版2の結果画面のPNGを作る。色の分布を確認して空の画像を検出する。
 
-結果は `TestResults/UnityVerification-ID` の `summary.json`、各環境のJSON、`unity-ui-report.json`、`unity-normal-ui-report.json`、`unity-player.png` とログに保存する。版2の照合記録は `unity-normal-editor-report.json` と `unity-normal-player-report.json`。Playerは非表示起動でボタンにクリックイベントを送る。手動でのマウス・キーボード操作は自動検証の範囲外。
+結果は `TestResults/UnityVerification-ID` の `summary.json`、各環境のJSON、`unity-player.png` とログに保存する。版2の照合記録は `unity-normal-editor-report.json` と `unity-normal-player-report.json`、版3は `unity-preview-editor-report.json` と `unity-preview-player-report.json`。Playerは非表示起動でボタンにクリックイベントを送り、Canvasの結果を各 `ui-report.json` に保存する。
 
 `TestResults`、UnityのLibrary/Temp/Logs/UserSettings、ビルド生成物はGit対象外。シーン・スクリプト・meta・Packages・ProjectSettingsは管理対象。
 
 ## 検証結果
 
 Unity 2021.3.45f2で、版2の3ターンがWPF・Editor・Debug Playerで一致した。版2のWPF画面17項目とUnity Canvas 15項目、版1のEditor・Player各39項目とCanvas 6項目が成功した。最初の版1の[検証記録](Verification/UnityFirstPlay-20261211.json)も参照できる。
+
+版3では交流全セル出力12セルと全件出力36セルを検証した。全文章案と両方の相手役を含む104通りがWPF・Editor・Debug Playerで一致し、Debug Playerの素材確認画面9項目が通った。同じ通し検証で版1・版2、精算、営業セーブの回帰検証も通った。

@@ -1,4 +1,4 @@
-﻿param([string]$RunDirectory)
+﻿param([string]$RunDirectory,[switch]$WritePreviewOracle)
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot -Parent
 if (-not $RunDirectory) { $RunDirectory=Join-Path $repo ('TestResults/Export-'+[guid]::NewGuid().ToString('N')) }
@@ -414,6 +414,49 @@ $library=[PromptMatrixStudio.Services.GamePackageStorage]::Load($allMoved)
 $library.Scenes[0].CharacterId=$customer.Id
 $library.Scope.Cells[0].CharacterId=$customer.Id
 Expect-Rejected { [PromptMatrixStudio.Services.GamePackageStorage]::Validate($library) } 'A customer cell cannot replace a required employee cell'
+
+if($WritePreviewOracle){
+ $packages=foreach($folder in @('moved-interaction','moved-library')){
+  $directory=Join-Path $RunDirectory $folder
+  $preview=[PromptMatrixStudio.ViewModels.PackagePreviewModel]::new()
+  Assert ($preview.TryLoad((Join-Path $directory 'manifest.json'))) "Open $folder in WPF for cross-engine comparison"
+  $package=[PromptMatrixStudio.Services.GamePackageStorage]::Load($directory)
+  $rows=[Collections.Generic.List[object]]::new()
+  for($employeeIndex=0;$employeeIndex -lt $preview.Employees.Count;$employeeIndex++){
+   $preview.SelectedEmployeeIndex=$employeeIndex
+   for($interactionIndex=0;$interactionIndex -lt $preview.Interactions.Count;$interactionIndex++){
+    $preview.SelectedInteractionIndex=$interactionIndex
+    for($actionIndex=0;$actionIndex -lt $preview.Actions.Count;$actionIndex++){
+     $preview.SelectedActionIndex=$actionIndex
+     for($reactionIndex=0;$reactionIndex -lt $preview.Reactions.Count;$reactionIndex++){
+      $preview.SelectedReactionIndex=$reactionIndex
+      $cell=[PromptMatrixStudio.Models.PackageCell]@{
+       CharacterId=$preview.Employees[$employeeIndex].Id; InteractionId=$preview.Interactions[$interactionIndex].Id
+       ActionId=$preview.Actions[$actionIndex].Id; ReactionId=$preview.Reactions[$reactionIndex].Id
+      }
+      $scene=$package.FindScene($cell)
+      $imageFile=[PromptMatrixStudio.Services.GamePackageStorage]::ResolveImage($directory,$scene.Variants[0].Image)
+      $hash=(Get-FileHash -LiteralPath $imageFile).Hash
+      for($variantIndex=0;$variantIndex -lt $preview.VariantNames.Count;$variantIndex++){
+       $preview.SelectedVariantIndex=$variantIndex
+       foreach($isPlayer in @($false,$true)){
+        $preview.IsPlayer=$isPlayer
+        $rows.Add(@{
+         character_id=$cell.CharacterId; interaction_type_id=$cell.InteractionId; action_id=$cell.ActionId; reaction_id=$cell.ReactionId
+         candidate_id=$scene.Variants[$variantIndex].Id; variant_index=$variantIndex; is_player=$isPlayer
+         width=$preview.Image.PixelWidth; height=$preview.Image.PixelHeight; image_sha256=$hash
+         lines=@($preview.Lines | ForEach-Object { @{speaker=$_.Speaker; text=$_.Text} })
+        })
+       }
+      }
+     }
+    }
+   }
+  }
+  @{folder=$folder; mode=$package.Scope.Mode; scene_count=$package.Scenes.Count; rows=$rows}
+ }
+ @{packages=@($packages)} | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $RunDirectory 'preview-wpf-oracle.json') -Encoding utf8
+}
 
 $report=[ordered]@{ configuration='Debug'; checks=$checks; count=$checks.Count; allPassed=$true; runDirectory=$RunDirectory }
 [IO.File]::WriteAllText((Join-Path $RunDirectory 'verification-report.json'),($report|ConvertTo-Json -Depth 10))

@@ -42,6 +42,9 @@ namespace PromptMatrixGame.Editor
                 var normalRoot = Environment.GetEnvironmentVariable("PROMPT_MATRIX_NORMAL_ROOT");
                 if (!string.IsNullOrEmpty(normalRoot))
                     Verification.RunNormal(normalRoot, Path.Combine(Path.GetDirectoryName(report), "unity-normal-editor-report.json"), session);
+                var previewRoot = Environment.GetEnvironmentVariable("PROMPT_MATRIX_PREVIEW_ROOT");
+                if (!string.IsNullOrEmpty(previewRoot))
+                    Verification.RunPreview(previewRoot, Path.Combine(Path.GetDirectoryName(report), "unity-preview-editor-report.json"));
             }
         }
         public static void VerifyPackageReaders()

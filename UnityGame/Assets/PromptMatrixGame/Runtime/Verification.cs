@@ -26,7 +26,7 @@ namespace PromptMatrixGame
         public string engine, configuration, error;
         public NormalTurnRecord[] turns;
     }
-    public static class Verification
+    public static partial class Verification
     {
         public static void RunNormal(string root, string reportPath, DemoSession session)
         {

@@ -11,7 +11,7 @@ namespace PromptMatrixGame
     [Serializable] public class Scope { public string mode; public Cell[] cells; }
     [Serializable] public class Cell { public string character_id, interaction_type_id, action_id, reaction_id; public (string, string, string, string) Identity => (character_id, interaction_type_id, action_id, reaction_id); public string Key => JsonUtility.ToJson(this); }
     [Serializable] public class Scene : Cell { public Variant[] variants; }
-    [Serializable] public class Variant { public string id, image; public Japanese dialogue, narration; }
+    [Serializable] public class Variant { public string id, image; public Japanese dialogue, narration, customer_dialogue, player_dialogue, pre_dialogue_narration; }
     [Serializable] public class Japanese { public string ja; }
     [Serializable] public class Feature { public string feature_id, name; }
     [Serializable] public class Character { public string character_id, name, character_type; public string[] feature_ids, preferred_feature_ids; }
@@ -20,6 +20,9 @@ namespace PromptMatrixGame
 
     public static class PackageReader
     {
+        public const int PreviewVersion = 3;
+        public const string InteractionScope = "interaction";
+        public const string AllScope = "all";
         private static readonly string[] Actions = { "start", "move_directly", "match_partner", "move_intensely", "feint_stop", "capture_heart", "open_heart", "capture_and_open" };
         private static readonly string[] Reactions = { "normal", "favorable", "eager", "refuse", "confused", "down" };
         public static string Resolve(string path)
@@ -45,26 +48,34 @@ namespace PromptMatrixGame
             using (var reader = new StreamReader(new MemoryStream(bytes), Encoding.UTF8))
                 package = JsonUtility.FromJson<Package>(reader.ReadToEnd());
             Validate(package);
-            foreach (var scene in package.scenes)
-                foreach (var variant in scene.variants)
-                {
-                    var image = ReadImage(ImagePath(Path.GetDirectoryName(path), variant.image));
-                    ReleaseImage(image);
-                }
+            var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            try
+            {
+                foreach (var image in package.scenes.SelectMany(scene => scene.variants).Select(variant => variant.image).Distinct())
+                    DecodeImage(texture, ImagePath(Path.GetDirectoryName(path), image));
+            }
+            finally { ReleaseImage(texture); }
             return package;
         }
         public static void Validate(Package p)
         {
-            Require(p != null && (p.schema_version == 1 || p.schema_version == 2) && p.default_language == "ja", "未対応の版または言語です。");
+            Require(p != null && (p.schema_version == 1 || p.schema_version == 2 || p.schema_version == PreviewVersion)
+                && p.default_language == "ja", "未対応の版または言語です。");
             Require(p.schema_version != 2 || p.rule_version == 1, "未対応の通常交流ルール版です。");
-            var maxCells = p.schema_version == 1 ? 1 : 4;
-            Require(p.scope != null && p.scope.mode == "partial" && p.scope.cells != null
-                && p.scenes != null && p.scenes.Length > 0 && p.scenes.Length <= maxCells, "部分出力の収録範囲が不正です。");
+            var preview = p.schema_version == PreviewVersion;
+            Require(!preview || p.rule_version == 0, "交流全セル出力のルール版が不正です。");
+            var mode = p.scope?.mode;
+            var all = preview && mode == AllScope;
+            var validMode = preview ? all || mode == InteractionScope : mode == "partial";
+            var maxCells = preview ? int.MaxValue : p.schema_version == 1 ? 1 : 4;
+            Require(validMode && p.scope.cells != null && p.scenes != null && p.scenes.Length > 0 && p.scenes.Length <= maxCells,
+                "パッケージの収録範囲が不正です。");
             var scopeKeys = CellKeys(p.scope.cells, "収録宣言セル");
             Require(scopeKeys.SetEquals(CellKeys(p.scenes, "素材セル")), "セルと収録範囲が一致しません。");
             Unique(p.features, f => f?.feature_id, "特徴"); Unique(p.characters, c => c?.character_id, "キャラクター");
             Unique(p.interaction_types, i => i?.interaction_type_id, "交流");
-            Require(p.characters.Length > 0 && p.interaction_types.Length == 1, "キャラクターまたは交流が不足しています。");
+            Require(p.characters.Length > 0 && p.interaction_types.Length > 0 && (all || p.interaction_types.Length == 1),
+                "キャラクターまたは交流が不足しています。");
             foreach (var feature in p.features) Require(!string.IsNullOrWhiteSpace(feature.name), "特徴名がありません。");
             foreach (var c in p.characters)
             {
@@ -75,6 +86,8 @@ namespace PromptMatrixGame
             {
                 Require(!string.IsNullOrWhiteSpace(type.name), "交流名がありません。");
                 Unique(type.actions, a => a?.id, "行動"); Unique(type.reactions, r => r?.id, "反応");
+                Require(!preview || (type.actions.Length > 0 && type.reactions.Length == Reactions.Length),
+                    type.name + "：有効な行動と全反応の定義が必要です。");
                 foreach (var a in type.actions) Require(Actions.Contains(a.id) && !string.IsNullOrWhiteSpace(a.name), "行動が不正です。");
                 foreach (var r in type.reactions) Require(Reactions.Contains(r.id) && !string.IsNullOrWhiteSpace(r.name), "反応が不正です。");
             }
@@ -86,8 +99,25 @@ namespace PromptMatrixGame
                         && (s.action_id == "match_partner" || s.action_id == "move_intensely")
                         && (s.reaction_id == "normal" || s.reaction_id == "confused")), "通常交流の従業員または行動・反応が不正です。");
             }
+            var characterIds = p.characters.Select(c => c.character_id).ToHashSet();
+            var interactions = p.interaction_types.ToDictionary(i => i.interaction_type_id);
             foreach (var scene in p.scenes)
-                ValidateScene(p, scene);
+            {
+                Require(characterIds.Contains(scene.character_id), "セルのキャラクターが未登録です。");
+                Require(scene.interaction_type_id != null && interactions.TryGetValue(scene.interaction_type_id, out var type)
+                    && type.actions.Any(a => a.id == scene.action_id) && type.reactions.Any(r => r.id == scene.reaction_id),
+                    "セルの交流・行動・反応が未登録です。");
+                ValidateVariants(p.schema_version, scene);
+            }
+            if (preview)
+            {
+                var employees = p.characters.Where(c => c.character_type == "employee").Select(c => c.character_id).ToHashSet();
+                if (!all) employees.IntersectWith(new[] { p.scenes[0].character_id });
+                // Unique, valid keys reach this count only when every employee and interaction combination is complete.
+                var required = employees.Count * p.interaction_types.Sum(i => (long)i.actions.Length * i.reactions.Length);
+                Require(p.scenes.Length == required && p.scenes.All(s => employees.Contains(s.character_id)),
+                    "全有効セルを収録してください。");
+            }
         }
 
         private static System.Collections.Generic.HashSet<(string, string, string, string)> CellKeys(Cell[] cells, string label)
@@ -98,18 +128,22 @@ namespace PromptMatrixGame
             return keys;
         }
 
-        private static void ValidateScene(Package p, Scene scene)
+        private static void ValidateVariants(int version, Scene scene)
         {
-            Require(p.characters.Any(c => c.character_id == scene.character_id), "セルのキャラクターが未登録です。");
-            var interaction = p.interaction_types.SingleOrDefault(i => i.interaction_type_id == scene.interaction_type_id);
-            Require(interaction != null && interaction.actions.Any(a => a.id == scene.action_id) && interaction.reactions.Any(r => r.id == scene.reaction_id), "セルの交流・行動・反応が未登録です。");
             Unique(scene.variants, v => v?.id, "採用候補");
-            Require(scene.variants.Length == 1 || (p.schema_version == 2 && scene.variants.Length == 3),
-                "採用した画像・文章が必要です。版2では1案または3案を収録できます。");
+            Require(scene.variants.Length == 1 || (version != 1 && scene.variants.Length == 3),
+                "採用した画像・文章が必要です。版2・版3では1案または3案を収録できます。");
             foreach (var variant in scene.variants)
+            {
                 Require(!string.IsNullOrWhiteSpace(variant.dialogue?.ja) && !string.IsNullOrWhiteSpace(variant.narration?.ja),
                     "採用した日本語文章が不足しています。");
+                Require(version != PreviewVersion || (variant.image == scene.variants[0].image
+                    && ValidOptional(variant.customer_dialogue) && ValidOptional(variant.player_dialogue) && ValidOptional(variant.pre_dialogue_narration)),
+                    "採用案の画像参照、または相手役のセリフ・地の文が不正です。");
+            }
         }
+        // JsonUtility can represent an omitted nested field as an empty Japanese object.
+        private static bool ValidOptional(Japanese text) => string.IsNullOrEmpty(text?.ja) || !string.IsNullOrWhiteSpace(text.ja);
         private static void Unique<T>(T[] values, Func<T, string> getId, string name)
         {
             Require(values != null, name + "一覧がありません。");
@@ -134,14 +168,18 @@ namespace PromptMatrixGame
         }
         public static Texture2D ReadImage(string path)
         {
-            var bytes = File.ReadAllBytes(Resolve(path));
             var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
             try
             {
-                if (!ImageConversion.LoadImage(texture, bytes)) throw new InvalidDataException("採用画像が壊れています。");
+                DecodeImage(texture, path);
                 return texture;
             }
             catch { ReleaseImage(texture); throw; }
+        }
+        private static void DecodeImage(Texture2D texture, string path)
+        {
+            var bytes = File.ReadAllBytes(Resolve(path));
+            if (!ImageConversion.LoadImage(texture, bytes)) throw new InvalidDataException("採用画像が壊れています。");
         }
         public static void ReleaseImage(Texture2D texture)
         {

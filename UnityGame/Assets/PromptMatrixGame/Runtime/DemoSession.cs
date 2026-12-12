@@ -68,24 +68,39 @@ namespace PromptMatrixGame
         public int TurnCount { get; private set; }
         public bool Load(string path)
         {
-            Dispose(); package = null; directory = null; ManifestPath = null; ManifestFingerprint = null;
-            Employees = Array.Empty<Character>(); Customers = Array.Empty<Character>(); Interactions = Array.Empty<Interaction>();
-            Employee = null; Customer = null; Interaction = null; State = PlayState.Selection;
             try
             {
                 var full = PackageReader.Resolve(path);
                 var loaded = PackageReader.Load(full, out var fingerprint);
-                ManifestFingerprint = fingerprint;
-                package = loaded; directory = Path.GetDirectoryName(full); ManifestPath = full;
-                Employees = loaded.characters.Where(c => c.character_type == "employee").ToArray();
-                Customers = loaded.characters.Where(c => c.character_type == "customer_or_player").ToArray();
-                Interactions = loaded.interaction_types;
-                Employee = Employees.FirstOrDefault(c => loaded.scenes.Any(s => s.character_id == c.character_id)) ?? Employees.FirstOrDefault();
-                Customer = Customers.FirstOrDefault(); Interaction = Interactions.FirstOrDefault();
-                Message = IsNormalPlay ? "通常交流パッケージを読み込みました。" : "1セル部分パッケージを読み込みました。";
+                Open(loaded, full, fingerprint);
                 return true;
             }
-            catch (Exception ex) when (PackageReader.IsDataError(ex)) { Message = "読込失敗：" + path + "／" + ex.Message; return false; }
+            catch (Exception ex) when (PackageReader.IsDataError(ex)) { RejectLoad(path, ex); return false; }
+        }
+        internal void Open(Package loaded, string full, string fingerprint)
+        {
+            if (loaded.schema_version == PackageReader.PreviewVersion)
+                throw new InvalidDataException("版3パッケージは収録素材の確認で開いてください。");
+            ClearPackage();
+            ManifestFingerprint = fingerprint;
+            package = loaded; directory = Path.GetDirectoryName(full); ManifestPath = full;
+            Employees = loaded.characters.Where(c => c.character_type == "employee").ToArray();
+            Customers = loaded.characters.Where(c => c.character_type == "customer_or_player").ToArray();
+            Interactions = loaded.interaction_types;
+            Employee = Employees.FirstOrDefault(c => loaded.scenes.Any(s => s.character_id == c.character_id)) ?? Employees.FirstOrDefault();
+            Customer = Customers.FirstOrDefault(); Interaction = Interactions.FirstOrDefault();
+            Message = IsNormalPlay ? "通常交流パッケージを読み込みました。" : "1セル部分パッケージを読み込みました。";
+        }
+        internal void ClearPackage()
+        {
+            Dispose(); package = null; directory = null; ManifestPath = null; ManifestFingerprint = null;
+            Employees = Array.Empty<Character>(); Customers = Array.Empty<Character>(); Interactions = Array.Empty<Interaction>();
+            Employee = null; Customer = null; Interaction = null; State = PlayState.Selection;
+        }
+        internal void RejectLoad(string path, Exception exception)
+        {
+            ClearPackage();
+            Message = "読込失敗：" + path + "／" + exception.Message;
         }
         public bool Select(Character employee, Character customer, Interaction interaction)
         {

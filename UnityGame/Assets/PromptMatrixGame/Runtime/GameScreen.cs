@@ -13,7 +13,7 @@ namespace PromptMatrixGame
         private readonly DemoSession session = new DemoSession();
         private Font font;
         private InputField manifest;
-        private Text loadedPath, notice;
+        private Text title, loadedPath, notice;
         private Button loadButton;
         private SingleSeatService service;
         private bool serviceMode;
@@ -28,7 +28,7 @@ namespace PromptMatrixGame
             BuildScreen();
             var args = Environment.GetCommandLineArgs();
             manifest.text = Argument(args, "--manifest");
-            if (!string.IsNullOrWhiteSpace(manifest.text)) session.Load(manifest.text);
+            if (!string.IsNullOrWhiteSpace(manifest.text)) LoadPackage();
             var report = Argument(args, "--verify-report");
             var saveVerification = Argument(args, "--service-save-stage");
             if (!string.IsNullOrEmpty(report) || !string.IsNullOrEmpty(saveVerification))
@@ -85,7 +85,18 @@ namespace PromptMatrixGame
                 yield return null;
                 var capture = Argument(args, "--capture");
                 var captured = false;
-                try { Capture(capture); captured = true; }
+                try
+                {
+                    Capture(capture);
+                    var previewRoot = Argument(args, "--preview-root");
+                    if (!string.IsNullOrEmpty(previewRoot))
+                    {
+                        var folder = Path.GetDirectoryName(report);
+                        Verification.RunPreview(previewRoot, Path.Combine(folder, "unity-preview-player-report.json"));
+                        VerifyPreviewButtons(previewRoot, Path.Combine(folder, "unity-preview-ui-report.json"));
+                    }
+                    captured = true;
+                }
                 catch (Exception ex) { Debug.LogException(ex); Application.Quit(1); }
                 if (captured) Application.Quit(0);
             }
@@ -148,7 +159,7 @@ namespace PromptMatrixGame
             transformCanvas = canvas.transform;
             var background = Rect("Background", transformCanvas, 0, 0, 1400, 900); Stretch(background);
             background.gameObject.AddComponent<UnityEngine.UI.Image>().color = new Color(0.09f, 0.11f, 0.15f);
-            Label(Rect("Title", transformCanvas, 24, 16, 1352, 40), "PromptMatrixGame　単独交流", 26);
+            title = Label(Rect("Title", transformCanvas, 24, 16, 1352, 40), "PromptMatrixGame　単独交流", 26);
             notice = Label(Rect("Notice", transformCanvas, 24, 62, 1352, 30), "");
             var input = Rect("Manifest", transformCanvas, 24, 102, 1148, 38);
             input.gameObject.AddComponent<UnityEngine.UI.Image>().color = panelColor;
@@ -166,15 +177,15 @@ namespace PromptMatrixGame
         {
             foreach (Transform child in parent) { child.gameObject.SetActive(false); Destroy(child.gameObject); }
         }
-        private void RowText(RectTransform parent, string text, int size = 18)
+        private void RowText(RectTransform parent, string text, int size = 18, string name = "Text")
         {
-            var rect = Rect("Text", parent, 0, 0, parent.sizeDelta.x - 32, 30);
+            var rect = Rect(name, parent, 0, 0, parent.sizeDelta.x - 32, 30);
             var label = Label(rect, text, size);
             rect.gameObject.AddComponent<LayoutElement>().preferredHeight = Mathf.Max(size + 12, label.preferredHeight + 6);
         }
-        private void RowButton(RectTransform parent, string text, Action action, bool enabled, bool selected = false)
+        private void RowButton(RectTransform parent, string text, Action action, bool enabled, bool selected = false, string name = "Button")
         {
-            var rect = Rect("Button", parent, 0, 0, parent.sizeDelta.x - 32, 40);
+            var rect = Rect(name, parent, 0, 0, parent.sizeDelta.x - 32, 40);
             rect.gameObject.AddComponent<LayoutElement>().preferredHeight = 40;
             Button(rect, text, action, enabled, selected);
         }
@@ -184,7 +195,24 @@ namespace PromptMatrixGame
             serviceMode = false;
             service = null;
             serviceLoadError = null;
-            session.Load(manifest.text);
+            preview.Dispose();
+            try
+            {
+                var path = PackageReader.Resolve(manifest.text);
+                var package = PackageReader.Load(path, out var fingerprint);
+                if (package.schema_version == PackageReader.PreviewVersion)
+                {
+                    session.ClearPackage();
+                    preview.Open(package, path);
+                    choices.anchoredPosition = result.anchoredPosition = Vector2.zero;
+                }
+                else session.Open(package, path, fingerprint);
+            }
+            catch (Exception ex) when (PackageReader.IsDataError(ex))
+            {
+                preview.Dispose();
+                session.RejectLoad(manifest.text, ex);
+            }
         }
 
         private void EnterService()
@@ -220,11 +248,20 @@ namespace PromptMatrixGame
 
         private void Refresh()
         {
-            loadedPath.text = session.ManifestPath ?? "manifest.jsonのパスを入力して読込してください。";
-            notice.text = !session.HasPackage ? "版1は固定反応、版2は通常交流を再生します。"
-                : session.IsNormalPlay ? "通常交流　最大3ターン" : "検証用　収録セルの固定反応を1回再生";
             Clear(choices); Clear(result);
             loadButton.interactable = !serviceMode || service.CanLeave;
+            if (preview.HasPackage)
+            {
+                title.text = "PromptMatrixGame　収録素材の確認";
+                loadedPath.text = preview.ManifestPath;
+                notice.text = preview.Message;
+                RenderPreview();
+                return;
+            }
+            title.text = "PromptMatrixGame　単独交流";
+            loadedPath.text = session.ManifestPath ?? "manifest.jsonのパスを入力して読込してください。";
+            notice.text = !session.HasPackage ? "版1は固定反応、版2は通常交流、版3は収録素材の確認を開きます。"
+                : session.IsNormalPlay ? "通常交流　最大3ターン" : "検証用　収録セルの固定反応を1回再生";
             if (serviceMode)
             {
                 notice.text = "1席営業　来客から精算まで";
@@ -294,12 +331,7 @@ namespace PromptMatrixGame
             if (session.Image != null)
             {
                 RowText(result, session.ActionName + " × " + session.ReactionName);
-                var container = Rect("Image", result, 0, 0, 884, 330);
-                container.gameObject.AddComponent<LayoutElement>().preferredHeight = 330;
-                var image = Rect("AspectImage", container, 0, 0, 330, 330);
-                image.anchorMin = image.anchorMax = image.pivot = new Vector2(0.5f, 0.5f); image.anchoredPosition = Vector2.zero;
-                image.gameObject.AddComponent<RawImage>().texture = session.Image;
-                var aspect = image.gameObject.AddComponent<AspectRatioFitter>(); aspect.aspectMode = AspectRatioFitter.AspectMode.FitInParent; aspect.aspectRatio = (float)session.Image.width / session.Image.height;
+                RenderImage(session.Image);
                 RowText(result, session.Employee.name, 23);
                 RowText(result, session.ResultVariant.dialogue.ja);
                 RowText(result, session.ResultVariant.narration.ja);
@@ -497,6 +529,6 @@ namespace PromptMatrixGame
             }
             finally { cameraView.targetTexture = previous; RenderTexture.active = active; target.Release(); Destroy(target); Destroy(image); }
         }
-        private void OnDestroy() { session.Dispose(); if (font != null) Destroy(font); }
+        private void OnDestroy() { preview.Dispose(); session.Dispose(); if (font != null) Destroy(font); }
     }
 }
