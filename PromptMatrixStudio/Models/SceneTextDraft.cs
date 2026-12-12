@@ -1,0 +1,19 @@
+using System;
+using System.Text.Json.Serialization;
+
+namespace PromptMatrixStudio.Models
+{
+    public class SceneTextDraft
+    {
+        public string CustomerDialogue { get; set; }
+        public string PlayerDialogue { get; set; }
+        public string PreDialogueNarration { get; set; }
+        public string EmployeeDialogue { get; set; }
+        public string Narration { get; set; }
+
+        [JsonIgnore]
+        public bool IsComplete => Array.TrueForAll(
+            new[] { CustomerDialogue, PlayerDialogue, PreDialogueNarration, EmployeeDialogue, Narration },
+            value => !string.IsNullOrWhiteSpace(value));
+    }
+}

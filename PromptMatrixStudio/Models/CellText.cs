@@ -26,6 +26,9 @@ namespace PromptMatrixStudio.Models
         public string ReactionId { get; set; }
         public ObservableCollection<DialoguePattern> Dialogues { get; set; } = new ObservableCollection<DialoguePattern>();
 
+        public string TextInstruction { get; set; } = "";
+        public ObservableCollection<SceneTextDraft> TextDrafts { get; set; } = new ObservableCollection<SceneTextDraft>();
+
         private string legacyDialogue;
         // Read the original single-dialogue format without writing it again.
         [JsonPropertyName("Dialogue")]

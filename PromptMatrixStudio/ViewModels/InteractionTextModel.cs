@@ -10,7 +10,7 @@ using System.Windows.Input;
 
 namespace PromptMatrixStudio.ViewModels
 {
-    public class InteractionTextModel : ObservableObject
+    public partial class InteractionTextModel : ObservableObject
     {
         private readonly MainWindowModel owner;
         private readonly string storagePath;
@@ -50,6 +50,7 @@ namespace PromptMatrixStudio.ViewModels
                             || entry.PromptSettings.ExcludedFeatureIds.Any(string.IsNullOrWhiteSpace)
                             || entry.PromptSettings.ExcludedFeatureIds.Distinct().Count() != entry.PromptSettings.ExcludedFeatureIds.Count
                             || entry.Dialogues == null || entry.Dialogues.Any(pattern => pattern == null)
+                            || entry.TextDrafts == null || entry.TextDrafts.Count > DraftCount || entry.TextDrafts.Any(draft => draft == null)
                             || !entries.TryAdd(Key(entry), entry))
                             throw new InvalidDataException("文章データのID・セリフ・採用設定が不正、または重複しています。");
                         entry.ImportLegacyDialogue();
@@ -62,6 +63,7 @@ namespace PromptMatrixStudio.ViewModels
                 loadFailed = true;
                 Message = "文章の読み込みに失敗しました。保存データを確認して再起動してください：" + ex.Message;
             }
+            InitializeGeneration();
             owner.Matrix.PropertyChanged += SelectionChanged;
             SelectCell();
         }

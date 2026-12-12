@@ -245,6 +245,47 @@
                             <Button Content="セリフのパターンを追加" Command="{Binding InteractionText.AddDialogue}" HorizontalAlignment="Left" Padding="12,6" Margin="0,8,0,16"/>
                             <TextBlock Text="描写文" FontSize="16"/>
                             <TextBox Text="{Binding InteractionText.Current.Narration, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="200" Margin="0,4,0,16" AutomationProperties.Name="交流文章の描写文"/>
+                            <GroupBox Header="ローカルLLMの文章候補" Margin="0,0,0,16" Padding="10">
+                                <StackPanel>
+                                    <TextBlock Text="OpenAI互換APIのURL（例 http://127.0.0.1:8080/v1）"/>
+                                    <TextBox Text="{Binding InteractionText.TextServer, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,8" AutomationProperties.Name="ローカルLLMのAPI URL"/>
+                                    <TextBlock Text="モデルID"/>
+                                    <TextBox Text="{Binding InteractionText.TextModel, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,8" AutomationProperties.Name="ローカルLLMのモデルID"/>
+                                    <TextBlock Text="追加の指示（画像に合わせる仕草など）"/>
+                                    <TextBox Text="{Binding InteractionText.Current.TextInstruction, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="44" Margin="0,4,0,8" AutomationProperties.Name="文章生成の追加指示"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Content="不足分の文章案を生成" Command="{Binding InteractionText.GenerateDrafts}" Padding="12,6"/>
+                                        <Button Content="このセルの候補を消去" Command="{Binding InteractionText.ClearDrafts}" Padding="12,6" Margin="8,0,0,0"/>
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding InteractionText.GenerationMessage}" TextWrapping="Wrap" Margin="0,6,0,6"/>
+                                    <Image Source="{Binding ImageGallery.Preview}" MaxHeight="160" HorizontalAlignment="Left" AutomationProperties.Name="生成画像一覧で選択した参照画像"/>
+                                    <ItemsControl ItemsSource="{Binding InteractionText.Current.TextDrafts}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border BorderBrush="Gray" BorderThickness="1" Padding="8" Margin="0,8,6,0">
+                                                    <StackPanel>
+                                                        <TextBlock Text="客のセリフ"/>
+                                                        <TextBox Text="{Binding CustomerDialogue, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="42"/>
+                                                        <TextBlock Text="プレイヤーのセリフ" Margin="0,4,0,0"/>
+                                                        <TextBox Text="{Binding PlayerDialogue, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="42"/>
+                                                        <TextBlock Text="セリフ直前の地の文" Margin="0,4,0,0"/>
+                                                        <TextBox Text="{Binding PreDialogueNarration, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="42"/>
+                                                        <TextBlock Text="従業員のセリフ" Margin="0,4,0,0"/>
+                                                        <TextBox Text="{Binding EmployeeDialogue, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="42"/>
+                                                        <TextBlock Text="描写文" Margin="0,4,0,0"/>
+                                                        <TextBox Text="{Binding Narration, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="42"/>
+                                                        <Button Content="この案を交流文章に反映" Padding="6,4" Margin="0,8,0,0"
+                                                                Command="{Binding DataContext.InteractionText.UseDraft, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </GroupBox>
                             <GroupBox Header="選択セルの文章プレビュー" Margin="0,0,0,16" Padding="10">
                                 <StackPanel>
                                     <CheckBox x:Name="PreviewAsPlayer" Content="相手役をプレイヤーにする" Margin="0,0,0,8"/>
@@ -399,6 +440,13 @@
                                 <TextBlock Text="{Binding ImageGallery.AdoptionMessage}" TextWrapping="Wrap" Margin="0,8,0,0"/>
                                 <TextBlock Text="{Binding ImageGallery.AdoptionStatus}" FontSize="16" Margin="0,12,0,4"/>
                                 <TextBox Text="{Binding ImageGallery.Adoption.Dialogue, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="50" AutomationProperties.Name="保存済みの採用セリフ"/>
+                                <TextBlock Text="採用済みの客のセリフ" Margin="0,6,0,0"/>
+                                <TextBlock Text="{Binding ImageGallery.Adoption.CustomerDialogue}" TextWrapping="Wrap"/>
+                                <TextBlock Text="採用済みのプレイヤーのセリフ" Margin="0,6,0,0"/>
+                                <TextBlock Text="{Binding ImageGallery.Adoption.PlayerDialogue}" TextWrapping="Wrap"/>
+                                <TextBlock Text="採用済みのセリフ直前の地の文" Margin="0,6,0,0"/>
+                                <TextBlock Text="{Binding ImageGallery.Adoption.PreDialogueNarration}" TextWrapping="Wrap"/>
+                                <TextBlock Text="採用済みの描写文" Margin="0,6,0,0"/>
                                 <TextBox Text="{Binding ImageGallery.Adoption.Narration, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="50" Margin="0,4,0,0" AutomationProperties.Name="保存済みの採用描写文"/>
                             </StackPanel>
                             <StackPanel IsEnabled="{Binding ImageGallery.HasSelection}" Margin="0,12,0,0">

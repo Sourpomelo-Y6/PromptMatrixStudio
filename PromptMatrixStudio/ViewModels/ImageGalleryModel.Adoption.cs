@@ -130,7 +130,10 @@ namespace PromptMatrixStudio.ViewModels
             {
                 CandidateId = candidate.Id,
                 Dialogue = SelectedDialogue.Text,
-                Narration = currentText.Narration
+                Narration = currentText.Narration,
+                CustomerDialogue = currentText.CustomerDialogue,
+                PlayerDialogue = currentText.PlayerDialogue,
+                PreDialogueNarration = currentText.PreDialogueNarration
             }, "画像と文章の組を採用して保存しました。");
         }
 
