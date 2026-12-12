@@ -1,6 +1,6 @@
-# データ出力：部分パッケージ
+# データ出力
 
-2026-12-11実装。PromptMatrixStudioの「データ出力」タブは、交流Matrixで選択した1セルについて、採用済みの画像1枚・セリフ1件・描写文1件を出力する。[デモプレイ](DEMO_PLAY.md)で、このパッケージから参加者を選んで収録セルを1回再生できる。[Unity側の最小プレイ](UNITY_FIRST_PLAY.md)も同じ契約で収録セルを1回再生できる。全件出力と通常の判定規則は今後の段階で扱う。
+PromptMatrixStudioの「データ出力」タブでは、選択セルの部分出力（版1）、通常交流の部分出力（版2）、選択中の従業員・交流の全セル出力（版3）を選べる。WPFとUnityのデモプレイには版1・版2を使用する。
 
 ## 版1の選択セル出力
 
@@ -111,3 +111,21 @@ pwsh -NoProfile -Sta -File Tests/VerifyDataExport.ps1
 ```powershell
 pwsh -NoProfile -Sta -File Tests/VerifyPackageReaders.ps1
 ```
+
+## 版3の交流全セル出力
+
+1. 従業員と交流を選び、「データ出力」タブで出力先を指定する。
+2. 「全有効セルを検査」で対象数と不足を確認する。「この交流をすべて出力」を押したときも再検査する。
+3. 全セルが揃うと、`interaction-yyyyMMdd-HHmmss-ID` フォルダーに `manifest.json` と各セルのPNGが作成される。出力先で一時パッケージを読み戻し、検査に通った場合に完成フォルダー名へ変更する。
+
+| 項目 | 版3の契約 |
+|---|---|
+| `schema_version` / `default_language` | `3` / `ja`。 |
+| `scope.mode` / `scope.cells` | `interaction`。従業員1人・交流1種類の、有効な行動と登録された反応の全組み合わせを記載する。`scenes` と4つのIDの集合が一致し、重複がないこと。 |
+| `features` / `characters` / `interaction_types` | 版1・版2と同じ定義。`interaction_types` は選択した交流1種類で、`actions` は有効な行動のみ、`reactions` は定義済みの6種類すべて。 |
+| `variants` | 採用順に1案または3案。先頭の `id` は採用画像の候補ID、残りは採用文章案のID。同じセルの全案が同じPNGを参照する。 |
+| `dialogue.ja` / `narration.ja` | 各案で従業員のセリフと描写文が必須。 |
+| `customer_dialogue.ja` / `player_dialogue.ja` / `pre_dialogue_narration.ja` | 各案で任意。空欄は項目ごと省略する。客役とプレイヤー役のセリフを別々に保存する。再生側は相手役に応じたセリフ、地の文、従業員のセリフ、描写文の順に、収録された項目を表示する。 |
+| `rule_version` | この出力では省略する。版3の素材確認と通常交流の再生対応は別工程。 |
+
+版3は制作ツールが公開前に読み戻して検証する。現在のWPF・Unityのデモプレイでは版1・版2を使用する。自動検証では、版3を元素材のない場所に移動して収録セルと画像・文章を読み戻し、不足や範囲の不一致で公開が止まることを確認する。

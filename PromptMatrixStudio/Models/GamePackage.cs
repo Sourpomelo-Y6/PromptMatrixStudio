@@ -40,6 +40,12 @@ namespace PromptMatrixStudio.Models
         [JsonPropertyName("image")] public string Image { get; set; }
         [JsonPropertyName("dialogue")] public Dictionary<string, string> Dialogue { get; set; }
         [JsonPropertyName("narration")] public Dictionary<string, string> Narration { get; set; }
+        [JsonPropertyName("customer_dialogue"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Dictionary<string, string> CustomerDialogue { get; set; }
+        [JsonPropertyName("player_dialogue"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Dictionary<string, string> PlayerDialogue { get; set; }
+        [JsonPropertyName("pre_dialogue_narration"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Dictionary<string, string> PreDialogueNarration { get; set; }
     }
     public class PackageFeature
     {

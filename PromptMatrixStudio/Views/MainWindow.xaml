@@ -523,9 +523,12 @@
                             <Button Content="通常交流を出力" Command="{Binding DataExport.ExportNormalPlay}" Padding="12,6"/>
                         </WrapPanel>
                         <TextBlock Text="{Binding DataExport.Message}" TextWrapping="Wrap" Margin="0,12,0,0"/>
+                        <TextBlock Text="この交流の全セル出力（版3）" FontSize="18" Margin="0,20,0,8"/>
+                        <WrapPanel>
+                            <Button Content="全有効セルを検査" Command="{Binding DataExport.CheckInteraction}" Padding="12,6" Margin="0,0,8,0"/>
+                            <Button Content="この交流をすべて出力" Command="{Binding DataExport.ExportInteraction}" Padding="12,6"/>
+                        </WrapPanel>
                         <TextBox Text="{Binding DataExport.LastExportDirectory, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.Name="直前に出力したパッケージ"/>
-                        <TextBlock Text="この交流の全有効セルの不足検査" FontSize="18" Margin="0,20,0,8"/>
-                        <Button Content="全有効セルを検査" Command="{Binding DataExport.CheckInteraction}" HorizontalAlignment="Left" Padding="12,6"/>
                         <TextBlock Text="{Binding DataExport.InteractionInspection}" TextWrapping="Wrap" Margin="0,8,0,0"/>
                     </StackPanel>
                 </ScrollViewer>

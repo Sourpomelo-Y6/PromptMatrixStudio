@@ -33,6 +33,7 @@ namespace PromptMatrixStudio.ViewModels
         public ICommand CheckNormalPlay { get; }
         public ICommand ExportNormalPlay { get; }
         public ICommand CheckInteraction { get; }
+        public ICommand ExportInteraction { get; }
         public string InteractionInspection
         {
             get => interactionInspection;
@@ -74,7 +75,8 @@ namespace PromptMatrixStudio.ViewModels
             ExportCell = new RelayCommand(() => TryExport());
             CheckNormalPlay = new RelayCommand(() => TryPrepareNormalPlay(false));
             ExportNormalPlay = new RelayCommand(() => TryPrepareNormalPlay(true));
-            CheckInteraction = new RelayCommand(InspectInteraction);
+            CheckInteraction = new RelayCommand(() => TryPrepareInteraction(false));
+            ExportInteraction = new RelayCommand(() => TryPrepareInteraction(true));
             owner.Matrix.Cells.CollectionChanged += (_, _) => InteractionInspection = InspectInteractionPrompt;
             owner.InteractionText.PropertyChanged += (sender, args) =>
             {
@@ -127,22 +129,54 @@ namespace PromptMatrixStudio.ViewModels
             return package;
         }
 
-        private PackageScene PrepareScene(PackageCell key, AdoptedScene adoption, out byte[] png, bool includeAlternatives = false)
+        private PackageScene PrepareScene(PackageCell key, AdoptedScene adoption, out byte[] png, int version = 1)
         {
             var image = ReadAdoptedImage(key, adoption, out var candidate);
+            png = EncodePng(image);
+            return BuildScene(key, adoption, candidate.Id, version);
+        }
+
+        private static byte[] EncodePng(BitmapImage image)
+        {
             // Normalize the copied asset to PNG and release the source before publishing the package.
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(image));
-            using (var stream = new MemoryStream()) { encoder.Save(stream); png = stream.ToArray(); }
+            using var stream = new MemoryStream();
+            encoder.Save(stream);
+            return stream.ToArray();
+        }
+
+        private static PackageScene BuildScene(PackageCell key, AdoptedScene adoption, string candidateId, int version)
+        {
             PackageVariant MakeVariant(string id, string dialogue, string narration) => new PackageVariant
             {
                 Id = id, Image = "images/image.png",
                 Dialogue = new Dictionary<string, string> { ["ja"] = dialogue },
                 Narration = new Dictionary<string, string> { ["ja"] = narration }
             };
-            var variants = new List<PackageVariant> { MakeVariant(candidate.Id, adoption.Dialogue, adoption.Narration) };
-            if (includeAlternatives && adoption.AdditionalText != null)
-                variants.AddRange(adoption.AdditionalText.Select(draft => MakeVariant(draft.Id, draft.EmployeeDialogue, draft.Narration)));
+            void AddOptionalText(PackageVariant variant, string customer, string player, string beforeDialogue)
+            {
+                if (version != GamePackageStorage.FullInteractionVersion) return;
+                Dictionary<string, string> OptionalJapanese(string value) => string.IsNullOrWhiteSpace(value)
+                    ? null : new Dictionary<string, string> { ["ja"] = value };
+                variant.CustomerDialogue = OptionalJapanese(customer);
+                variant.PlayerDialogue = OptionalJapanese(player);
+                variant.PreDialogueNarration = OptionalJapanese(beforeDialogue);
+            }
+
+            var main = MakeVariant(candidateId, adoption.Dialogue, adoption.Narration);
+            AddOptionalText(main, adoption.CustomerDialogue, adoption.PlayerDialogue, adoption.PreDialogueNarration);
+            var variants = new List<PackageVariant> { main };
+            if (version != 1 && adoption.AdditionalText != null)
+            {
+                foreach (var draft in adoption.AdditionalText)
+                {
+                    if (draft == null) throw new InvalidDataException("採用した文章案が不足しています。");
+                    var variant = MakeVariant(draft.Id, draft.EmployeeDialogue, draft.Narration);
+                    AddOptionalText(variant, draft.CustomerDialogue, draft.PlayerDialogue, draft.PreDialogueNarration);
+                    variants.Add(variant);
+                }
+            }
             return new PackageScene
             {
                 CharacterId = key.CharacterId, InteractionId = key.InteractionId,
@@ -164,19 +198,22 @@ namespace PromptMatrixStudio.ViewModels
             return GamePackageStorage.ReadImage(storage.ImagePath(candidate));
         }
 
-        private void InspectInteraction()
+        public bool TryPrepareInteraction(bool export)
         {
             var character = owner.SelectedCharacter;
             var interaction = owner.InteractionList.SelectedInteraction;
             if (character?.CharacterType != Character.EmployeeType || interaction == null)
             {
                 InteractionInspection = "従業員と交流を選択してください。";
-                return;
+                return false;
             }
 
             var cells = owner.Matrix.Cells;
             var adoptedCount = 0;
             var issues = new List<string>();
+            var scenes = new List<PackageScene>();
+            var images = new List<byte[]>();
+            var version = GamePackageStorage.FullInteractionVersion;
             try
             {
                 foreach (var cell in cells)
@@ -190,7 +227,11 @@ namespace PromptMatrixStudio.ViewModels
                     if (adoption != null) adoptedCount++;
                     try
                     {
-                        ReadAdoptedImage(key, adoption, out _);
+                        var image = ReadAdoptedImage(key, adoption, out var candidate);
+                        var scene = BuildScene(key, adoption, candidate.Id, version);
+                        GamePackageStorage.ValidateVariants(scene, version);
+                        if (export) images.Add(EncodePng(image));
+                        scenes.Add(scene);
                     }
                     catch (Exception ex) when (ex is FileNotFoundException || ex is DirectoryNotFoundException)
                     {
@@ -202,17 +243,40 @@ namespace PromptMatrixStudio.ViewModels
                     }
                 }
             }
-            catch (InvalidDataException ex)
+            catch (Exception ex) when (IsDataError(ex))
             {
                 InteractionInspection = ex.Message;
-                return;
+                return false;
             }
 
-            var heading = $"{character.Name}／{interaction.Name}：対象 {cells.Count} セル、採用済み {adoptedCount} セル、出力可能 {cells.Count - issues.Count} セル";
-            var details = cells.Count == 0 ? "有効なセルがありません。"
-                : issues.Count == 0 ? "すべての対象セルに採用済みの画像・セリフ・描写文があります。"
-                : string.Join(Environment.NewLine, issues);
-            InteractionInspection = heading + Environment.NewLine + details;
+            var heading = $"{character.Name}／{interaction.Name}：対象 {cells.Count} セル、採用済み {adoptedCount} セル、出力可能 {scenes.Count} セル";
+            if (cells.Count == 0 || issues.Count > 0)
+            {
+                var details = cells.Count == 0 ? "有効なセルがありません。" : string.Join(Environment.NewLine, issues);
+                InteractionInspection = heading + Environment.NewLine + details;
+                return false;
+            }
+
+            try
+            {
+                var package = BuildPackage(version, character, interaction, scenes);
+                if (export)
+                {
+                    if (string.IsNullOrWhiteSpace(OutputDirectory))
+                        throw new InvalidDataException("出力先フォルダーを指定してください。");
+                    LastExportDirectory = GamePackageStorage.ExportInteraction(OutputDirectory, package, images);
+                    OnPropertyChanged(nameof(LastExportDirectory));
+                }
+                else GamePackageStorage.Validate(package);
+                InteractionInspection = heading + Environment.NewLine
+                    + (export ? "この交流をすべて出力しました。" : "すべての対象セルを出力できます。");
+                return true;
+            }
+            catch (Exception ex) when (IsDataError(ex))
+            {
+                InteractionInspection = heading + Environment.NewLine + "交流を出力できません：" + ex.Message;
+                return false;
+            }
         }
 
         private GamePackage BuildPackage(int version, Character character, InteractionType interaction, List<PackageScene> scenes)
@@ -220,7 +284,7 @@ namespace PromptMatrixStudio.ViewModels
             return new GamePackage
             {
                 SchemaVersion = version, RuleVersion = version == 2 ? 1 : 0, DefaultLanguage = "ja",
-                Scope = new PackageScope { Mode = "partial", Cells = scenes.Select(scene => new PackageCell
+                Scope = new PackageScope { Mode = version == GamePackageStorage.FullInteractionVersion ? GamePackageStorage.FullInteractionScope : "partial", Cells = scenes.Select(scene => new PackageCell
                 {
                     CharacterId = character.Id, InteractionId = scene.InteractionId,
                     ActionId = scene.ActionId, ReactionId = scene.ReactionId
@@ -235,7 +299,7 @@ namespace PromptMatrixStudio.ViewModels
                 Interactions = new List<PackageInteraction> { new PackageInteraction
                 {
                     Id = interaction.Id, Name = interaction.Name,
-                    Actions = interaction.Actions.Where(a => a.Enabled && (version == 1 || scenes.Any(s => s.ActionId == a.Id))).Select(a => new PackageLabel { Id = a.Id, Name = a.Label }).ToList(),
+                    Actions = interaction.Actions.Where(a => a.Enabled && (version != 2 || scenes.Any(s => s.ActionId == a.Id))).Select(a => new PackageLabel { Id = a.Id, Name = a.Label }).ToList(),
                     Reactions = interaction.Reactions.Select(r => new PackageLabel { Id = r.Id, Name = r.Label }).ToList()
                 } },
                 Scenes = scenes
@@ -276,7 +340,7 @@ namespace PromptMatrixStudio.ViewModels
                                 CharacterId = character.Id, InteractionId = interaction.Id,
                                 ActionId = actionId, ReactionId = reactionId
                             };
-                            scenes.Add(PrepareScene(key, owner.InteractionText.FindAdoption(key), out var png, includeAlternatives: true));
+                            scenes.Add(PrepareScene(key, owner.InteractionText.FindAdoption(key), out var png, version: 2));
                             images.Add(png);
                             details.Add(label + "：出力可能");
                         }
@@ -317,7 +381,8 @@ namespace PromptMatrixStudio.ViewModels
             + (owner.InteractionList.SelectedInteraction?.Name ?? "未選択") + "／" + (owner.Matrix.SelectedCell?.Label ?? "未選択");
         private static bool IsDataError(Exception ex) => ex is IOException || ex is UnauthorizedAccessException
             || ex is InvalidDataException || ex is JsonException || ex is ArgumentException
-            || ex is FormatException || ex is NotSupportedException || ex is InvalidOperationException || ex is System.Security.SecurityException;
+            || ex is FormatException || ex is NotSupportedException || ex is InvalidOperationException || ex is System.Security.SecurityException
+            || ex is System.Runtime.InteropServices.COMException;
 
         public bool TryCheck()
         {

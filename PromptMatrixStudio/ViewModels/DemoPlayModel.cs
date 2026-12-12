@@ -154,6 +154,8 @@ namespace PromptMatrixStudio.ViewModels
                     throw new InvalidDataException("パッケージのmanifest.jsonを指定してください。");
                 var root = Path.GetDirectoryName(fullPath);
                 var loaded = GamePackageStorage.Load(root);
+                if (loaded.SchemaVersion == GamePackageStorage.FullInteractionVersion)
+                    throw new InvalidDataException("交流全セルのパッケージ（版3）は、現在のデモプレイに対応していません。");
                 package = loaded;
                 packageDirectory = root;
                 LoadedManifestPath = fullPath;
