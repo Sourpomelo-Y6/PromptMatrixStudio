@@ -137,7 +137,7 @@
                     <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Text="{Binding Message}" TextWrapping="Wrap" Margin="0,16,0,0"/>
                 </Grid>
             </TabItem>
-            <TabItem Header="交流Matrix">
+            <TabItem x:Name="MatrixTab" Header="交流Matrix">
                 <Grid Margin="16">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="2*"/><RowDefinition Height="3*"/></Grid.RowDefinitions>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
@@ -528,8 +528,39 @@
                             <Button Content="全有効セルを検査" Command="{Binding DataExport.CheckInteraction}" Padding="12,6" Margin="0,0,8,0"/>
                             <Button Content="この交流をすべて出力" Command="{Binding DataExport.ExportInteraction}" Padding="12,6"/>
                         </WrapPanel>
-                        <TextBox Text="{Binding DataExport.LastExportDirectory, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.Name="直前に出力したパッケージ"/>
                         <TextBlock Text="{Binding DataExport.InteractionInspection}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                        <TextBlock Text="全件出力（版3）" FontSize="18" Margin="0,20,0,8"/>
+                        <WrapPanel>
+                            <Button Content="全件の不足を検査" Command="{Binding DataExport.CheckAll}" Padding="12,6" Margin="0,0,8,0"/>
+                            <Button Content="全件出力" Command="{Binding DataExport.ExportAll}" Padding="12,6"/>
+                        </WrapPanel>
+                        <TextBlock Text="{Binding DataExport.AllInspection}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                        <ListBox ItemsSource="{Binding DataExport.AllIssues}" MaxHeight="280" Margin="0,8,0,0"
+                                 HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 AutomationProperties.Name="全件出力で不足しているセル">
+                            <ListBox.Style>
+                                <Style TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}">
+                                    <Style.Triggers>
+                                        <Trigger Property="HasItems" Value="False">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ListBox.Style>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,3">
+                                        <Button DockPanel.Dock="Right" Content="セルを開く" Click="OpenExportIssue"
+                                                AutomationProperties.Name="{Binding Label, StringFormat={}{0} を開く}" Margin="8,0,0,0" Padding="8,4" VerticalAlignment="Center"/>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Label}" TextWrapping="Wrap"/>
+                                            <TextBlock Text="{Binding Reason}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <TextBox Text="{Binding DataExport.LastExportDirectory, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.Name="直前に出力したパッケージ"/>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

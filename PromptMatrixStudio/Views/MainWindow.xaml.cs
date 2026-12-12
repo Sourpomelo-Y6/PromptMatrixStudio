@@ -26,5 +26,12 @@ namespace PromptMatrixStudio.Views
             InitializeComponent();
             DataContext = model;
         }
+
+        private void OpenExportIssue(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement { DataContext: ViewModels.ExportCellIssue issue }
+                && DataContext is ViewModels.MainWindowModel model && model.DataExport.TryOpenIssue(issue))
+                MatrixTab.IsSelected = true;
+        }
     }
 }

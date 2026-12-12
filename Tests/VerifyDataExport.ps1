@@ -243,6 +243,106 @@ $fullImages[$fullImages.Count-1]=[byte[]](1,2,3)
 Expect-Rejected { [PromptMatrixStudio.Services.GamePackageStorage]::ExportInteraction($badImageRoot,$full,$fullImages) } 'Invalid staged version 3 image prevents publication'
 Assert (@(Get-ChildItem $badImageRoot -Force).Count -eq 0) 'Failed version 3 publish removes its staging folder'
 
+# Exercise an entire library independently of the currently selected participant and interaction.
+[IO.Directory]::Move((Join-Path $RunDirectory 'generated-offline'),(Join-Path $RunDirectory 'generated'))
+$vm.AddCharacter.Execute($null)
+$secondEmployee=$vm.SelectedCharacter
+$secondEmployee.Name='もう一人の従業員'
+$vm.InteractionList.AddInteraction.Execute($null)
+$secondInteraction=$vm.InteractionList.SelectedInteraction
+$secondInteraction.Name='別の交流'
+foreach($item in $secondInteraction.Actions){ $item.Enabled=$item.Id -eq 'move_intensely' }
+$vm.DataExport.OutputDirectory=Join-Path $RunDirectory 'all-exports'
+$allExpected=@{}
+foreach($staff in @($employee,$secondEmployee)){
+ $vm.SelectedCharacter=$staff
+ foreach($type in @($interaction,$secondInteraction)){
+  $vm.InteractionList.SelectedInteraction=$type
+  foreach($cell in $vm.Matrix.Cells){
+   $vm.Matrix.SelectedCell=$cell
+   $cellText=$vm.InteractionText.Current
+   $key="$($staff.Id)/$($type.Id)/$($cell.Action.Id)/$($cell.Reaction.Id)"
+   if($staff -eq $secondEmployee -and $type -eq $secondInteraction -and $cell.Reaction.Id -eq 'confused'){ continue }
+   if($null -eq $cellText.Adoption){
+    $target=$vm.Matrix.CaptureGenerationTarget()
+    $store.SaveImage($target,$validImage)
+    $cellText.Dialogues[0].Text="セリフ $($staff.Name)・$($type.Name)・$($cell.Label)"
+    $cellText.Narration="描写 $($cell.Label)"
+    $vm.ImageGallery.Refresh()
+    if(-not $vm.ImageGallery.TryAdopt()){ throw "Could not adopt library fixture $key" }
+   }
+   $allExpected[$key]=$cellText.Adoption
+  }
+ }
+}
+$vm.SelectedCharacter=$employee
+$vm.InteractionList.SelectedInteraction=$interaction
+$vm.DataExport.CheckAll.Execute($null)
+Assert ($vm.DataExport.AllInspection -match '従業員 2 人・交流 2 種類.*対象 36 セル、採用済み 35 セル、出力可能 35 セル' -and $vm.DataExport.AllIssues.Count -eq 1 -and $vm.DataExport.AllIssues[0].Label -eq 'もう一人の従業員／別の交流／激しく動かす × 戸惑い' -and $vm.DataExport.AllIssues[0].Reason -match '未採用') 'Library inspection lists the missing cell outside the current selection'
+Assert ($vm.SelectedCharacter -eq $employee -and $vm.InteractionList.SelectedInteraction -eq $interaction) 'Library inspection preserves the selection'
+$vm.DataExport.ExportAll.Execute($null)
+Assert (-not (Test-Path $vm.DataExport.OutputDirectory) -and $vm.DataExport.LastExportDirectory -eq $fullDir) 'Incomplete library publishes nothing and preserves the previous output reference'
+
+function Find-ExportButton($visual,[string]$caption){
+ if($visual -is [System.Windows.Controls.Button] -and $visual.Content -ceq $caption){ return $visual }
+ for($index=0; $index -lt [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($visual); $index++){
+  $button=Find-ExportButton ([System.Windows.Media.VisualTreeHelper]::GetChild($visual,$index)) $caption
+  if($null -ne $button){ return $button }
+ }
+}
+$window=[PromptMatrixStudio.Views.MainWindow]::new($vm)
+$panel=$window.Content
+$tabs=$panel.Children | Where-Object {$_ -is [System.Windows.Controls.TabControl]} | Select-Object -First 1
+$tabs.SelectedItem=$tabs.Items | Where-Object Header -eq 'データ出力'
+$panel.Measure([System.Windows.Size]::new(1450,1100)); $panel.Arrange([System.Windows.Rect]::new(0,0,1450,1100)); $panel.UpdateLayout()
+$window.Dispatcher.Invoke([Action]{},[System.Windows.Threading.DispatcherPriority]::ApplicationIdle)
+$issueButton=Find-ExportButton $panel 'セルを開く'
+Assert ($null -ne $issueButton) 'Library issue shows its navigation button'
+$onClick=[System.Windows.Controls.Primitives.ButtonBase].GetMethod('OnClick',[Reflection.BindingFlags]'Instance,NonPublic')
+$onClick.Invoke($issueButton,@())
+Assert ($tabs.SelectedItem.Header -eq '交流Matrix' -and $vm.SelectedCharacter -eq $secondEmployee -and $vm.InteractionList.SelectedInteraction -eq $secondInteraction -and $vm.Matrix.SelectedCell.Action.Id -eq 'move_intensely' -and $vm.Matrix.SelectedCell.Reaction.Id -eq 'confused') 'Issue button opens the exact employee, interaction and cell'
+$window.Close()
+
+$target=$vm.Matrix.CaptureGenerationTarget()
+$store.SaveImage($target,$validImage)
+$missingImage=$store.ImagePath($target)
+$cellText=$vm.InteractionText.Current
+$cellText.Dialogues[0].Text='補完したセリフ'
+$cellText.Narration='補完した描写'
+$vm.ImageGallery.Refresh()
+Assert ($vm.ImageGallery.TryAdopt()) 'Previously missing cell is adopted'
+$allExpected["$($secondEmployee.Id)/$($secondInteraction.Id)/move_intensely/confused"]=$cellText.Adoption
+$vm.SelectedCharacter=$customer
+$vm.InteractionList.SelectedInteraction=$null
+Assert ($vm.DataExport.TryPrepareAll($false) -and $vm.DataExport.AllIssues.Count -eq 0 -and -not (Test-Path $vm.DataExport.OutputDirectory)) 'Complete library checks successfully without an employee or interaction selected'
+[IO.File]::Move($missingImage,"$missingImage.off")
+try {
+ Assert (-not $vm.DataExport.TryPrepareAll($true) -and $vm.DataExport.AllInspection -match '採用済み 36 セル、出力可能 35 セル' -and $vm.DataExport.AllIssues[0].Reason -match '採用画像のファイルが見つかりません' -and -not (Test-Path $vm.DataExport.OutputDirectory)) 'Library export rechecks images before creating its output'
+} finally { [IO.File]::Move("$missingImage.off",$missingImage) }
+$vm.DataExport.ExportAll.Execute($null)
+$allFolder=$vm.DataExport.LastExportDirectory
+Assert ((Split-Path $allFolder -Leaf) -like 'all-*' -and $vm.DataExport.AllInspection -match '全件を出力しました') 'Library command publishes one all-scope folder'
+$allMoved=Join-Path $RunDirectory 'moved-library'
+[IO.Directory]::Move($allFolder,$allMoved)
+[IO.Directory]::Move((Join-Path $RunDirectory 'generated'),(Join-Path $RunDirectory 'generated-offline'))
+$library=[PromptMatrixStudio.Services.GamePackageStorage]::Load($allMoved)
+Assert ($library.SchemaVersion -eq 3 -and $library.Scope.Mode -eq 'all' -and $library.Interactions.Count -eq 2 -and $library.Characters.Count -eq 3 -and $library.Scope.Cells.Count -eq 36 -and $library.Scenes.Count -eq 36 -and @(Get-ChildItem (Join-Path $allMoved 'images') -File).Count -eq 36) 'Moved library loads all 36 cells plus participant definitions without authoring files'
+foreach($entry in $library.Scenes){
+ $key="$($entry.CharacterId)/$($entry.InteractionId)/$($entry.ActionId)/$($entry.ReactionId)"
+ $snapshot=$allExpected[$key]
+ if($null -eq $snapshot -or $entry.Variants[0].Id -ne $snapshot.CandidateId -or $entry.Variants[0].Dialogue['ja'] -ne $snapshot.Dialogue -or $entry.Variants[0].Narration['ja'] -ne $snapshot.Narration){ throw "Wrong library cell or adoption: $key" }
+}
+Assert ($library.Scenes.Count -eq $allExpected.Count) 'Every library cell retained its adopted candidate and text'
+$libraryThree=$library.Scenes | Where-Object { $_.CharacterId -eq $employee.Id -and $_.InteractionId -eq $interaction.Id -and $_.ActionId -eq 'start' -and $_.ReactionId -eq 'normal' }
+Assert ($libraryThree.Variants.Count -eq 3 -and $libraryThree.Variants[2].PlayerDialogue['ja'] -eq 'プレイヤー 3') 'Library preserves all three adopted text variants'
+$library.Scenes.RemoveAt(0)
+$library.Scope.Cells.RemoveAt(0)
+Expect-Rejected { [PromptMatrixStudio.Services.GamePackageStorage]::Validate($library) } 'Library mode rejects a cell missing from both scope and scenes'
+$library=[PromptMatrixStudio.Services.GamePackageStorage]::Load($allMoved)
+$library.Scenes[0].CharacterId=$customer.Id
+$library.Scope.Cells[0].CharacterId=$customer.Id
+Expect-Rejected { [PromptMatrixStudio.Services.GamePackageStorage]::Validate($library) } 'A customer cell cannot replace a required employee cell'
+
 $report=[ordered]@{ configuration='Debug'; checks=$checks; count=$checks.Count; allPassed=$true; runDirectory=$RunDirectory }
 [IO.File]::WriteAllText((Join-Path $RunDirectory 'verification-report.json'),($report|ConvertTo-Json -Depth 10))
 $report | ConvertTo-Json -Depth 10

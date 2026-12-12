@@ -222,12 +222,15 @@ namespace PromptMatrixStudio.ViewModels
             var previous = SelectedCell;
             Cells.Clear();
             if (interaction != null)
-                foreach (var action in interaction.Actions.Where(a => a.Enabled))
-                    foreach (var reaction in interaction.Reactions)
-                        Cells.Add(new MatrixCell(action, reaction));
+                foreach (var cell in EnabledCells(interaction)) Cells.Add(cell);
             SelectedCell = Cells.FirstOrDefault(c => c.Action == previous?.Action && c.Reaction == previous?.Reaction)
                 ?? Cells.FirstOrDefault();
         }
+        internal static IEnumerable<MatrixCell> EnabledCells(InteractionType interaction) =>
+            from action in interaction.Actions
+            where action.Enabled
+            from reaction in interaction.Reactions
+            select new MatrixCell(action, reaction);
         private void RefreshPrompt() => OnPropertyChanged(nameof(CombinedPrompt));
     }
 }

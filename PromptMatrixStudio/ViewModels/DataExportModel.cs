@@ -12,6 +12,20 @@ using System.Windows.Media.Imaging;
 
 namespace PromptMatrixStudio.ViewModels
 {
+    public class ExportCellIssue
+    {
+        internal PackageCell Cell { get; }
+        public string Label { get; }
+        public string Reason { get; }
+
+        internal ExportCellIssue(PackageCell cell, string label, string reason)
+        {
+            Cell = cell;
+            Label = label;
+            Reason = reason;
+        }
+    }
+
     public class DataExportModel : ObservableObject
     {
         private const string InspectInteractionPrompt = "従業員と交流を選択して検査してください。";
@@ -34,6 +48,10 @@ namespace PromptMatrixStudio.ViewModels
         public ICommand ExportNormalPlay { get; }
         public ICommand CheckInteraction { get; }
         public ICommand ExportInteraction { get; }
+        public ICommand CheckAll { get; }
+        public ICommand ExportAll { get; }
+        public string AllInspection { get; private set; } = "全従業員・全交流の有効セルを検査します。";
+        public IReadOnlyList<ExportCellIssue> AllIssues { get; private set; } = Array.Empty<ExportCellIssue>();
         public string InteractionInspection
         {
             get => interactionInspection;
@@ -77,6 +95,8 @@ namespace PromptMatrixStudio.ViewModels
             ExportNormalPlay = new RelayCommand(() => TryPrepareNormalPlay(true));
             CheckInteraction = new RelayCommand(() => TryPrepareInteraction(false));
             ExportInteraction = new RelayCommand(() => TryPrepareInteraction(true));
+            CheckAll = new RelayCommand(() => TryPrepareAll(false));
+            ExportAll = new RelayCommand(() => TryPrepareAll(true));
             owner.Matrix.Cells.CollectionChanged += (_, _) => InteractionInspection = InspectInteractionPrompt;
             owner.InteractionText.PropertyChanged += (sender, args) =>
             {
@@ -124,7 +144,7 @@ namespace PromptMatrixStudio.ViewModels
                 ActionId = current.ActionId, ReactionId = current.ReactionId
             };
             var scene = PrepareScene(key, current.Adoption, out png);
-            var package = BuildPackage(1, character, interaction, new List<PackageScene> { scene });
+            var package = BuildPackage(1, new[] { interaction }, new List<PackageScene> { scene });
             GamePackageStorage.Validate(package);
             return package;
         }
@@ -138,12 +158,16 @@ namespace PromptMatrixStudio.ViewModels
 
         private static byte[] EncodePng(BitmapImage image)
         {
-            // Normalize the copied asset to PNG and release the source before publishing the package.
+            using var stream = new MemoryStream();
+            SavePng(image, stream);
+            return stream.ToArray();
+        }
+
+        private static void SavePng(BitmapImage image, Stream output)
+        {
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(image));
-            using var stream = new MemoryStream();
-            encoder.Save(stream);
-            return stream.ToArray();
+            encoder.Save(output);
         }
 
         private static PackageScene BuildScene(PackageCell key, AdoptedScene adoption, string candidateId, int version)
@@ -185,16 +209,22 @@ namespace PromptMatrixStudio.ViewModels
             };
         }
 
-        private BitmapImage ReadAdoptedImage(PackageCell key, AdoptedScene adoption, out GenerationCandidate candidate)
+        private GenerationCandidate FindAdoptedCandidate(PackageCell key, AdoptedScene adoption)
         {
             if (adoption == null) throw new InvalidDataException("未採用です。生成画像一覧で画像と文章を採用してください。");
             if (string.IsNullOrWhiteSpace(adoption.Dialogue) || string.IsNullOrWhiteSpace(adoption.Narration))
                 throw new InvalidDataException("採用済みのセリフまたは描写文が不足しています。");
-            candidate = storage.Load(adoption.CandidateId) ?? throw new InvalidDataException("採用画像の候補データが見つかりません。");
+            var candidate = storage.Load(adoption.CandidateId) ?? throw new InvalidDataException("採用画像の候補データが見つかりません。");
             if (candidate.Status != "Completed" || candidate.CharacterId != key.CharacterId
                 || candidate.InteractionId != key.InteractionId || candidate.ActionId != key.ActionId
                 || candidate.ReactionId != key.ReactionId)
                 throw new InvalidDataException("採用画像と選択セルの4つのID、または完了状態が一致しません。");
+            return candidate;
+        }
+
+        private BitmapImage ReadAdoptedImage(PackageCell key, AdoptedScene adoption, out GenerationCandidate candidate)
+        {
+            candidate = FindAdoptedCandidate(key, adoption);
             return GamePackageStorage.ReadImage(storage.ImagePath(candidate));
         }
 
@@ -208,85 +238,162 @@ namespace PromptMatrixStudio.ViewModels
                 return false;
             }
 
-            var cells = owner.Matrix.Cells;
+            return TryPrepareComplete(new[] { character }, new[] { interaction }, all: false, export);
+        }
+
+        public bool TryPrepareAll(bool export)
+        {
+            var employees = owner.Characters.Where(c => c.CharacterType == Character.EmployeeType).ToArray();
+            var interactions = owner.InteractionList.Interactions.ToArray();
+            if (employees.Length == 0 || interactions.Length == 0)
+            {
+                SetCompleteInspection(true, "全件出力には従業員と交流を1件以上登録してください。", Array.Empty<ExportCellIssue>());
+                return false;
+            }
+            return TryPrepareComplete(employees, interactions, all: true, export);
+        }
+
+        internal bool TryOpenIssue(ExportCellIssue issue)
+        {
+            var key = issue.Cell;
+            var employee = owner.Characters.FirstOrDefault(c => c.Id == key.CharacterId && c.CharacterType == Character.EmployeeType);
+            var interaction = owner.InteractionList.Interactions.FirstOrDefault(i => i.Id == key.InteractionId);
+            if (employee == null || interaction == null || !MatrixModel.EnabledCells(interaction)
+                .Any(c => c.Action.Id == key.ActionId && c.Reaction.Id == key.ReactionId))
+            {
+                AllInspection = "対象セルが変更されました。全件を再検査してください。";
+                OnPropertyChanged(nameof(AllInspection));
+                return false;
+            }
+
+            owner.SelectedCharacter = employee;
+            owner.InteractionList.SelectedInteraction = interaction;
+            owner.Matrix.SelectedCell = owner.Matrix.Cells.First(c => c.Action.Id == key.ActionId && c.Reaction.Id == key.ReactionId);
+            return true;
+        }
+
+        private void SetCompleteInspection(bool all, string status, IReadOnlyList<ExportCellIssue> issues)
+        {
+            if (all)
+            {
+                AllInspection = status;
+                AllIssues = issues;
+                OnPropertyChanged(nameof(AllInspection));
+                OnPropertyChanged(nameof(AllIssues));
+            }
+            else
+            {
+                InteractionInspection = issues.Count == 0 ? status : status + Environment.NewLine
+                    + string.Join(Environment.NewLine, issues.Select(issue => issue.Label + "：" + issue.Reason));
+            }
+        }
+
+        private bool TryPrepareComplete(IReadOnlyList<Character> employees, IReadOnlyList<InteractionType> interactions,
+            bool all, bool export)
+        {
+            var targetCount = 0;
             var adoptedCount = 0;
-            var issues = new List<string>();
+            var issues = new List<ExportCellIssue>();
             var scenes = new List<PackageScene>();
-            var images = new List<byte[]>();
+            var images = new List<(string Path, string Label)>();
             var version = GamePackageStorage.FullInteractionVersion;
+            var scope = all ? GamePackageStorage.AllInteractionsScope : GamePackageStorage.FullInteractionScope;
+            var heading = all ? $"全件（従業員 {employees.Count} 人・交流 {interactions.Count} 種類）"
+                : employees[0].Name + "／" + interactions[0].Name;
             try
             {
-                foreach (var cell in cells)
+                var targets = from employee in employees
+                              from interaction in interactions
+                              from cell in MatrixModel.EnabledCells(interaction)
+                              select (employee, interaction, cell);
+                foreach (var (employee, interaction, cell) in targets)
                 {
+                    targetCount++;
+                    var label = all ? employee.Name + "／" + interaction.Name + "／" + cell.Label : cell.Label;
                     var key = new PackageCell
                     {
-                        CharacterId = character.Id, InteractionId = interaction.Id,
+                        CharacterId = employee.Id, InteractionId = interaction.Id,
                         ActionId = cell.Action.Id, ReactionId = cell.Reaction.Id
                     };
                     var adoption = owner.InteractionText.FindAdoption(key);
                     if (adoption != null) adoptedCount++;
                     try
                     {
-                        var image = ReadAdoptedImage(key, adoption, out var candidate);
+                        var candidate = FindAdoptedCandidate(key, adoption);
+                        var path = storage.ImagePath(candidate);
+                        GamePackageStorage.ReadImage(path);
                         var scene = BuildScene(key, adoption, candidate.Id, version);
                         GamePackageStorage.ValidateVariants(scene, version);
-                        if (export) images.Add(EncodePng(image));
+                        if (export) images.Add((path, label));
                         scenes.Add(scene);
                     }
                     catch (Exception ex) when (ex is FileNotFoundException || ex is DirectoryNotFoundException)
                     {
-                        issues.Add(cell.Label + "：採用画像のファイルが見つかりません。");
+                        issues.Add(new ExportCellIssue(key, label, "採用画像のファイルが見つかりません。"));
                     }
                     catch (Exception ex) when (IsDataError(ex))
                     {
-                        issues.Add(cell.Label + "：" + ex.Message);
+                        issues.Add(new ExportCellIssue(key, label, ex.Message));
                     }
                 }
             }
             catch (Exception ex) when (IsDataError(ex))
             {
-                InteractionInspection = ex.Message;
+                SetCompleteInspection(all, ex.Message, issues);
                 return false;
             }
 
-            var heading = $"{character.Name}／{interaction.Name}：対象 {cells.Count} セル、採用済み {adoptedCount} セル、出力可能 {scenes.Count} セル";
-            if (cells.Count == 0 || issues.Count > 0)
+            heading += $"：対象 {targetCount} セル、採用済み {adoptedCount} セル、出力可能 {scenes.Count} セル";
+            if (targetCount == 0 || issues.Count > 0)
             {
-                var details = cells.Count == 0 ? "有効なセルがありません。" : string.Join(Environment.NewLine, issues);
-                InteractionInspection = heading + Environment.NewLine + details;
+                var status = targetCount == 0 ? heading + Environment.NewLine + "有効なセルがありません。" : heading;
+                SetCompleteInspection(all, status, issues);
                 return false;
             }
 
             try
             {
-                var package = BuildPackage(version, character, interaction, scenes);
+                var package = BuildPackage(version, interactions, scenes, scope);
                 if (export)
                 {
                     if (string.IsNullOrWhiteSpace(OutputDirectory))
                         throw new InvalidDataException("出力先フォルダーを指定してください。");
-                    LastExportDirectory = GamePackageStorage.ExportInteraction(OutputDirectory, package, images);
+                    LastExportDirectory = GamePackageStorage.ExportComplete(OutputDirectory, package, (index, destination) =>
+                    {
+                        var source = images[index];
+                        try
+                        {
+                            var image = GamePackageStorage.ReadImage(source.Path);
+                            using var output = File.Create(destination);
+                            SavePng(image, output);
+                        }
+                        catch (Exception ex) when (IsDataError(ex))
+                        {
+                            throw new InvalidDataException(source.Label + "：" + ex.Message, ex);
+                        }
+                    });
                     OnPropertyChanged(nameof(LastExportDirectory));
                 }
                 else GamePackageStorage.Validate(package);
-                InteractionInspection = heading + Environment.NewLine
-                    + (export ? "この交流をすべて出力しました。" : "すべての対象セルを出力できます。");
+                var status = export ? (all ? "全件を出力しました。" : "この交流をすべて出力しました。") : "すべての対象セルを出力できます。";
+                SetCompleteInspection(all, heading + Environment.NewLine + status, issues);
                 return true;
             }
             catch (Exception ex) when (IsDataError(ex))
             {
-                InteractionInspection = heading + Environment.NewLine + "交流を出力できません：" + ex.Message;
+                SetCompleteInspection(all, heading + Environment.NewLine + "出力できません：" + ex.Message, issues);
                 return false;
             }
         }
 
-        private GamePackage BuildPackage(int version, Character character, InteractionType interaction, List<PackageScene> scenes)
+        private GamePackage BuildPackage(int version, IEnumerable<InteractionType> interactions, List<PackageScene> scenes, string scope = "partial")
         {
             return new GamePackage
             {
                 SchemaVersion = version, RuleVersion = version == 2 ? 1 : 0, DefaultLanguage = "ja",
-                Scope = new PackageScope { Mode = version == GamePackageStorage.FullInteractionVersion ? GamePackageStorage.FullInteractionScope : "partial", Cells = scenes.Select(scene => new PackageCell
+                Scope = new PackageScope { Mode = scope, Cells = scenes.Select(scene => new PackageCell
                 {
-                    CharacterId = character.Id, InteractionId = scene.InteractionId,
+                    CharacterId = scene.CharacterId, InteractionId = scene.InteractionId,
                     ActionId = scene.ActionId, ReactionId = scene.ReactionId
                 }).ToList() },
                 // Include participants and their preferences, but no authoring prompts or history.
@@ -296,12 +403,12 @@ namespace PromptMatrixStudio.ViewModels
                     Id = c.Id, Name = c.Name, CharacterType = c.CharacterType,
                     FeatureIds = c.FeatureIds?.ToList(), PreferredFeatureIds = c.PreferredFeatureIds?.ToList()
                 }).ToList(),
-                Interactions = new List<PackageInteraction> { new PackageInteraction
+                Interactions = interactions.Select(interaction => new PackageInteraction
                 {
                     Id = interaction.Id, Name = interaction.Name,
                     Actions = interaction.Actions.Where(a => a.Enabled && (version != 2 || scenes.Any(s => s.ActionId == a.Id))).Select(a => new PackageLabel { Id = a.Id, Name = a.Label }).ToList(),
                     Reactions = interaction.Reactions.Select(r => new PackageLabel { Id = r.Id, Name = r.Label }).ToList()
-                } },
+                }).ToList(),
                 Scenes = scenes
             };
         }
@@ -358,7 +465,7 @@ namespace PromptMatrixStudio.ViewModels
                     Message = heading + "：必要な素材が不足しています。" + listing;
                     return false;
                 }
-                var package = BuildPackage(2, character, interaction, scenes);
+                var package = BuildPackage(2, new[] { interaction }, scenes);
                 GamePackageStorage.Validate(package);
                 if (export)
                 {
