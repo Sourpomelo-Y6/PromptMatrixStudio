@@ -28,6 +28,20 @@ namespace PromptMatrixStudio.ViewModels
         public ICommand ChooseDirectory { get; }
         public ICommand CheckData { get; }
         public ICommand ExportCell { get; }
+        public ICommand CheckNormalPlay { get; }
+        public ICommand ExportNormalPlay { get; }
+        private bool includeMatchPartner = true;
+        private bool includeMoveIntensely = true;
+        public bool IncludeMatchPartner
+        {
+            get => includeMatchPartner;
+            set { includeMatchPartner = value; OnPropertyChanged(); }
+        }
+        public bool IncludeMoveIntensely
+        {
+            get => includeMoveIntensely;
+            set { includeMoveIntensely = value; OnPropertyChanged(); }
+        }
 
         public DataExportModel(MainWindowModel owner, string candidateDirectory)
         {
@@ -45,6 +59,8 @@ namespace PromptMatrixStudio.ViewModels
             });
             CheckData = new RelayCommand(() => TryCheck());
             ExportCell = new RelayCommand(() => TryExport());
+            CheckNormalPlay = new RelayCommand(() => TryPrepareNormalPlay(false));
+            ExportNormalPlay = new RelayCommand(() => TryPrepareNormalPlay(true));
             owner.InteractionText.PropertyChanged += (sender, args) =>
             {
                 if (args.PropertyName == nameof(InteractionTextModel.Current)) BindCurrent();
@@ -83,21 +99,36 @@ namespace PromptMatrixStudio.ViewModels
                 || current.ActionId != cell.Action.Id || current.ReactionId != cell.Reaction.Id
                 || !interaction.Actions.Any(a => a.Id == cell.Action.Id && a.Enabled))
                 throw new InvalidDataException("選択セルと登録データが一致しません。交流Matrixで選び直してください。");
-            var adoption = current.Adoption ?? throw new InvalidDataException("このセルは未採用です。生成画像一覧で画像と文章を採用してください。");
+            var key = new PackageCell
+            {
+                CharacterId = current.CharacterId, InteractionId = current.InteractionId,
+                ActionId = current.ActionId, ReactionId = current.ReactionId
+            };
+            var scene = PrepareScene(key, current.Adoption, out png);
+            var package = BuildPackage(1, character, interaction, new List<PackageScene> { scene });
+            GamePackageStorage.Validate(package);
+            return package;
+        }
+
+        private PackageScene PrepareScene(PackageCell key, AdoptedScene adoption, out byte[] png)
+        {
+            if (adoption == null) throw new InvalidDataException("未採用です。生成画像一覧で画像と文章を採用してください。");
+            if (string.IsNullOrWhiteSpace(adoption.Dialogue) || string.IsNullOrWhiteSpace(adoption.Narration))
+                throw new InvalidDataException("採用済みのセリフまたは描写文が不足しています。");
             var candidate = storage.Load(adoption.CandidateId) ?? throw new InvalidDataException("採用画像の候補データが見つかりません。");
-            if (candidate.Status != "Completed" || candidate.CharacterId != current.CharacterId
-                || candidate.InteractionId != current.InteractionId || candidate.ActionId != current.ActionId
-                || candidate.ReactionId != current.ReactionId)
+            if (candidate.Status != "Completed" || candidate.CharacterId != key.CharacterId
+                || candidate.InteractionId != key.InteractionId || candidate.ActionId != key.ActionId
+                || candidate.ReactionId != key.ReactionId)
                 throw new InvalidDataException("採用画像と選択セルの4つのID、または完了状態が一致しません。");
             var image = GamePackageStorage.ReadImage(storage.ImagePath(candidate));
             // Normalize the copied asset to PNG and release the source before publishing the package.
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(image));
             using (var stream = new MemoryStream()) { encoder.Save(stream); png = stream.ToArray(); }
-            var scene = new PackageScene
+            return new PackageScene
             {
-                CharacterId = current.CharacterId, InteractionId = current.InteractionId,
-                ActionId = current.ActionId, ReactionId = current.ReactionId,
+                CharacterId = key.CharacterId, InteractionId = key.InteractionId,
+                ActionId = key.ActionId, ReactionId = key.ReactionId,
                 Variants = new List<PackageVariant> { new PackageVariant
                 {
                     Id = candidate.Id, Image = "images/image.png",
@@ -105,14 +136,18 @@ namespace PromptMatrixStudio.ViewModels
                     Narration = new Dictionary<string, string> { ["ja"] = adoption.Narration }
                 } }
             };
-            var package = new GamePackage
+        }
+
+        private GamePackage BuildPackage(int version, Character character, InteractionType interaction, List<PackageScene> scenes)
+        {
+            return new GamePackage
             {
-                SchemaVersion = 1, DefaultLanguage = "ja",
-                Scope = new PackageScope { Mode = "partial", Cells = new List<PackageCell> { new PackageCell
+                SchemaVersion = version, RuleVersion = version == 2 ? 1 : 0, DefaultLanguage = "ja",
+                Scope = new PackageScope { Mode = "partial", Cells = scenes.Select(scene => new PackageCell
                 {
-                    CharacterId = scene.CharacterId, InteractionId = scene.InteractionId,
+                    CharacterId = character.Id, InteractionId = scene.InteractionId,
                     ActionId = scene.ActionId, ReactionId = scene.ReactionId
-                } } },
+                }).ToList() },
                 // Include participants and their preferences, but no authoring prompts or history.
                 Features = owner.FeatureList.Features.Select(f => new PackageFeature { Id = f.Id, Name = f.Name }).ToList(),
                 Characters = owner.Characters.Select(c => new PackageCharacter
@@ -123,13 +158,82 @@ namespace PromptMatrixStudio.ViewModels
                 Interactions = new List<PackageInteraction> { new PackageInteraction
                 {
                     Id = interaction.Id, Name = interaction.Name,
-                    Actions = interaction.Actions.Where(a => a.Enabled).Select(a => new PackageLabel { Id = a.Id, Name = a.Label }).ToList(),
+                    Actions = interaction.Actions.Where(a => a.Enabled && (version == 1 || scenes.Any(s => s.ActionId == a.Id))).Select(a => new PackageLabel { Id = a.Id, Name = a.Label }).ToList(),
                     Reactions = interaction.Reactions.Select(r => new PackageLabel { Id = r.Id, Name = r.Label }).ToList()
                 } },
-                Scenes = new List<PackageScene> { scene }
+                Scenes = scenes
             };
-            GamePackageStorage.Validate(package);
-            return package;
+        }
+
+        public bool TryPrepareNormalPlay(bool export)
+        {
+            var details = new List<string>();
+            try
+            {
+                var character = owner.SelectedCharacter;
+                var interaction = owner.InteractionList.SelectedInteraction;
+                if (character?.CharacterType != Character.EmployeeType || interaction == null)
+                    throw new InvalidDataException("従業員と交流を選択してください。");
+                var actions = new List<string>();
+                if (IncludeMatchPartner) actions.Add("match_partner");
+                if (IncludeMoveIntensely) actions.Add("move_intensely");
+                if (actions.Count == 0) throw new InvalidDataException("出力する行動を選択してください。");
+
+                var scenes = new List<PackageScene>();
+                var images = new List<byte[]>();
+                foreach (var actionId in actions)
+                {
+                    var action = interaction.Actions.FirstOrDefault(a => a.Id == actionId);
+                    var actionLabel = new InteractionAction { Id = actionId }.Label;
+                    // Rule version 1 gives both reactions positive weight for either action.
+                    foreach (var reactionId in new[] { "normal", "confused" })
+                    {
+                        var label = actionLabel + " × " + new InteractionReaction { Id = reactionId }.Label;
+                        try
+                        {
+                            if (action?.Enabled != true) throw new InvalidDataException("この行動は交流で有効になっていません。");
+                            if (!interaction.Reactions.Any(r => r.Id == reactionId))
+                                throw new InvalidDataException("この反応は交流に登録されていません。");
+                            var key = new PackageCell
+                            {
+                                CharacterId = character.Id, InteractionId = interaction.Id,
+                                ActionId = actionId, ReactionId = reactionId
+                            };
+                            scenes.Add(PrepareScene(key, owner.InteractionText.FindAdoption(key), out var png));
+                            images.Add(png);
+                            details.Add(label + "：出力可能");
+                        }
+                        catch (Exception ex) when (IsDataError(ex))
+                        {
+                            details.Add(label + "：" + ex.Message);
+                        }
+                    }
+                }
+
+                var heading = character.Name + "／" + interaction.Name;
+                var listing = Environment.NewLine + string.Join(Environment.NewLine, details);
+                if (scenes.Count != details.Count)
+                {
+                    Message = heading + "：必要な素材が不足しています。" + listing;
+                    return false;
+                }
+                var package = BuildPackage(2, character, interaction, scenes);
+                GamePackageStorage.Validate(package);
+                if (export)
+                {
+                    if (string.IsNullOrWhiteSpace(OutputDirectory))
+                        throw new InvalidDataException("出力先フォルダーを指定してください。");
+                    LastExportDirectory = GamePackageStorage.ExportNormalPlay(OutputDirectory, package, images);
+                    OnPropertyChanged(nameof(LastExportDirectory));
+                }
+                Message = heading + (export ? "：通常交流を出力しました。" : "：通常交流を出力できます。") + listing;
+                return true;
+            }
+            catch (Exception ex) when (IsDataError(ex))
+            {
+                Message = "通常交流：" + ex.Message;
+                return false;
+            }
         }
 
         private string CellDescription => (owner.SelectedCharacter?.Name ?? "未選択") + "／"

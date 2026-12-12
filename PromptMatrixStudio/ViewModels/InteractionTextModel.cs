@@ -73,6 +73,12 @@ namespace PromptMatrixStudio.ViewModels
             return entries.TryGetValue(key, out var entry) ? entry.PromptSettings : new CellPromptSettings();
         }
 
+        public AdoptedScene FindAdoption(PackageCell cell)
+        {
+            if (loadFailed) throw new InvalidDataException("文章データの読込エラーを解消してください。");
+            return entries.TryGetValue(cell.Key, out var entry) ? entry.Adoption : null;
+        }
+
         private static string Key(CellText entry) => JsonSerializer.Serialize(new[] { entry.CharacterId, entry.InteractionId, entry.ActionId, entry.ReactionId });
         private void SelectionChanged(object sender, PropertyChangedEventArgs e)
         {

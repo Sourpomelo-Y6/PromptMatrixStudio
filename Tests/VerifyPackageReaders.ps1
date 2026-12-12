@@ -3,40 +3,99 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $root = Join-Path $repo ('TestResults/PackageReaders-' + [guid]::NewGuid().ToString('N'))
 & (Join-Path $PSScriptRoot 'PrepareUnityFixture.ps1') -RunDirectory $root | Out-Null
-$version1 = Get-Content (Join-Path $root 'moved-package/manifest.json') -Raw
-$package = $version1 | ConvertFrom-Json -AsHashtable
-$originalScene = $package.scenes[0]
-$package.schema_version = 2
-$package.rule_version = 1
-$package.scenes = @()
-$package.scope.cells = @()
-$images = Join-Path $root 'ordered/images'
-New-Item -ItemType Directory -Force $images | Out-Null
+$sourceRoot = Join-Path $root 'normal-authoring'
+New-Item -ItemType Directory -Force $sourceRoot | Out-Null
+$vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new((Join-Path $sourceRoot 'characters.json'))
+$vm.AddCharacter.Execute($null)
+$employee = $vm.SelectedCharacter
+$employee.Name = '通常交流の担当'
+$vm.AddCharacter.Execute($null)
+$vm.SelectedCharacter.CharacterType = 'customer_or_player'
+$vm.SelectedCharacter = $employee
+$vm.InteractionList.AddInteraction.Execute($null)
+$interaction = $vm.InteractionList.SelectedInteraction
+$interaction.Name = 'お茶を注ぐ'
+$store = [PromptMatrixStudio.Services.CandidateStorage]::new((Join-Path $sourceRoot 'generated'))
+$export = $vm.DataExport
+$export.OutputDirectory = Join-Path $root 'normal-exports'
+function Assert-Export([bool]$condition, [string]$description) {
+    if (-not $condition) { throw "${description}: $($export.Message)" }
+}
+Assert-Export (-not $export.TryPrepareNormalPlay($true) -and
+    ([regex]::Matches($export.Message, '未採用です').Count -eq 4) -and
+    -not (Test-Path -LiteralPath $export.OutputDirectory)) 'Unadopted cells prevent publication'
+
+$expected = @{}
+$dimensions = 2
 Add-Type -AssemblyName System.Drawing
 foreach ($action in @('match_partner', 'move_intensely')) {
     foreach ($reaction in @('normal', 'confused')) {
+        $vm.Matrix.SelectedCell = @($vm.Matrix.Cells | Where-Object { $_.Action.Id -eq $action -and $_.Reaction.Id -eq $reaction })[0]
+        $candidate = $vm.Matrix.CaptureGenerationTarget()
         $name = "$action-$reaction"
-        $cell = [ordered]@{
-            character_id = $originalScene.character_id
-            interaction_type_id = $originalScene.interaction_type_id
-            action_id = $action
-            reaction_id = $reaction
+        $dimensions++
+        $image = [Drawing.Bitmap]::new($dimensions, 2)
+        $memory = [IO.MemoryStream]::new()
+        try {
+            $image.Save($memory, [Drawing.Imaging.ImageFormat]::Png)
+            $store.SaveImage($candidate, $memory.ToArray())
         }
-        $variant = [ordered]@{
-            id = $name
-            image = "images/$name.png"
-            dialogue = @{ja = "セリフ $name"}
-            narration = @{ja = "描写 $name"}
-        }
-        $scene = [ordered]@{}
-        foreach ($field in $cell.Keys) { $scene[$field] = $cell[$field] }
-        $scene.variants = @($variant)
-        $package.scope.cells += $cell
-        $package.scenes += $scene
-        $image = [Drawing.Bitmap]::new(2 + $package.scenes.Count, 2)
-        try { $image.Save((Join-Path $images "$name.png"), [Drawing.Imaging.ImageFormat]::Png) }
-        finally { $image.Dispose() }
+        finally { $memory.Dispose(); $image.Dispose() }
+        $text = $vm.InteractionText.Current
+        $text.Dialogues[0].Text = "採用セリフ $name"
+        $text.Narration = "採用描写 $name"
+        $vm.ImageGallery.Refresh()
+        Assert-Export ($vm.ImageGallery.TryAdopt()) "Adoption of $name"
+        $expected[$name] = @{ candidate = $candidate.Id; dialogue = $text.Adoption.Dialogue; narration = $text.Adoption.Narration; width = $dimensions }
+        $text.Dialogues[0].Text = "変更後のセリフ $name"
+        $text.Narration = "変更後の描写 $name"
     }
+}
+
+Assert-Export ($export.TryPrepareNormalPlay($false) -and ([regex]::Matches($export.Message, '出力可能').Count -eq 4)) 'All four cells listed'
+Assert-Export (-not (Test-Path -LiteralPath $export.OutputDirectory)) 'Inspection does not publish'
+Assert-Export ($export.TryPrepareNormalPlay($true)) 'Four cells exported from the data export model'
+$published = $export.LastExportDirectory
+$manifestPath = Join-Path $published 'manifest.json'
+$before = (Get-FileHash $manifestPath).Hash
+$publishedImages = Get-ChildItem (Join-Path $published 'images') -File
+$beforeImages = @($publishedImages | Get-FileHash | ForEach-Object Hash)
+$lastAdoption = $vm.InteractionText.Current.Adoption
+$lastNarration = $lastAdoption.Narration
+$lastAdoption.Narration = ' '
+Assert-Export (-not $export.TryPrepareNormalPlay($true) -and $export.Message.Contains('激しく動かす × 戸惑い') -and
+    $export.Message.Contains('描写文が不足')) 'Missing adopted text names the cell'
+$lastAdoption.Narration = $lastNarration
+
+$candidateImage = $store.ImagePath($candidate)
+[IO.File]::Move($candidateImage, "$candidateImage.off")
+Assert-Export (-not $export.TryPrepareNormalPlay($true) -and $export.Message.Contains('激しく動かす × 戸惑い')) 'Missing image names the cell'
+[IO.File]::Move("$candidateImage.off", $candidateImage)
+Assert-Export ($export.LastExportDirectory -eq $published -and (Get-FileHash $manifestPath).Hash -eq $before -and
+    (@(Get-ChildItem $export.OutputDirectory -Force).Count -eq 1) -and
+    -not (Compare-Object $beforeImages @($publishedImages | Get-FileHash | ForEach-Object Hash))) 'Failed exports preserve the previous package'
+
+$export.IncludeMoveIntensely = $false
+Assert-Export ($export.TryPrepareNormalPlay($true)) 'Single selected action exports both reactions'
+[IO.Directory]::Move($export.LastExportDirectory, (Join-Path $root 'selected-action'))
+[IO.Directory]::Move($published, (Join-Path $root 'ordered'))
+[IO.Directory]::Move($sourceRoot, (Join-Path $root 'authoring-unavailable'))
+
+$images = Join-Path $root 'ordered/images'
+$package = Get-Content (Join-Path $root 'ordered/manifest.json') -Raw | ConvertFrom-Json -AsHashtable
+Assert-Export ($package.schema_version -eq 2 -and $package.rule_version -eq 1 -and $package.scenes.Count -eq 4 -and
+    @($package.scenes | ForEach-Object { $_.variants[0].image } | Select-Object -Unique).Count -eq 4) 'Exported version and image paths'
+foreach ($scene in $package.scenes) {
+    $fixture = $expected["$($scene.action_id)-$($scene.reaction_id)"]
+    $variant = $scene.variants[0]
+    $imagePath = Join-Path (Join-Path $root 'ordered') $variant.image
+    $image = [Drawing.Bitmap]::new($imagePath)
+    try {
+        Assert-Export ($scene.character_id -ceq $employee.Id -and $scene.interaction_type_id -ceq $interaction.Id -and
+            $variant.id -ceq $fixture.candidate -and $variant.dialogue.ja -ceq $fixture.dialogue -and
+            $variant.narration.ja -ceq $fixture.narration -and $image.Width -eq $fixture.width) 'Moved data matches original adoption'
+    }
+    finally { $image.Dispose() }
 }
 
 $reader = [PromptMatrixStudio.Services.GamePackageStorage]
@@ -45,7 +104,7 @@ function Read-WpfPackage([string]$name, $source, [string]$expectedError) {
     $folder = Join-Path $root $name
     if ($null -ne $source) {
         New-Item -ItemType Directory -Force $folder | Out-Null
-        if ($name -ne 'ordered') { Copy-Item -LiteralPath $images -Destination $folder -Recurse }
+        Copy-Item -LiteralPath $images -Destination $folder -Recurse
         $source | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $folder 'manifest.json') -Encoding utf8
     }
     if ($expectedError) {
@@ -60,7 +119,9 @@ function Read-WpfPackage([string]$name, $source, [string]$expectedError) {
         throw "$name was accepted despite invalid data"
     }
     $loaded = $reader::Load($folder)
-    $expected = if ($null -eq $source) { $version1 | ConvertFrom-Json -AsHashtable } else { $source }
+    $expected = if ($null -eq $source) {
+        Get-Content (Join-Path $folder 'manifest.json') -Raw | ConvertFrom-Json -AsHashtable
+    } else { $source }
     if ($loaded.SchemaVersion -ne $expected.schema_version -or $loaded.Scenes.Count -ne $expected.scenes.Count) {
         throw "$name returned an unexpected version or cell count"
     }
@@ -89,7 +150,11 @@ function Read-WpfPackage([string]$name, $source, [string]$expectedError) {
 function Copy-ReaderFixture { $package | ConvertTo-Json -Depth 20 | ConvertFrom-Json -AsHashtable }
 
 Read-WpfPackage 'moved-package' $null
-Read-WpfPackage 'ordered' $package
+Read-WpfPackage 'ordered' $null
+$selected = Get-Content (Join-Path $root 'selected-action/manifest.json') -Raw | ConvertFrom-Json -AsHashtable
+Assert-Export ($selected.scenes.Count -eq 2 -and $selected.interaction_types[0].actions.Count -eq 1 -and
+    @($selected.scenes | Where-Object action_id -ne 'match_partner').Count -eq 0) 'Selected package contains only the requested action'
+Read-WpfPackage 'selected-action' $null
 $fixture = Copy-ReaderFixture
 [array]::Reverse($fixture.scenes)
 $fixture.scope.cells = @($fixture.scope.cells[2], $fixture.scope.cells[0], $fixture.scope.cells[3], $fixture.scope.cells[1])

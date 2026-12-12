@@ -414,6 +414,16 @@
                             <Button Content="不足を検査・画像を再読込" Command="{Binding DataExport.CheckData}" Padding="12,6" Margin="0,0,8,0"/>
                             <Button Content="選択セルを出力" Command="{Binding DataExport.ExportCell}" Padding="12,6"/>
                         </WrapPanel>
+                        <TextBlock Text="通常交流の複数セル出力（版2）" FontSize="18" Margin="0,20,0,8"/>
+                        <TextBlock Text="従業員と交流を選び、出力する行動にチェックを入れてください。各行動には「通常」と「戸惑い」の採用素材が必要です。上の出力先に新しいフォルダーを作成します。" TextWrapping="Wrap"/>
+                        <WrapPanel Margin="0,8,0,8">
+                            <CheckBox Content="相手に合わせる" IsChecked="{Binding DataExport.IncludeMatchPartner}" Margin="0,0,16,0"/>
+                            <CheckBox Content="激しく動かす" IsChecked="{Binding DataExport.IncludeMoveIntensely}"/>
+                        </WrapPanel>
+                        <WrapPanel>
+                            <Button Content="対象セルと不足を確認" Command="{Binding DataExport.CheckNormalPlay}" Padding="12,6" Margin="0,0,8,0"/>
+                            <Button Content="通常交流を出力" Command="{Binding DataExport.ExportNormalPlay}" Padding="12,6"/>
+                        </WrapPanel>
                         <TextBlock Text="{Binding DataExport.Message}" TextWrapping="Wrap" Margin="0,12,0,0"/>
                         <TextBox Text="{Binding DataExport.LastExportDirectory, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.Name="直前に出力したパッケージ"/>
                     </StackPanel>

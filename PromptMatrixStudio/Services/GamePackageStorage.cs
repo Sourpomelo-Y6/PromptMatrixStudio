@@ -150,18 +150,41 @@ namespace PromptMatrixStudio.Services
         {
             if (package?.SchemaVersion != 1)
                 throw new InvalidDataException("この出力処理は版1専用です。");
+            return Publish(parentDirectory, package, new[] { image });
+        }
+
+        public static string ExportNormalPlay(string parentDirectory, GamePackage package, IReadOnlyList<byte[]> images)
+        {
+            if (package?.SchemaVersion != 2)
+                throw new InvalidDataException("通常交流の出力には版2が必要です。");
             Validate(package);
+            // Both reactions have positive weight in every allowed state of rule version 1.
+            foreach (var group in package.Scenes.GroupBy(scene => scene.ActionId))
+                if (group.Count() != 2)
+                    throw new InvalidDataException("通常交流に必要な反応素材が不足しています：" + group.Key);
+            return Publish(parentDirectory, package, images);
+        }
+
+        private static string Publish(string parentDirectory, GamePackage package, IReadOnlyList<byte[]> images)
+        {
+            Validate(package);
+            if (images == null || images.Count != package.Scenes.Count)
+                throw new InvalidDataException("セルと採用画像の件数が一致しません。");
             var parent = StudioStorage.ResolveDataFile(parentDirectory);
             Directory.CreateDirectory(parent);
-            var name = "cell-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+            var prefix = package.SchemaVersion == 1 ? "cell-" : "normal-play-";
+            var name = prefix + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 8);
             var target = StudioStorage.ResolveDataFile(Path.Combine(parent, name));
             var staging = StudioStorage.ResolveDataFile(Path.Combine(parent, ".staging-" + Guid.NewGuid().ToString("N")));
             try
             {
                 Directory.CreateDirectory(Path.Combine(staging, "images"));
-                // Use a fixed managed image path, regardless of source names or character labels.
-                package.Scenes[0].Variants[0].Image = "images/image.png";
-                File.WriteAllBytes(StudioStorage.ResolveDataFile(Path.Combine(staging, "images", "image.png")), image);
+                for (var i = 0; i < package.Scenes.Count; i++)
+                {
+                    var relative = package.SchemaVersion == 1 ? "images/image.png" : $"images/cell-{i + 1}.png";
+                    package.Scenes[i].Variants[0].Image = relative;
+                    File.WriteAllBytes(StudioStorage.ResolveDataFile(Path.Combine(staging, relative)), images[i]);
+                }
                 File.WriteAllText(StudioStorage.ResolveDataFile(Path.Combine(staging, "manifest.json")),
                     JsonSerializer.Serialize(package, new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
                 Load(staging);
