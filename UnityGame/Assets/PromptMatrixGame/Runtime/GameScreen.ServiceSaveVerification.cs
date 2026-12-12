@@ -1,0 +1,118 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+namespace PromptMatrixGame
+{
+    public sealed partial class GameScreen
+    {
+        private void VerifyServiceSave(string stage, string reportPath)
+        {
+            var checks = new List<string>();
+            void Check(bool passed, string label)
+            {
+                if (!passed) throw new InvalidOperationException(label + ": " + serviceLoadError + " " + service?.SaveError);
+                checks.Add(label);
+            }
+            void Click(string caption)
+            {
+                var button = transformCanvas.GetComponentsInChildren<Button>().Single(b => b.GetComponentInChildren<Text>().text == caption);
+                if (!button.IsInteractable()) throw new InvalidOperationException("Disabled: " + caption);
+                button.OnPointerClick(new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left });
+            }
+            void Receive(string expected)
+            {
+                Click("次の客を迎える");
+                Check(session.Customer.name == expected && !service.SeatOccupied, "Next customer is " + expected);
+                Click("配席して開始");
+            }
+            void PlayThree()
+            {
+                for (var i = 0; i < 3; i++)
+                {
+                    Click("相手に合わせる（消費体力 1）");
+                    Click("読み終えた");
+                }
+            }
+
+            var store = new ServiceSaveStore(session, serviceSaveRoot);
+            Click("1席営業へ");
+            switch (stage)
+            {
+                case "first":
+                    Check(service.Phase == ServicePhase.Waiting && service.Sales == 0, "Start with no save");
+                    Receive("客A");
+                    PlayThree();
+                    Click("精算する");
+                    Check(service.Sales == 500 && service.CompletedCount == 1 && !service.SeatOccupied, "First checkout commits 500");
+                    break;
+                case "second":
+                    Check(service.LastReceipt.Customer == "客A" && service.Sales == 500 && service.CompletedCount == 1
+                        && !service.SeatOccupied, "Reload first receipt, ignoring orphan temporary file");
+                    var first = service.LastReceipt.Id;
+                    var original = Verification.Hash(store.SavePath);
+                    Receive("客B");
+                    PlayThree();
+                    var pending = service.Pending.Id;
+                    Check(service.Settle(first).Id == first && service.Pending.Id == pending && service.SeatOccupied,
+                        "Previously committed ID cannot affect the next customer");
+                    using (new FileStream(store.LockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                    {
+                        Click("精算する");
+                        Check(service.SaveError != null && service.Pending.Id == pending && service.SeatOccupied
+                            && service.Sales == 500 && Verification.Hash(store.SavePath) == original,
+                            "Write failure preserves first save and second checkout");
+                    }
+                    Click("精算する");
+                    Check(service.Sales == 1100 && service.CompletedCount == 2 && !service.SeatOccupied,
+                        "Retry settles precisely once");
+                    var saved = Verification.Hash(store.SavePath);
+                    try
+                    {
+                        store.Save(1, session.Customers[0].character_id, Array.Empty<ServiceReceipt>());
+                        throw new InvalidOperationException("Stale save generation accepted.");
+                    }
+                    catch (ServiceSaveConflictException)
+                    {
+                        Check(saved == Verification.Hash(store.SavePath), "Stale generation cannot overwrite save");
+                    }
+                    break;
+                case "resume":
+                    Check(service.Phase == ServicePhase.Complete && service.LastReceipt.Customer == "客B"
+                        && service.Sales == 1100 && service.CompletedCount == 2 && !service.SeatOccupied,
+                        "Second restart restores both receipts from moved package");
+                    Receive("客A");
+                    break;
+                case "cancel":
+                    Check(service.Sales == 500 && service.CompletedCount == 1, "Resume from first checkout before cancellation");
+                    Receive("客B");
+                    Click("交流を終える");
+                    Click("取消を確定");
+                    Check(service.LastReceipt.Cancelled && service.Sales == 500 && service.CompletedCount == 1, "Cancellation is saved without sales");
+                    break;
+                case "resume-cancel":
+                    Check(service.LastReceipt.Cancelled && service.LastReceipt.Customer == "客B"
+                        && service.Sales == 500 && service.CompletedCount == 1 && !service.SeatOccupied, "Restart restores cancellation and totals");
+                    Receive("客A");
+                    break;
+                case "different":
+                    Check(service.Phase == ServicePhase.Waiting && !File.Exists(store.SavePath), "Changed manifest has a separate empty slot");
+                    break;
+                case "corrupt":
+                    Check(service == null && !serviceMode && serviceLoadError != null, "Broken save blocks service and remains intact");
+                    Click("開始");
+                    Check(session.State == PlayState.Playing && !serviceMode, "Standalone exchange remains available");
+                    break;
+                default:
+                    throw new ArgumentException("Unknown save verification stage: " + stage, nameof(stage));
+            }
+
+            File.WriteAllText(PackageReader.Resolve(reportPath),
+                JsonUtility.ToJson(new UIReport { allPassed = true, checks = checks.ToArray() }, true));
+        }
+    }
+}

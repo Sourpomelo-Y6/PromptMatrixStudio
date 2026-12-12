@@ -32,11 +32,18 @@ namespace PromptMatrixGame
 #endif
             return full;
         }
-        public static Package Load(string manifest)
+        public static Package Load(string manifest) => Load(manifest, out _);
+
+        internal static Package Load(string manifest, out string fingerprint)
         {
             var path = Resolve(manifest);
             if (!Path.GetFileName(path).Equals("manifest.json", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("manifest.jsonを指定してください。");
-            var package = JsonUtility.FromJson<Package>(File.ReadAllText(path, Encoding.UTF8));
+            var bytes = File.ReadAllBytes(path);
+            using (var hash = System.Security.Cryptography.SHA256.Create())
+                fingerprint = BitConverter.ToString(hash.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
+            Package package;
+            using (var reader = new StreamReader(new MemoryStream(bytes), Encoding.UTF8))
+                package = JsonUtility.FromJson<Package>(reader.ReadToEnd());
             Validate(package);
             foreach (var scene in package.scenes)
                 foreach (var variant in scene.variants)

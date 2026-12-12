@@ -17,6 +17,7 @@ namespace PromptMatrixGame
         private Button loadButton;
         private SingleSeatService service;
         private bool serviceMode;
+        private string serviceSaveRoot, serviceLoadError;
         private RectTransform choices, result;
         private Camera cameraView;
         private readonly Color panelColor = new Color(0.14f, 0.17f, 0.22f);
@@ -29,6 +30,29 @@ namespace PromptMatrixGame
             manifest.text = Argument(args, "--manifest");
             if (!string.IsNullOrWhiteSpace(manifest.text)) session.Load(manifest.text);
             var report = Argument(args, "--verify-report");
+            var saveVerification = Argument(args, "--service-save-stage");
+            if (!string.IsNullOrEmpty(report) || !string.IsNullOrEmpty(saveVerification))
+            {
+                serviceSaveRoot = Argument(args, "--service-save-root");
+                if (!Debug.isDebugBuild || string.IsNullOrWhiteSpace(serviceSaveRoot))
+                {
+                    Debug.LogError("Development build and a temporary service save root are required.");
+                    Application.Quit(1);
+                    yield break;
+                }
+            }
+            else serviceSaveRoot = Path.Combine(Application.persistentDataPath, "Debug", "SingleSeatService");
+            if (!string.IsNullOrEmpty(saveVerification))
+            {
+                try
+                {
+                    Refresh();
+                    VerifyServiceSave(saveVerification, Argument(args, "--service-save-report"));
+                    Application.Quit(0);
+                }
+                catch (Exception ex) { Debug.LogException(ex); Application.Quit(1); }
+                yield break;
+            }
             if (!string.IsNullOrWhiteSpace(report))
             {
                 var passed = false;
@@ -159,14 +183,32 @@ namespace PromptMatrixGame
             if (serviceMode && !service.CanLeave) return;
             serviceMode = false;
             service = null;
+            serviceLoadError = null;
             session.Load(manifest.text);
         }
 
         private void EnterService()
         {
             if (!session.IsNormalPlay || session.State != PlayState.Selection) return;
-            if (service == null) service = new SingleSeatService(session);
+            if (service == null && !TryLoadService()) return;
             serviceMode = true;
+        }
+
+        private bool TryLoadService()
+        {
+            try
+            {
+                if (!Application.isEditor && !Debug.isDebugBuild)
+                    throw new InvalidOperationException("営業セーブにはDebugビルドが必要です。");
+                service = new SingleSeatService(session, new ServiceSaveStore(session, serviceSaveRoot));
+                serviceLoadError = null;
+                return true;
+            }
+            catch (Exception ex) when (PackageReader.IsDataError(ex))
+            {
+                serviceLoadError = "営業を再開できません：" + ex.Message;
+                return false;
+            }
         }
 
         private void LeaveService()
@@ -196,7 +238,11 @@ namespace PromptMatrixGame
             if (!serviceMode)
             {
                 RenderDemoSelection(choosing);
-                if (choosing && session.IsNormalPlay) RowButton(choices, "1席営業へ", EnterService, true);
+                if (choosing && session.IsNormalPlay)
+                {
+                    RowButton(choices, "1席営業へ", EnterService, true);
+                    if (serviceLoadError != null) RowText(choices, serviceLoadError);
+                }
             }
             else
             {
@@ -301,7 +347,14 @@ namespace PromptMatrixGame
                 case ServicePhase.Checkout:
                     var pending = service.Pending;
                     RenderReceipt(pending, false);
-                    RowButton(result, pending.Cancelled ? "取消を確定" : "精算する", () => service.Settle(pending.Id), true);
+                    var checkout = service;
+                    if (checkout.SaveError != null) RowText(result, checkout.SaveError);
+                    if (serviceLoadError != null) RowText(result, serviceLoadError);
+                    if (checkout.ReloadRequired)
+                        RowButton(result, "保存済みの営業を読み直す", () => TryLoadService(), true);
+                    else
+                        RowButton(result, pending.Cancelled ? "取消を確定" : "精算する",
+                            () => { if (service == checkout) checkout.Settle(pending.Id); }, true);
                     break;
             }
         }

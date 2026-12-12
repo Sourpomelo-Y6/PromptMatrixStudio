@@ -42,3 +42,9 @@ Unityの `Application.persistentDataPath` 配下の `Debug/SingleSeatService` �
 | 客Bの精算中に書き込みエラーを起こす | 本ファイルは客Aまで。画面は客Bの精算待ち。原因を解消して再試行すると客Bの明細が1件だけ増える |
 | 一時書き込み後と本ファイル置き換え直後に、それぞれ終了を再現する | 前者は客Aまで、後者は客Bまで復元する |
 | パッケージを移動する、manifestを変更する、セーブを破損させる | 同じmanifestの移動では再開。変更したmanifestは別のセーブを参照。破損ファイルは保持してエラーを案内 |
+
+## 操作と検証
+
+Unity EditorまたはDebug Playerで同じ版2パッケージを開き、「1席営業へ」を押す。精算済みのセーブがあると完了画面に戻る。別のPlayerが先に記録を更新していた場合は「保存済みの営業を読み直す」で、そのセーブの確定地点へ戻る。
+
+Unityの通し検証スクリプトは一時パッケージと一時保存先を用い、Debug Playerを別プロセスとして起動し直す。保存失敗はロック、置き換え前の中断は一時ファイルの残存で再現する。各起動の結果は `service-save-*.json`、合計は `summary.json` の `serviceSaveChecks` に出力する。[Unityの検証手順](UNITY_FIRST_PLAY.md)

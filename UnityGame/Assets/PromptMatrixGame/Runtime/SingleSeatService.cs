@@ -10,6 +10,9 @@ namespace PromptMatrixGame
     internal sealed class ServiceReceipt
     {
         public Guid Id { get; }
+        public string CustomerId { get; }
+        public string EmployeeId { get; }
+        public string InteractionId { get; }
         public string Customer { get; }
         public string Employee { get; }
         public NormalPlayEnd End { get; }
@@ -23,15 +26,19 @@ namespace PromptMatrixGame
         public int? Satisfaction => Cancelled ? (int?)null : Math.Max(0, Math.Min(100, 50 + AffinityPoints + ReactionPoints + EndPoints));
         public int Fee => Satisfaction.HasValue ? FeeFor(Satisfaction.Value) : 0;
 
-        public ServiceReceipt(Guid id, string customer, string employee, bool matches, NormalPlayEnd end, IReadOnlyList<NormalPlayTurn> turns)
+        public ServiceReceipt(Guid id, string customerId, string employeeId, string interactionId, string customer, string employee,
+            bool matches, NormalPlayEnd end, int normalCount, int confusedCount)
         {
             Id = id;
+            CustomerId = customerId;
+            EmployeeId = employeeId;
+            InteractionId = interactionId;
             Customer = customer;
             Employee = employee;
             End = end;
             Matches = matches;
-            NormalCount = turns.Count(turn => turn.Draw.ReactionId == NormalPlayRules.Normal);
-            ConfusedCount = turns.Count(turn => turn.Draw.ReactionId == NormalPlayRules.Confused);
+            NormalCount = normalCount;
+            ConfusedCount = confusedCount;
         }
 
         internal static int FeeFor(int satisfaction) => satisfaction < 40 ? 400 : satisfaction < 60 ? 500 : 600;
@@ -41,17 +48,34 @@ namespace PromptMatrixGame
     {
         private readonly DemoSession play;
         private readonly Dictionary<Guid, ServiceReceipt> receipts = new Dictionary<Guid, ServiceReceipt>();
+        private readonly ServiceSaveStore store;
+        private readonly List<ServiceReceipt> history = new List<ServiceReceipt>();
+        private int generation;
         private int nextCustomer;
         private Guid? activeId;
         public ServicePhase Phase { get; private set; }
         public ServiceReceipt Pending { get; private set; }
         public ServiceReceipt LastReceipt { get; private set; }
+        public string SaveError { get; private set; }
+        public bool ReloadRequired { get; private set; }
         public bool SeatOccupied => activeId.HasValue;
         public bool CanLeave => Phase == ServicePhase.Waiting || Phase == ServicePhase.Complete;
         public int Sales => receipts.Values.Sum(receipt => receipt.Fee);
         public int CompletedCount => receipts.Values.Count(receipt => !receipt.Cancelled);
 
-        public SingleSeatService(DemoSession play) => this.play = play;
+        public SingleSeatService(DemoSession play, ServiceSaveStore store)
+        {
+            this.play = play;
+            this.store = store;
+            var saved = store.Load();
+            if (saved == null) return;
+            generation = saved.Generation;
+            nextCustomer = saved.NextCustomer;
+            history.AddRange(saved.Receipts);
+            foreach (var receipt in history) receipts.Add(receipt.Id, receipt);
+            LastReceipt = history[history.Count - 1];
+            Phase = ServicePhase.Complete;
+        }
 
         public bool ReceiveCustomer()
         {
@@ -82,7 +106,12 @@ namespace PromptMatrixGame
         public void PrepareCheckout()
         {
             if (Phase != ServicePhase.Serving || play.State != PlayState.Finished) return;
-            Pending = new ServiceReceipt(activeId.Value, play.Customer.name, play.Employee.name, play.NormalPlayMatches, play.End, play.NormalPlayHistory);
+            var turns = play.NormalPlayHistory;
+            Pending = new ServiceReceipt(activeId.Value, play.Customer.character_id, play.Employee.character_id,
+                play.Interaction.interaction_type_id, play.Customer.name, play.Employee.name, play.NormalPlayMatches, play.End,
+                turns.Count(turn => turn.Draw.ReactionId == NormalPlayRules.Normal),
+                turns.Count(turn => turn.Draw.ReactionId == NormalPlayRules.Confused));
+            SaveError = null;
             Phase = ServicePhase.Checkout;
         }
 
@@ -91,6 +120,17 @@ namespace PromptMatrixGame
             if (receipts.TryGetValue(id, out var recorded)) return recorded;
             if (Phase != ServicePhase.Checkout || Pending?.Id != id || activeId != id) return null;
             var receipt = Pending;
+            try { store.Save(generation, play.Customers[nextCustomer].character_id, history.Append(receipt)); }
+            catch (Exception ex) when (PackageReader.IsDataError(ex))
+            {
+                ReloadRequired = ex is ServiceSaveConflictException;
+                SaveError = "精算を保存できません：" + ex.Message;
+                return null;
+            }
+            generation++;
+            SaveError = null;
+            ReloadRequired = false;
+            history.Add(receipt);
             receipts.Add(id, receipt);
             LastReceipt = receipt;
             Pending = null;

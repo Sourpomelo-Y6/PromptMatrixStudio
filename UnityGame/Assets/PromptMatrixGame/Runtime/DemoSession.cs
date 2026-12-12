@@ -36,6 +36,7 @@ namespace PromptMatrixGame
             string.Join("、", NormalActions.SelectMany(action => MissingReactions(action).Select(reaction => action.name + " × " + ReactionLabel(reaction))));
         public PlayState State { get; private set; }
         public string ManifestPath { get; private set; }
+        internal string ManifestFingerprint { get; private set; }
         public string Message { get; private set; } = "出力済みのmanifest.jsonを指定してください。";
         public bool HasPackage => package != null;
         public bool IsNormalPlay => package?.schema_version == 2;
@@ -67,13 +68,14 @@ namespace PromptMatrixGame
         public int TurnCount { get; private set; }
         public bool Load(string path)
         {
-            Dispose(); package = null; directory = null; ManifestPath = null;
+            Dispose(); package = null; directory = null; ManifestPath = null; ManifestFingerprint = null;
             Employees = Array.Empty<Character>(); Customers = Array.Empty<Character>(); Interactions = Array.Empty<Interaction>();
             Employee = null; Customer = null; Interaction = null; State = PlayState.Selection;
             try
             {
                 var full = PackageReader.Resolve(path);
-                var loaded = PackageReader.Load(full);
+                var loaded = PackageReader.Load(full, out var fingerprint);
+                ManifestFingerprint = fingerprint;
                 package = loaded; directory = Path.GetDirectoryName(full); ManifestPath = full;
                 Employees = loaded.characters.Where(c => c.character_type == "employee").ToArray();
                 Customers = loaded.characters.Where(c => c.character_type == "customer_or_player").ToArray();

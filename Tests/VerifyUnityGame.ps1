@@ -52,7 +52,8 @@ try{
   if(-not (Select-String -Path (Join-Path $run 'build.log') -SimpleMatch 'PROMPT_MATRIX_BUILD_OK:')){throw 'No successful build marker'}
  }
  $exe=Join-Path $repo 'TestResults/UnityBuild/Latest/PromptMatrixGame.exe'
- Run-Process $exe @('-screen-fullscreen','0','-screen-width','1400','-screen-height','900','-logFile',('"'+(Join-Path $run 'player.log')+'"'),'--manifest',('"'+$manifest+'"'),'--oracle',('"'+$oracle+'"'),'--verify-report',('"'+(Join-Path $run 'unity-player-report.json')+'"'),'--capture',('"'+(Join-Path $run 'unity-player.png')+'"'),'--normal-root',('"'+$normalRoot+'"')) 90
+ $serviceRoot=Join-Path $run 'service-ui-saves'
+ Run-Process $exe @('-screen-fullscreen','0','-screen-width','1400','-screen-height','900','-logFile',('"'+(Join-Path $run 'player.log')+'"'),'--manifest',('"'+$manifest+'"'),'--oracle',('"'+$oracle+'"'),'--verify-report',('"'+(Join-Path $run 'unity-player-report.json')+'"'),'--capture',('"'+(Join-Path $run 'unity-player.png')+'"'),'--normal-root',('"'+$normalRoot+'"'),'--service-save-root',('"'+$serviceRoot+'"')) 90
  $player=Get-Content (Join-Path $run 'unity-player-report.json') -Raw|ConvertFrom-Json
  if(-not $player.allPassed -or -not (Test-Path (Join-Path $run 'unity-player.png'))){throw 'Player verification or screenshot failed'}
  $ui=Get-Content (Join-Path $run 'unity-ui-report.json') -Raw|ConvertFrom-Json
@@ -70,7 +71,8 @@ try{
   for($x=20;$x -lt $capture.Width;$x+=40){for($y=20;$y -lt $capture.Height;$y+=40){$colors.Add($capture.GetPixel($x,$y).ToArgb())|Out-Null}}
   if($colors.Count -lt 12){throw 'Captured screen is blank or still covered by the splash screen'}
  }finally{$capture.Dispose()}
- $summary=[ordered]@{allPassed=$true;screenshotNonBlank=$true;unityVersion=$player.engine;configuration=$player.configuration;editorChecks=$editorReport.checks.Count;playerChecks=$player.checks.Count;canvasChecks=$ui.checks.Count;normalWpfChecks=$normalWpf.count;normalEditorTurns=$normalEditor.turns.Count;normalPlayerTurns=$normalPlayer.turns.Count;normalCanvasChecks=$normalUi.checks.Count;serviceCanvasChecks=$serviceUi.checks.Count;runDirectory=$run;build=$exe;buildBytes=(Get-ChildItem (Split-Path $exe -Parent) -Recurse -File|Measure-Object Length -Sum).Sum}
+ $saveChecks=& (Join-Path $PSScriptRoot 'VerifyServiceSave.ps1') -Executable $exe -RunDirectory $run -PackageDirectory (Join-Path $normalRoot 'ordered')
+ $summary=[ordered]@{serviceSaveChecks=$saveChecks;allPassed=$true;screenshotNonBlank=$true;unityVersion=$player.engine;configuration=$player.configuration;editorChecks=$editorReport.checks.Count;playerChecks=$player.checks.Count;canvasChecks=$ui.checks.Count;normalWpfChecks=$normalWpf.count;normalEditorTurns=$normalEditor.turns.Count;normalPlayerTurns=$normalPlayer.turns.Count;normalCanvasChecks=$normalUi.checks.Count;serviceCanvasChecks=$serviceUi.checks.Count;runDirectory=$run;build=$exe;buildBytes=(Get-ChildItem (Split-Path $exe -Parent) -Recurse -File|Measure-Object Length -Sum).Sum}
  [IO.File]::WriteAllText((Join-Path $run 'summary.json'),($summary|ConvertTo-Json -Depth 10))
  $summary|ConvertTo-Json -Depth 10
 }finally{
