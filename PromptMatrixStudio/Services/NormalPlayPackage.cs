@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Windows.Media.Imaging;
 using PromptMatrixGame.Rules;
 using PromptMatrixStudio.Models;
 
@@ -10,6 +11,10 @@ namespace PromptMatrixStudio.Services
     {
         public static NormalPlaySession Start(GamePackage package, string directory, string employeeId, string customerId,
             string interactionId, int stamina = NormalPlayRules.DefaultStamina, uint seed = NormalPlayRules.DefaultSeed)
+            => Start(package, directory, employeeId, customerId, interactionId, stamina, seed, null);
+
+        public static NormalPlaySession Start(GamePackage package, string directory, string employeeId, string customerId,
+            string interactionId, int stamina, uint seed, Action<BitmapImage> receiveImage)
         {
             if (package.SchemaVersion != 2 || package.RuleVersion != 1)
                 throw new InvalidDataException("通常交流にはパッケージ版2・ルール版1が必要です。");
@@ -33,10 +38,12 @@ namespace PromptMatrixStudio.Services
                     try
                     {
                         var path = GamePackageStorage.ResolveImage(directory, variant.Image);
-                        GamePackageStorage.ReadImage(path);
+                        var image = GamePackageStorage.ReadImage(path);
                         variant.Dialogue.TryGetValue("ja", out var dialogue);
                         variant.Narration.TryGetValue("ja", out var narration);
-                        return new NormalPlayAsset(variant.Id, path, dialogue, narration);
+                        var asset = new NormalPlayAsset(variant.Id, path, dialogue, narration);
+                        receiveImage?.Invoke(image);
+                        return asset;
                     }
                     catch (Exception ex) when (ex is FormatException || ex is NotSupportedException || ex is ArgumentException
                         || ex is UnauthorizedAccessException || ex is InvalidOperationException || ex is System.Security.SecurityException

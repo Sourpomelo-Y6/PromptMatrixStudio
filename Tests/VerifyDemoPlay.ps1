@@ -91,7 +91,8 @@ Assert ($d.TryLoad($manifest) -and -not $d.CanStart -and $d.SelectionStatus.Cont
 Assert ($d.TryLoad($manifest) -and $d.TryStart() -and $d.TryPlay($d.AvailableActions[0])) 'Valid package recovers after failures'
 # Render the actual tab using only test data, without displaying a window.
 $app=[PromptMatrixStudio.App]::new();$app.InitializeComponent()
-$window=[PromptMatrixStudio.Views.MainWindow]::new();$window.DataContext=$vm
+$app.ShutdownMode=[System.Windows.ShutdownMode]::OnExplicitShutdown
+$window=[PromptMatrixStudio.Views.MainWindow]::new($vm)
 $panel=$window.Content;$tabs=@($panel.Children|Where-Object {$_ -is [System.Windows.Controls.TabControl]})[0]
 $tabs.SelectedItem=@($tabs.Items|Where-Object {$_.Header -eq 'デモプレイ'})[0]
 foreach($theme in @('Light','Dark')){

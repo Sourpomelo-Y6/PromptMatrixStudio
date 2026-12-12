@@ -19,9 +19,12 @@ namespace PromptMatrixStudio.Views
     /// </summary>
     public partial class MainWindow : Window
     {
-        public MainWindow()
+        public MainWindow() : this(new ViewModels.MainWindowModel()) { }
+
+        public MainWindow(ViewModels.MainWindowModel model)
         {
             InitializeComponent();
+            DataContext = model;
         }
     }
 }

@@ -196,6 +196,7 @@ Read-WpfPackage 'outside-image' $fixture '画像パス'
 
 Copy-Item (Join-Path $PSScriptRoot 'NormalPlayCases.json') $root
 & (Join-Path $PSScriptRoot 'VerifyNormalPlay.ps1') -Root $root
+& (Join-Path $PSScriptRoot 'VerifyNormalDemo.ps1') -Root $root
 $env:PROMPT_MATRIX_READER_FIXTURES = $root
 $project = Join-Path $repo 'UnityGame'
 $log = Join-Path $root 'unity-reader.log'

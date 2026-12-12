@@ -112,7 +112,7 @@ $vm.DataExport.OutputDirectory=Join-Path $RunDirectory 'exports'
 Assert ($vm.DataExport.TryCheck()) 'Valid state restored'
 # Render both themes without opening a visible application window.
 $app=[PromptMatrixStudio.App]::new(); $app.InitializeComponent()
-$window=[PromptMatrixStudio.Views.MainWindow]::new(); $window.DataContext=$vm
+$window=[PromptMatrixStudio.Views.MainWindow]::new($vm)
 $panel=$window.Content; $tabs=@($panel.Children|Where-Object {$_ -is [System.Windows.Controls.TabControl]})[0]
 $tabs.SelectedItem=@($tabs.Items|Where-Object {$_.Header -eq 'データ出力'})[0]
 foreach($theme in @('Light','Dark')) {
