@@ -6,10 +6,10 @@ using UnityEngine;
 
 namespace PromptMatrixGame
 {
-    // Field names follow the version-1 export contract. Only Japanese is supported in this slice.
-    [Serializable] public class Package { public int schema_version; public string default_language; public Scope scope; public Feature[] features; public Character[] characters; public Interaction[] interaction_types; public Scene[] scenes; }
+    // Field names follow the package export contract. Only Japanese is supported in this slice.
+    [Serializable] public class Package { public int schema_version, rule_version; public Scene FindScene(Cell cell) => scenes.SingleOrDefault(scene => scene.Identity == cell.Identity); public string default_language; public Scope scope; public Feature[] features; public Character[] characters; public Interaction[] interaction_types; public Scene[] scenes; }
     [Serializable] public class Scope { public string mode; public Cell[] cells; }
-    [Serializable] public class Cell { public string character_id, interaction_type_id, action_id, reaction_id; public string Key => JsonUtility.ToJson(this); }
+    [Serializable] public class Cell { public string character_id, interaction_type_id, action_id, reaction_id; public (string, string, string, string) Identity => (character_id, interaction_type_id, action_id, reaction_id); public string Key => JsonUtility.ToJson(this); }
     [Serializable] public class Scene : Cell { public Variant[] variants; }
     [Serializable] public class Variant { public string id, image; public Japanese dialogue, narration; }
     [Serializable] public class Japanese { public string ja; }
@@ -48,9 +48,13 @@ namespace PromptMatrixGame
         }
         public static void Validate(Package p)
         {
-            Require(p != null && p.schema_version == 1 && p.default_language == "ja", "未対応の版または言語です。版1・jaが必要です。");
-            Require(p.scope != null && p.scope.mode == "partial" && p.scope.cells != null && p.scope.cells.Length == 1
-                && p.scenes != null && p.scenes.Length == 1, "1セル部分出力の収録範囲が不正です。");
+            Require(p != null && (p.schema_version == 1 || p.schema_version == 2) && p.default_language == "ja", "未対応の版または言語です。");
+            Require(p.schema_version != 2 || p.rule_version == 1, "未対応の通常交流ルール版です。");
+            var maxCells = p.schema_version == 1 ? 1 : 4;
+            Require(p.scope != null && p.scope.mode == "partial" && p.scope.cells != null
+                && p.scenes != null && p.scenes.Length > 0 && p.scenes.Length <= maxCells, "部分出力の収録範囲が不正です。");
+            var scopeKeys = CellKeys(p.scope.cells, "収録宣言セル");
+            Require(scopeKeys.SetEquals(CellKeys(p.scenes, "素材セル")), "セルと収録範囲が一致しません。");
             Unique(p.features, f => f?.feature_id, "特徴"); Unique(p.characters, c => c?.character_id, "キャラクター");
             Unique(p.interaction_types, i => i?.interaction_type_id, "交流");
             Require(p.characters.Length > 0 && p.interaction_types.Length == 1, "キャラクターまたは交流が不足しています。");
@@ -67,9 +71,28 @@ namespace PromptMatrixGame
                 foreach (var a in type.actions) Require(Actions.Contains(a.id) && !string.IsNullOrWhiteSpace(a.name), "行動が不正です。");
                 foreach (var r in type.reactions) Require(Reactions.Contains(r.id) && !string.IsNullOrWhiteSpace(r.name), "反応が不正です。");
             }
-            var scene = p.scenes[0]; var scope = p.scope.cells[0];
-            Require(scene != null && scope != null && scene.character_id == scope.character_id && scene.interaction_type_id == scope.interaction_type_id
-                && scene.action_id == scope.action_id && scene.reaction_id == scope.reaction_id, "セルと収録範囲が一致しません。");
+            if (p.schema_version == 2)
+            {
+                var employeeId = p.scenes[0].character_id;
+                Require(p.characters.Any(c => c.character_id == employeeId && c.character_type == "employee")
+                    && p.scenes.All(s => s.character_id == employeeId
+                        && (s.action_id == "match_partner" || s.action_id == "move_intensely")
+                        && (s.reaction_id == "normal" || s.reaction_id == "confused")), "通常交流の従業員または行動・反応が不正です。");
+            }
+            foreach (var scene in p.scenes)
+                ValidateScene(p, scene);
+        }
+
+        private static System.Collections.Generic.HashSet<(string, string, string, string)> CellKeys(Cell[] cells, string label)
+        {
+            var keys = new System.Collections.Generic.HashSet<(string, string, string, string)>();
+            foreach (var cell in cells)
+                Require(cell != null && keys.Add(cell.Identity), label + "が空または重複しています。");
+            return keys;
+        }
+
+        private static void ValidateScene(Package p, Scene scene)
+        {
             Require(p.characters.Any(c => c.character_id == scene.character_id), "セルのキャラクターが未登録です。");
             var interaction = p.interaction_types.SingleOrDefault(i => i.interaction_type_id == scene.interaction_type_id);
             Require(interaction != null && interaction.actions.Any(a => a.id == scene.action_id) && interaction.reactions.Any(r => r.id == scene.reaction_id), "セルの交流・行動・反応が未登録です。");

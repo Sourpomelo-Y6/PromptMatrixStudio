@@ -51,7 +51,7 @@ $image = [PromptMatrixStudio.Services.GamePackageStorage]::ResolveImage($folder,
 [PromptMatrixStudio.Services.GamePackageStorage]::ReadImage($image)
 ```
 
-Unityへの組み込みは別作業。WPF依存の画像デコードをUnityの画像読込に置き換え、同じmanifestと相対パス契約に従う。
+Unityでも同じmanifestと相対パス契約に従う。[Unityの最小プレイ](UNITY_FIRST_PLAY.md)を参照。
 
 ## 再現可能な検証
 
@@ -61,3 +61,47 @@ pwsh -NoProfile -Sta -File Tests/VerifyDataExport.ps1
 ```
 
 検証は `TestResults/Export-ID` の一時データで行い、実ユーザーの制作データを変更しない。採用した候補だけの収録、編集前の採用文章、役割・特徴・好み、再読込、出力先を移動した後の画像と日本語文、各種不足と不正参照、再出力時の既存データ保持、出力失敗時の一時フォルダー除去を確認する。ライト・ダークの画面もオフスクリーンで描画する。結果JSONと画面PNGは同じ検証フォルダーへ保存され、Git管理対象外。フォルダー選択ダイアログの手動操作とUnityでの読込は、この自動検証には含まない。
+
+## 版2の複数セル読込
+
+版2は部分収録のまま、同じ従業員・交流の1〜4セルを扱う。トップレベルに `schema_version: 2` と `rule_version: 1` を指定する。既定言語は `ja`。参加者の定義には客や素材未収録の従業員も含められる。各セルは採用画像・セリフ・描写文の1組を持つ。
+
+ルール版1が指定する行動は `match_partner` と `move_intensely`、反応は `normal` と `confused`。基本重み、補正、消費量、終了条件、乱数の計算はルール版に紐づけ、manifestでの上書き項目は設けない。[通常交流の判定表](NORMAL_PLAY.md) に各値を記載している。
+
+`scope.cells` と `scenes` にそれぞれ従業員・交流・行動・反応の4つのIDを記載する。配列順は自由で、4つのIDの組は各配列内で一意とし、両方の集合を一致させる。各IDは登録済みの定義を参照する。画像はパッケージ内の相対パスから読み、ディレクトリの逸脱とリンクを拒否する。必要なセルが収録範囲と素材一覧の両方にない場合は部分収録として読める。将来の通常デモでは、不足セルを必要とする行動を無効にする。
+
+次は2セルだけ収録する最小例。実ファイルでは指定した2つのPNGを同梱する。
+
+```json
+{
+  "schema_version": 2,
+  "rule_version": 1,
+  "default_language": "ja",
+  "features": [],
+  "characters": [
+    {"character_id":"staff","name":"お茶係","character_type":"employee","feature_ids":[],"preferred_feature_ids":[]},
+    {"character_id":"guest","name":"お客","character_type":"customer_or_player","feature_ids":[],"preferred_feature_ids":[]}
+  ],
+  "interaction_types": [{
+    "interaction_type_id":"tea","name":"お茶を注ぐ",
+    "actions":[{"id":"match_partner","name":"相手に合わせる"}],
+    "reactions":[{"id":"normal","name":"通常"},{"id":"confused","name":"戸惑い"}]
+  }],
+  "scope": {"mode":"partial","cells":[
+    {"character_id":"staff","interaction_type_id":"tea","action_id":"match_partner","reaction_id":"normal"},
+    {"character_id":"staff","interaction_type_id":"tea","action_id":"match_partner","reaction_id":"confused"}
+  ]},
+  "scenes": [
+    {"character_id":"staff","interaction_type_id":"tea","action_id":"match_partner","reaction_id":"normal",
+     "variants":[{"id":"candidate-a","image":"images/normal.png","dialogue":{"ja":"どうぞ。"},"narration":{"ja":"お茶を注いだ。"}}]},
+    {"character_id":"staff","interaction_type_id":"tea","action_id":"match_partner","reaction_id":"confused",
+     "variants":[{"id":"candidate-b","image":"images/confused.png","dialogue":{"ja":"このくらいですか？"},"narration":{"ja":"注ぎ口を止めた。"}}]}
+  ]
+}
+```
+
+版2はWPFとUnityの読込処理で扱う。制作ツールの出力と固定反応デモの対象は版1。次のコマンドはWPFのDebugビルドを使い、Unity Editorと同じ一時パッケージを検証する。`-UnityPath` でUnity 2021.3.45f2の場所を指定できる。4セルと順序変更の照合では候補ID、日本語のセリフ・描写文、画像のSHA-256を比較する。版1、部分収録、重複、収録宣言との不一致、未定義の行動、未対応の版、パスの逸脱も試す。
+
+```powershell
+pwsh -NoProfile -Sta -File Tests/VerifyPackageReaders.ps1
+```

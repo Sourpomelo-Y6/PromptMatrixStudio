@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json.Serialization;
 
 namespace PromptMatrixStudio.Models
@@ -8,6 +9,8 @@ namespace PromptMatrixStudio.Models
     {
         [JsonPropertyName("schema_version")] public int SchemaVersion { get; set; }
         [JsonPropertyName("default_language")] public string DefaultLanguage { get; set; }
+        [JsonPropertyName("rule_version"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int RuleVersion { get; set; }
+        public PackageScene FindScene(PackageCell cell) => Scenes.SingleOrDefault(scene => scene.Key == cell.Key);
         [JsonPropertyName("scope")] public PackageScope Scope { get; set; }
         [JsonPropertyName("features")] public List<PackageFeature> Features { get; set; }
         [JsonPropertyName("characters")] public List<PackageCharacter> Characters { get; set; }

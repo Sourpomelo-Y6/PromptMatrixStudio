@@ -45,6 +45,7 @@ namespace PromptMatrixGame
             {
                 var full = PackageReader.Resolve(path);
                 var loaded = PackageReader.Load(full);
+                if (loaded.schema_version != 1) throw new InvalidDataException("固定反応デモには版1のパッケージを指定してください。");
                 package = loaded; directory = Path.GetDirectoryName(full); ManifestPath = full;
                 Employees = loaded.characters.Where(c => c.character_type == "employee").ToArray();
                 Customers = loaded.characters.Where(c => c.character_type == "customer_or_player").ToArray();

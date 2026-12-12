@@ -36,6 +36,47 @@ namespace PromptMatrixGame.Editor
                 Verification.Run(Environment.GetEnvironmentVariable("PROMPT_MATRIX_MANIFEST"), Environment.GetEnvironmentVariable("PROMPT_MATRIX_ORACLE"),
                     Environment.GetEnvironmentVariable("PROMPT_MATRIX_REPORT"), session);
         }
+        public static void VerifyPackageReaders()
+        {
+            var root = Environment.GetEnvironmentVariable("PROMPT_MATRIX_READER_FIXTURES");
+            if (string.IsNullOrWhiteSpace(root)) throw new InvalidOperationException("Fixture directory required.");
+            root = PackageReader.Resolve(root);
+            var suite = JsonUtility.FromJson<ReaderSuite>(File.ReadAllText(Path.Combine(root, "reader-suite.json")));
+            foreach (var fixture in suite.cases)
+            {
+                var manifest = Path.Combine(root, fixture.name, "manifest.json");
+                if (!string.IsNullOrEmpty(fixture.error))
+                {
+                    try { PackageReader.Load(manifest); }
+                    catch (Exception ex) when (PackageReader.IsDataError(ex) && ex.Message.Contains(fixture.error))
+                    {
+                        continue;
+                    }
+                    throw new InvalidDataException(fixture.name + ": expected " + fixture.error);
+                }
+
+                var package = PackageReader.Load(manifest);
+                if (package.schema_version != fixture.version || package.scenes.Length != fixture.cells.Length)
+                    throw new InvalidDataException(fixture.name + ": unexpected version or cell count");
+                foreach (var expected in fixture.cells)
+                {
+                    var variant = package.FindScene(expected)?.variants[0];
+                    if (variant == null || variant.id != expected.candidate_id || variant.dialogue.ja != expected.dialogue
+                        || variant.narration.ja != expected.narration || variant.image != expected.image)
+                        throw new InvalidDataException(fixture.name + ": cell contents differ from WPF");
+                    var bytes = File.ReadAllBytes(PackageReader.ImagePath(Path.GetDirectoryName(manifest), variant.image));
+                    using (var sha = System.Security.Cryptography.SHA256.Create())
+                        if (!BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").Equals(expected.image_sha256, StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidDataException(fixture.name + ": image differs from WPF");
+                }
+            }
+            Debug.Log("PROMPT_MATRIX_READER_OK: " + suite.cases.Length);
+        }
+
+        [Serializable] private class ReaderSuite { public ReaderCase[] cases; }
+        [Serializable] private class ReaderCase { public string name, error; public int version; public ReaderCell[] cells; }
+        [Serializable] private class ReaderCell : Cell { public string candidate_id, dialogue, narration, image, image_sha256; }
+
         [MenuItem("PromptMatrixGame/Build Windows Debug")]
         public static void BuildDebug()
         {

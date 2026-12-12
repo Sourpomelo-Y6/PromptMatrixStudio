@@ -57,10 +57,18 @@ namespace PromptMatrixStudio.Services
 
         public static void Validate(GamePackage package)
         {
-            if (package == null || package.SchemaVersion != 1 || package.DefaultLanguage != "ja"
-                || package.Scope?.Mode != "partial" || package.Scope.Cells == null || package.Scope.Cells.Count != 1
-                || package.Scenes == null || package.Scenes.Count != 1)
-                throw new InvalidDataException("1セル部分出力の版、言語、収録範囲が不正です。");
+            if (package == null || (package.SchemaVersion != 1 && package.SchemaVersion != 2) || package.DefaultLanguage != "ja")
+                throw new InvalidDataException("未対応の版または言語です。");
+            if (package.SchemaVersion == 2 && package.RuleVersion != 1)
+                throw new InvalidDataException("未対応の通常交流ルール版です。");
+            var maxCells = package.SchemaVersion == 1 ? 1 : 4;
+            if (package.Scope?.Mode != "partial" || package.Scope.Cells == null || package.Scenes == null
+                || package.Scenes.Count == 0 || package.Scenes.Count > maxCells)
+                throw new InvalidDataException("部分出力の収録範囲が不正です。");
+            CheckUnique(package.Scope.Cells, cell => cell?.Key, "収録宣言セル");
+            CheckUnique(package.Scenes, cell => cell?.Key, "素材セル");
+            if (!package.Scope.Cells.Select(cell => cell.Key).ToHashSet().SetEquals(package.Scenes.Select(cell => cell.Key)))
+                throw new InvalidDataException("セルと収録範囲が一致しません。");
             CheckUnique(package.Features, f => f?.Id, "特徴");
             CheckUnique(package.Characters, c => c?.Id, "キャラクター");
             CheckUnique(package.Interactions, i => i?.Id, "交流");
@@ -90,11 +98,23 @@ namespace PromptMatrixStudio.Services
                     if (!InteractionReaction.Ids.Contains(reaction.Id)) throw new InvalidDataException("反応IDが不正です。");
                 }
             }
-            var scene = package.Scenes[0];
-            var scope = package.Scope.Cells[0];
-            if (scene == null || scope == null || scene.Key != scope.Key
-                || !package.Characters.Any(c => c.Id == scene.CharacterId))
-                throw new InvalidDataException("収録範囲とセルのキャラクター参照が不正です。");
+            if (package.SchemaVersion == 2)
+            {
+                var employeeId = package.Scenes[0].CharacterId;
+                if (!package.Characters.Any(c => c.Id == employeeId && c.CharacterType == Character.EmployeeType)
+                    || package.Scenes.Any(s => s.CharacterId != employeeId
+                        || (s.ActionId != "match_partner" && s.ActionId != "move_intensely")
+                        || (s.ReactionId != "normal" && s.ReactionId != "confused")))
+                    throw new InvalidDataException("通常交流の従業員または行動・反応が不正です。");
+            }
+            foreach (var scene in package.Scenes)
+                ValidateScene(package, scene);
+        }
+
+        private static void ValidateScene(GamePackage package, PackageScene scene)
+        {
+            if (!package.Characters.Any(c => c.Id == scene.CharacterId))
+                throw new InvalidDataException("セルのキャラクターが未登録です。");
             var type = package.Interactions.SingleOrDefault(i => i.Id == scene.InteractionId);
             if (type == null || !type.Actions.Any(a => a.Id == scene.ActionId) || !type.Reactions.Any(r => r.Id == scene.ReactionId))
                 throw new InvalidDataException("セルの交流・行動・反応の参照が不正です。");
@@ -128,6 +148,8 @@ namespace PromptMatrixStudio.Services
 
         public static string Export(string parentDirectory, GamePackage package, byte[] image)
         {
+            if (package?.SchemaVersion != 1)
+                throw new InvalidDataException("この出力処理は版1専用です。");
             Validate(package);
             var parent = StudioStorage.ResolveDataFile(parentDirectory);
             Directory.CreateDirectory(parent);
