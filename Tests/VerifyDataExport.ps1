@@ -18,7 +18,7 @@ Assert (-not $vm.DataExport.TryCheck()) 'No selection rejected'
 $vm.AddCharacter.Execute($null); $employee=$vm.SelectedCharacter; $employee.Name='検証用の従業員'; $employee.Prompt='PRIVATE_CHARACTER_PROMPT'
 $vm.FeatureList.AddFeature.Execute($null); $feature=$vm.FeatureList.SelectedFeature; $feature.Name='丁寧'; $feature.ImagePrompt='PRIVATE_FEATURE_PROMPT'
 $employee.FeatureIds.Add($feature.Id)
-$vm.AddCharacter.Execute($null); $customer=$vm.SelectedCharacter; $customer.Name='検証用のお客'; $customer.CharacterType='customer_or_player'; $customer.PreferredFeatureIds.Add($feature.Id)
+$vm.AddCharacter.Execute($null); $customer=$vm.SelectedCharacter; $customer.Name='検証用のお客'; $customer.StudioRole='customer'; $customer.PreferredFeatureIds.Add($feature.Id)
 $vm.SelectedCharacter=$employee
 $vm.InteractionList.AddInteraction.Execute($null); $interaction=$vm.InteractionList.SelectedInteraction; $interaction.Name='お茶の交流'
 $vm.Matrix.SelectedCell=@($vm.Matrix.Cells|Where-Object {$_.Action.Id -eq 'match_partner' -and $_.Reaction.Id -eq 'confused'})[0]

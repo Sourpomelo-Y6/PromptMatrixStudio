@@ -34,9 +34,20 @@
                                 <TextBlock Text="名前"/>
                                 <TextBox Text="{Binding SelectedCharacter.Name, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,16" AutomationProperties.Name="名前"/>
                                 <TextBlock Text="キャラクターの種類"/>
-                                <ComboBox ItemsSource="{Binding CharacterTypes}" DisplayMemberPath="Value"
-                                          SelectedValuePath="Key" SelectedValue="{Binding SelectedCharacter.CharacterType, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                          Margin="0,4,0,16" AutomationProperties.Name="キャラクターの種類"/>
+                                <ComboBox x:Name="CharacterRoleBox" ItemsSource="{Binding CharacterTypes}" DisplayMemberPath="Value"
+                                          SelectedValuePath="Key" SelectedValue="{Binding SelectedCharacter.StudioRole, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                          Margin="0,4,0,16" AutomationProperties.Name="キャラクターの種類">
+                                    <ComboBox.ItemContainerStyle>
+                                        <Style TargetType="ComboBoxItem">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Key}" Value="customer_or_player">
+                                                    <Setter Property="IsEnabled" Value="False"/>
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ComboBox.ItemContainerStyle>
+                                </ComboBox>
                                 <TextBlock Text="特徴"/>
                                 <ItemsControl ItemsSource="{Binding FeatureChoices}" Margin="0,4,0,16">
                                     <ItemsControl.ItemTemplate>
@@ -82,7 +93,7 @@
                                 <TextBox Text="{Binding SelectedCharacter.Appearance, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" Margin="0,4,0,16" AutomationProperties.Name="外見"/>
                                 <TextBlock Text="口調"/>
                                 <TextBox Text="{Binding SelectedCharacter.Voice, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="70" Margin="0,4,0,16" AutomationProperties.Name="口調"/>
-                                <TextBlock Text="人物の説明"/>
+                                <TextBlock Text="人物の説明・性格"/>
                                 <TextBox Text="{Binding SelectedCharacter.Description, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="120" Margin="0,4,0,16" AutomationProperties.Name="人物の説明"/>
                             </StackPanel>
                         </ScrollViewer>

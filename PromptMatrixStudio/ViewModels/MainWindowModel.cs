@@ -23,7 +23,9 @@ namespace PromptMatrixStudio.ViewModels
             new[]
             {
                 new KeyValuePair<string, string>(Character.EmployeeType, "従業員"),
-                new KeyValuePair<string, string>(Character.CustomerOrPlayerType, "客、またはプレイヤー")
+                new KeyValuePair<string, string>(Character.CustomerRole, "お客"),
+                new KeyValuePair<string, string>(Character.PlayerRole, "プレイヤー"),
+                new KeyValuePair<string, string>(Character.CustomerOrPlayerType, "役割未設定（旧データ）")
             };
         public ObservableCollection<CharacterFeatureChoice> FeatureChoices { get; } =
             new ObservableCollection<CharacterFeatureChoice>();
@@ -80,7 +82,7 @@ namespace PromptMatrixStudio.ViewModels
                 {
                     var loaded = JsonSerializer.Deserialize<List<Character>>(File.ReadAllText(storagePath))
                         ?? throw new InvalidDataException("キャラクターデータが空です。");
-                    if (loaded.Any(c => c == null || string.IsNullOrWhiteSpace(c.Id) || string.IsNullOrWhiteSpace(c.Name) || !Character.IsValidType(c.CharacterType) || !HasValidFeatures(c))
+                    if (loaded.Any(c => c == null || string.IsNullOrWhiteSpace(c.Id) || string.IsNullOrWhiteSpace(c.Name) || !c.HasValidRole() || !HasValidFeatures(c))
                         || loaded.Select(c => c.Id).Distinct().Count() != loaded.Count)
                         throw new InvalidDataException("キャラクターのID、名前、種類、または特徴の参照が不正です。");
                     foreach (var character in loaded) Characters.Add(character);
@@ -123,7 +125,7 @@ namespace PromptMatrixStudio.ViewModels
                 Message = "キャラクター名を入力してください。";
                 return false;
             }
-            var invalidType = Characters.FirstOrDefault(c => !Character.IsValidType(c.CharacterType));
+            var invalidType = Characters.FirstOrDefault(c => !c.HasValidRole());
             if (invalidType != null)
             {
                 SelectedCharacter = invalidType;
