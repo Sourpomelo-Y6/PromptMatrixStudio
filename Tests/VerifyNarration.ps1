@@ -30,8 +30,14 @@ $vm.InteractionList.SelectedInteraction = $vm.InteractionList.Interactions[0]
 $vm.InteractionText.Current.CustomerDialogue = 'original'
 $model.Current.PreDialogueNarration = 'legacy before'
 $model.Current.Narration = 'legacy after'
+$model.Current.TextDrafts.Add([PromptMatrixStudio.Models.SceneTextDraft]@{PreDialogueNarration=" before "; Narration="draft after"})
+$model.Current.TextDrafts.Add([PromptMatrixStudio.Models.SceneTextDraft]@{PreDialogueNarration="draft before"; Narration=" "})
 $model.Current.Adoption = [PromptMatrixStudio.Models.AdoptedScene]@{
-    CandidateId=[guid]::NewGuid().ToString('N'); Dialogue='old line'; Narration='old adoption'
+    CandidateId=[guid]::NewGuid().ToString('N'); Dialogue='old line'; Narration='old adoption'; PreDialogueNarration='old before'
+    AdditionalText=@(
+        [PromptMatrixStudio.Models.SceneTextDraft]@{CustomerDialogue='c2'; PlayerDialogue='p2'; EmployeeDialogue='e2'; Narration='after two'; PreDialogueNarration='before two'}
+        [PromptMatrixStudio.Models.SceneTextDraft]@{CustomerDialogue='c3'; PlayerDialogue='p3'; EmployeeDialogue='e3'; Narration='after three'; PreDialogueNarration='before three'}
+    )
 }
 Assert ($model.TrySave()) 'Initial save'
 $file = Join-Path $dir 'cell-texts.json'
@@ -73,16 +79,48 @@ try {
     $button.Command.Execute($button.CommandParameter)
     $inputBox.SetCurrentValue([Windows.Controls.TextBox]::TextProperty,'edited')
     Assert ($before.Adopted[0] -eq 'before' -and !$after.Adopted.Count) 'Independent snapshot'
+    Assert ($before.LegacyLines.Count -eq 6 -and $after.LegacyLines.Count -eq 5) 'All legacy sources except blanks'
+    $panelCopy = Find-Control $panel ([Windows.Controls.Expander]) '語りのコピー元'
+    $panelCopy.IsExpanded = $true
+    $panel.UpdateLayout()
+    $copy = Find-Control $panel ([Windows.Controls.Button]) '候補にコピー'
+    Assert ($copy.Command.CanExecute($copy.CommandParameter)) 'Copy binding'
+    $copy.Command.Execute($copy.CommandParameter)
+    Assert ($before.Drafts[1].Text -eq 'legacy before' -and !$after.Drafts[1].Text) 'Copy to first blank on correct side'
+    $copy.Command.Execute($copy.CommandParameter)
+    $before.CopyLegacy.Execute($before.LegacyLines[1])
+    Assert (!$before.Drafts[2].Text -and $before.Adopted[0] -eq 'before') 'Reject duplicate candidate and trimmed adoption'
+    $before.CopyLegacy.Execute($before.LegacyLines[2])
+    $before.CopyLegacy.Execute($before.LegacyLines[3])
+    Assert (($before.Drafts.Text -join ',') -eq 'edited,legacy before,draft before') 'Preserve full slots'
+    $after.CopyLegacy.Execute($before.LegacyLines[0])
+    Assert (!$after.Drafts[0].Text) 'Wrong side blocked'
+    $tabs.SelectedItem = $tabs.Items | Where-Object Header -eq '交流文章'
+    $model.Current.Narration = 'changed after'
+    $tabs.SelectedItem = $tabs.Items | Where-Object Header -eq '地の文・描写文'
+    Assert ($after.LegacyLines[0].Text -eq 'changed after') 'Refresh on tab return'
+    $model.Current.Narration = 'legacy after'
+    $after.CopyLegacy.Execute($after.LegacyLines[0])
+    Assert (!$after.Drafts[0].Text -and $after.LegacyLines[0].Text -eq 'legacy after') 'Reject stale source'
+    $after.CopyLegacy.Execute($after.LegacyLines[4])
+    Assert ($after.Drafts[0].Text -eq 'after three' -and !$after.Adopted.Count) 'Copy third adopted description without adopting it'
     foreach ($i in 0..2) { $after.Drafts[$i].Text = "after$i" }
     $after.AdoptThree.Execute($null)
     $after.Drafts[2].Text = ' after1 '
     $after.AdoptThree.Execute($null)
     Assert (($after.Adopted -join ',') -eq 'after0,after1,after2') 'Duplicate does not replace adoption'
     $after.Drafts[2].Text = 'rewritten'
+    $after.Drafts[2].Text = ""
+    $after.CopyLegacy.Execute($after.LegacyLines[2])
+    Assert ($after.Drafts[2].Text -eq "old adoption" -and $after.Adopted[2] -eq "after2") "Keep adopted description"
+    $after.Drafts[2].Text = "rewritten"
+    $panel.UpdateLayout()
+    $window.Dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::ApplicationIdle)
     $employee = Find-Control $panel ([Windows.Controls.ComboBox]) '語りの従業員'
     $employee.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,1)
     Assert ($vm.SelectedCharacter -eq $vm.Characters[1] -and !$model.NarrationEditors[0].Drafts[0].Text) 'Employee isolation'
-    $model.NarrationEditors[0].Drafts[0].Text = 'other employee'
+    Assert (!$model.NarrationEditors[0].LegacyLines.Count) "Source follows employee"
+    $model.NarrationEditors[0].Drafts[0].Text = "other employee"
     $employee.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,0)
     $save = Find-Control $panel ([Windows.Controls.Button]) '交流文章と地の文・描写文を保存'
     $save.Command.Execute($null)
@@ -100,6 +138,7 @@ Assert ($model.TrySave()) 'Save all'
 $vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
 $model = $vm.InteractionText
 $before,$after = $model.NarrationEditors
+Assert ($before.Drafts[1].Text -eq "legacy before" -and $before.Drafts[2].Text -eq "draft before" -and $model.Current.TextDrafts[1].PreDialogueNarration -eq "draft before" -and $model.Current.Adoption.AdditionalText[1].Narration -eq "after three") "Reload copies and sources"
 Assert ($before.Drafts[0].Text -eq 'edited' -and $before.Adopted[0] -eq 'before') 'Reload before'
 Assert ($after.Drafts[2].Text -eq 'rewritten' -and $after.Adopted[2] -eq 'after2') 'Reload after'
 Assert ($model.Current.PreDialogueNarration -eq 'legacy before' -and $model.Current.Narration -eq 'legacy after' -and $model.Current.Adoption.Narration -eq 'old adoption') 'Legacy unchanged'

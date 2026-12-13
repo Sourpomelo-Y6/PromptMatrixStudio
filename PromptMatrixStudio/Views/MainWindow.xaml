@@ -468,7 +468,7 @@
                     </ScrollViewer>
                 </DockPanel>
             </TabItem>
-            <TabItem Header="地の文・描写文">
+            <TabItem Header="地の文・描写文" Selector.Selected="NarrationTabSelected">
                 <DockPanel Margin="16">
                     <TextBlock DockPanel.Dock="Top" Text="地の文・描写文" FontSize="20" Margin="0,0,0,8"/>
                     <TextBlock DockPanel.Dock="Top" Text="交流Matrixと選択を共有します。前後の文章はそれぞれ任意です。候補を編集しても再採用するまで採用本文は変わりません。" TextWrapping="Wrap"/>
@@ -545,6 +545,37 @@
                                 <DataTemplate>
                                     <GroupBox Header="{Binding Title}" Padding="12" Margin="4">
                                         <StackPanel>
+                                            <Expander Header="このセルの旧文章からコピー" Margin="0,0,0,10" AutomationProperties.Name="語りのコピー元"
+                                                      IsEnabled="{Binding DataContext.InteractionText.CanSelectNarrationMode, RelativeSource={RelativeSource AncestorType=Window}}">
+                                                <ItemsControl ItemsSource="{Binding LegacyLines}">
+                                                    <ItemsControl.Style>
+                                                        <Style TargetType="ItemsControl">
+                                                            <Style.Triggers>
+                                                                <Trigger Property="HasItems" Value="False">
+                                                                    <Setter Property="Template">
+                                                                        <Setter.Value>
+                                                                            <ControlTemplate TargetType="ItemsControl">
+                                                                                <TextBlock Text="コピーできる文章はありません。" Margin="0,6"/>
+                                                                            </ControlTemplate>
+                                                                        </Setter.Value>
+                                                                    </Setter>
+                                                                </Trigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </ItemsControl.Style>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <DockPanel Margin="0,6">
+                                                                <TextBlock Text="{Binding Source}" Width="86" VerticalAlignment="Center"/>
+                                                                <Button DockPanel.Dock="Right" Content="候補にコピー" Padding="8,4" Margin="8,0,0,0"
+                                                                        Command="{Binding DataContext.CopyLegacy, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                                        CommandParameter="{Binding}"/>
+                                                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                                            </DockPanel>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </Expander>
                                             <Button Content="この欄の空欄を生成" HorizontalAlignment="Left" Padding="10,5" Margin="0,0,0,8"
                                                     Command="{Binding DataContext.InteractionText.GenerateNarration, RelativeSource={RelativeSource AncestorType=Window}}"
                                                     CommandParameter="{Binding}"/>

@@ -1,14 +1,20 @@
 using PromptMatrixStudio.Common;
 using PromptMatrixStudio.Models;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Input;
 
 namespace PromptMatrixStudio.ViewModels
 {
+    public record LegacyNarration(string Source, string Text);
+
     public class NarrationEditor : ObservableObject
     {
+        private readonly CellText cell;
         private readonly NarrationSet set;
+        public ICommand CopyLegacy { get; }
+        public LegacyNarration[] LegacyLines { get; private set; }
         private string message;
         public bool BeforeSpeech { get; }
         public string Title => BeforeSpeech ? "地の文（従業員の発言前）" : "描写文（従業員の発言後）";
@@ -19,10 +25,13 @@ namespace PromptMatrixStudio.ViewModels
         public ICommand AdoptThree { get; }
         public ICommand ClearAdoption { get; }
 
-        public NarrationEditor(bool beforeSpeech, NarrationSet set)
+        public NarrationEditor(bool beforeSpeech, CellText cell)
         {
             BeforeSpeech = beforeSpeech;
-            this.set = set;
+            this.cell = cell;
+            set = beforeSpeech ? cell.BeforeSpeech : cell.AfterSpeech;
+            RefreshLegacyLines();
+            CopyLegacy = new RelayCommand<LegacyNarration>(CopyLine, line => line != null);
             AdoptOne = new RelayCommand<DialoguePattern>(draft => Adopt(new[] { draft.Text.Trim() }),
                 draft => draft != null && Drafts.Contains(draft) && !string.IsNullOrWhiteSpace(draft.Text));
             AdoptThree = new RelayCommand(() =>
@@ -33,6 +42,58 @@ namespace PromptMatrixStudio.ViewModels
                 else Adopt(lines);
             });
             ClearAdoption = new RelayCommand(() => Adopt(Array.Empty<string>()), () => Adopted.Length > 0);
+        }
+
+        private LegacyNarration[] ReadLegacyLines()
+        {
+            var lines = new List<LegacyNarration>();
+            void Add(string source, string before, string after)
+            {
+                var text = BeforeSpeech ? before : after;
+                if (!string.IsNullOrWhiteSpace(text)) lines.Add(new LegacyNarration(source, text.Trim()));
+            }
+
+            Add("交流文章", cell.PreDialogueNarration, cell.Narration);
+            int index = 1;
+            foreach (var draft in cell.TextDrafts)
+                Add($"候補 {index++}", draft.PreDialogueNarration, draft.Narration);
+            if (cell.Adoption != null)
+            {
+                Add("採用済み 1", cell.Adoption.PreDialogueNarration, cell.Adoption.Narration);
+                index = 2;
+                foreach (var draft in cell.Adoption.AdditionalText ?? Array.Empty<SceneTextDraft>())
+                    Add($"採用済み {index++}", draft.PreDialogueNarration, draft.Narration);
+            }
+            return lines.ToArray();
+        }
+
+        public void RefreshLegacyLines()
+        {
+            LegacyLines = ReadLegacyLines();
+            OnPropertyChanged(nameof(LegacyLines));
+        }
+
+        private void CopyLine(LegacyNarration line)
+        {
+            if (!LegacyLines.Any(item => ReferenceEquals(item, line)) || !ReadLegacyLines().Contains(line))
+            {
+                RefreshLegacyLines();
+                Message = "コピー元を確認して選び直してください。";
+                return;
+            }
+            if (Drafts.Select(d => d.Text).Concat(Adopted).Any(text => text?.Trim() == line.Text))
+            {
+                Message = "同じ文章が候補または採用済みの文章にあります。";
+                return;
+            }
+            var slot = Drafts.FirstOrDefault(d => string.IsNullOrWhiteSpace(d.Text));
+            if (slot == null)
+            {
+                Message = "候補が3案あります。コピーするには空欄を作ってください。";
+                return;
+            }
+            slot.Text = line.Text;
+            Message = "候補にコピーしました。保存してください。";
         }
 
         private void Adopt(string[] lines)

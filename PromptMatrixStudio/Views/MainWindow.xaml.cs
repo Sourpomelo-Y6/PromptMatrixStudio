@@ -27,6 +27,12 @@ namespace PromptMatrixStudio.Views
             DataContext = model;
         }
 
+        private void NarrationTabSelected(object sender, RoutedEventArgs e)
+        {
+            if (e.OriginalSource == sender && DataContext is ViewModels.MainWindowModel model)
+                foreach (var editor in model.InteractionText.NarrationEditors) editor.RefreshLegacyLines();
+        }
+
         private void PartnerTabSelected(object sender, RoutedEventArgs e)
         {
             if (e.OriginalSource == sender && DataContext is ViewModels.MainWindowModel model)
