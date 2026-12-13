@@ -14,6 +14,16 @@ namespace PromptMatrixStudio.Models
         public string Narration { get; set; }
 
         [JsonIgnore]
+        public bool HasEmployeeDialogue => !string.IsNullOrWhiteSpace(EmployeeDialogue);
+
+        public SceneTextDraft WithEmployeeDialogue(string dialogue)
+        {
+            var copy = (SceneTextDraft)MemberwiseClone();
+            copy.EmployeeDialogue = dialogue;
+            return copy;
+        }
+
+        [JsonIgnore]
         public bool IsComplete => Array.TrueForAll(
             new[] { CustomerDialogue, PlayerDialogue, PreDialogueNarration, EmployeeDialogue, Narration },
             value => !string.IsNullOrWhiteSpace(value));

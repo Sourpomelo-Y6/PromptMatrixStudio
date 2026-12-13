@@ -49,25 +49,17 @@ namespace PromptMatrixStudio.Services
 
         public async Task<SceneTextDraft> GenerateAsync(Uri endpoint, string model, string scene, SceneTextDraft[] existing, CancellationToken cancellationToken)
         {
-            var existingText = existing.Select(draft => new
-            {
-                draft.CustomerDialogue,
-                draft.PlayerDialogue,
-                draft.PreDialogueNarration,
-                draft.EmployeeDialogue,
-                draft.Narration
-            });
+            var existingText = existing.Select(item => item.EmployeeDialogue.Trim()).ToArray();
             var payload = new
             {
                 model,
                 stream = false,
                 messages = new[]
                 {
-                    new { role = "system", content = "日本語のゲーム場面の文章を1案作成してください。"
-                        + "客とプレイヤーは同じ相手役の代替で、同時に話しません。従業員の口調を守り、図示された仕草の指定があれば維持してください。"
-                        + "地の文は従業員の発言直前、描写文は発言直後の描写です。既存の候補と異なる表現にしてください。特に従業員のセリフは毎回変えてください。"
-                        + "Markdownや解説なしで、CustomerDialogue, PlayerDialogue, PreDialogueNarration, EmployeeDialogue, Narration を"
-                        + "キーとするJSONオブジェクトだけを返してください。5項目を空欄のない文字列にしてください。" },
+                    new { role = "system", content = "日本語で従業員のセリフだけを1案作成してください。"
+                        + "従業員の口調と指定された仕草に合わせ、既存のセリフとは異なる表現にしてください。"
+                        + "他の話者の発言、話者名、地の文、描写、解説、Markdownは含めないでください。"
+                        + "EmployeeDialogue だけをキーとし、値を空でない文字列とするJSONオブジェクトを返してください。" },
                     new { role = "user", content = scene + "\n既存の候補：" + JsonSerializer.Serialize(existingText) }
                 }
             };
@@ -85,28 +77,17 @@ namespace PromptMatrixStudio.Services
 
             var text = JsonSerializer.Deserialize<TextResponse>(content.GetString(),
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-            var draft = new SceneTextDraft
-            {
-                CustomerDialogue = text?.CustomerDialogue,
-                PlayerDialogue = text?.PlayerDialogue,
-                PreDialogueNarration = text?.PreDialogueNarration,
-                EmployeeDialogue = text?.EmployeeDialogue,
-                Narration = text?.Narration
-            };
-            if (!draft.IsComplete)
-                throw new InvalidDataException("LLM応答には5項目すべての文章が必要です。");
-            if (existing.Any(item => item.EmployeeDialogue.Trim() == draft.EmployeeDialogue.Trim()))
+            var dialogue = text?.EmployeeDialogue?.Trim();
+            if (string.IsNullOrWhiteSpace(dialogue))
+                throw new InvalidDataException("LLM応答に従業員のセリフがありません。");
+            if (existingText.Contains(dialogue))
                 throw new InvalidDataException("既存の案と同じ従業員のセリフが返りました。");
-            return draft;
+            return new SceneTextDraft { EmployeeDialogue = dialogue };
         }
 
         private sealed class TextResponse
         {
-            public string CustomerDialogue { get; set; }
-            public string PlayerDialogue { get; set; }
-            public string PreDialogueNarration { get; set; }
             public string EmployeeDialogue { get; set; }
-            public string Narration { get; set; }
         }
     }
 }

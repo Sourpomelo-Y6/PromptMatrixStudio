@@ -90,7 +90,7 @@ namespace PromptMatrixStudio.ViewModels
         {
             RefreshTextModels = new RelayCommand(async () => await RefreshTextModelsAsync(), () => !loadingModels && !IsGenerating);
             GenerateDrafts = new RelayCommand(async () => await GenerateDraftsAsync(),
-                () => CanEdit && !IsGenerating && Current.TextDrafts.Count < DraftCount);
+                () => CanEdit && !IsGenerating && MissingDrafts(Current) > 0);
             GenerateBatch = new RelayCommand(async () => await GenerateBatchAsync(),
                 () => CanEdit && !IsGenerating && CountMissingDrafts().drafts > 0);
             StopGeneration = new RelayCommand(() => generationCancellation?.Cancel(),
@@ -154,6 +154,9 @@ namespace PromptMatrixStudio.ViewModels
             }
         }
 
+        private static int MissingDrafts(CellText entry) =>
+            DraftCount - (entry?.TextDrafts.Count(item => item.HasEmployeeDialogue) ?? 0);
+
         private (int cells, int drafts) CountMissingDrafts()
         {
             var cells = 0;
@@ -163,10 +166,11 @@ namespace PromptMatrixStudio.ViewModels
             if (characterId == null || interactionId == null) return (0, 0);
             foreach (var cell in owner.Matrix.Cells)
             {
-                if (entries.TryGetValue(Key(characterId, interactionId, cell.Action.Id, cell.Reaction.Id), out var entry)
-                    && entry.TextDrafts.Count == DraftCount) continue;
+                entries.TryGetValue(Key(characterId, interactionId, cell.Action.Id, cell.Reaction.Id), out var entry);
+                var missing = MissingDrafts(entry);
+                if (missing == 0) continue;
                 cells++;
-                drafts += DraftCount - (entry?.TextDrafts.Count ?? 0);
+                drafts += missing;
             }
             return (cells, drafts);
         }
@@ -217,7 +221,7 @@ namespace PromptMatrixStudio.ViewModels
                     + $"\n反応：{cell.Reaction.Label} {cell.Reaction.Prompt}"
                     + $"\nセルへの追加指示（画像に合わせる仕草など）：{entry.TextInstruction}";
                 return (entry, cell.Label, scene);
-            }).Where(target => target.entry.TextDrafts.Count < DraftCount).ToArray();
+            }).Where(target => MissingDrafts(target.entry) > 0).ToArray();
 
             var failures = new List<string>();
             var generated = 0;
@@ -230,7 +234,7 @@ namespace PromptMatrixStudio.ViewModels
                 foreach (var (entry, label, scene) in targets)
                 {
                     cancellation.Token.ThrowIfCancellationRequested();
-                    var missing = DraftCount - entry.TextDrafts.Count;
+                    var missing = MissingDrafts(entry);
                     var cellError = "";
                     for (var attempt = 0; attempt < missing; attempt++)
                     {
@@ -238,7 +242,7 @@ namespace PromptMatrixStudio.ViewModels
                         SceneTextDraft draft;
                         try
                         {
-                            var existing = entry.TextDrafts.Where(item => item.IsComplete).ToArray();
+                            var existing = entry.TextDrafts.Where(item => item.HasEmployeeDialogue).ToArray();
                             draft = await textClient.GenerateAsync(endpoint, model, scene, existing, cancellation.Token);
                         }
                         catch (Exception ex) when (ex is JsonException || ex is InvalidDataException)
@@ -254,13 +258,21 @@ namespace PromptMatrixStudio.ViewModels
                         }
 
                         cancellation.Token.ThrowIfCancellationRequested();
-                        entry.TextDrafts.Add(draft);
+                        var blank = entry.TextDrafts.FirstOrDefault(item => !item.HasEmployeeDialogue);
+                        var index = blank == null ? -1 : entry.TextDrafts.IndexOf(blank);
+                        if (blank != null)
+                            entry.TextDrafts[index] = blank.WithEmployeeDialogue(draft.EmployeeDialogue);
+                        else if (entry.TextDrafts.Count < DraftCount)
+                            entry.TextDrafts.Add(draft);
+                        else
+                            break;
                         if (batch)
                         {
                             try { SaveEntries(); }
                             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                             {
-                                entry.TextDrafts.Remove(draft);
+                                if (blank != null) entry.TextDrafts[index] = blank;
+                                else entry.TextDrafts.Remove(draft);
                                 fatalError = $"{label}：文章を保存できません。{ex.Message}";
                                 break;
                             }
@@ -279,7 +291,7 @@ namespace PromptMatrixStudio.ViewModels
                 NotifyGenerationScope();
             }
 
-            var remaining = targets.Sum(target => DraftCount - target.entry.TextDrafts.Count);
+            var remaining = targets.Sum(target => MissingDrafts(target.entry));
             var state = cancellation.IsCancellationRequested ? "中断しました。" : fatalError.Length > 0 ? "停止しました。" : "処理が完了しました。";
             var details = string.Join("\n", failures);
             GenerationMessage = $"{scope}　{state} 追加 {generated} 案・残り {remaining} 案"
@@ -291,16 +303,16 @@ namespace PromptMatrixStudio.ViewModels
 
         private void ApplyDraft(SceneTextDraft draft)
         {
-            if (!draft.IsComplete)
+            if (!draft.HasEmployeeDialogue)
             {
-                GenerationMessage = "適用する案の5項目をすべて入力してください。";
+                GenerationMessage = "適用する案の従業員のセリフを入力してください。";
                 return;
             }
 
-            Current.CustomerDialogue = draft.CustomerDialogue;
-            Current.PlayerDialogue = draft.PlayerDialogue;
-            Current.PreDialogueNarration = draft.PreDialogueNarration;
-            Current.Narration = draft.Narration;
+            if (!string.IsNullOrWhiteSpace(draft.CustomerDialogue)) Current.CustomerDialogue = draft.CustomerDialogue;
+            if (!string.IsNullOrWhiteSpace(draft.PlayerDialogue)) Current.PlayerDialogue = draft.PlayerDialogue;
+            if (!string.IsNullOrWhiteSpace(draft.PreDialogueNarration)) Current.PreDialogueNarration = draft.PreDialogueNarration;
+            if (!string.IsNullOrWhiteSpace(draft.Narration)) Current.Narration = draft.Narration;
             var pattern = Current.Dialogues.FirstOrDefault(item => item.Text == draft.EmployeeDialogue)
                 ?? Current.Dialogues.FirstOrDefault(item => string.IsNullOrWhiteSpace(item.Text));
             if (pattern == null)

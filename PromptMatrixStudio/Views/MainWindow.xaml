@@ -253,7 +253,7 @@
                             <Button Content="セリフのパターンを追加" Command="{Binding InteractionText.AddDialogue}" HorizontalAlignment="Left" Padding="12,6" Margin="0,8,0,16"/>
                             <TextBlock Text="描写文" FontSize="16"/>
                             <TextBox Text="{Binding InteractionText.Current.Narration, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="200" Margin="0,4,0,16" AutomationProperties.Name="交流文章の描写文"/>
-                            <GroupBox Header="ローカルLLMの文章候補" Margin="0,0,0,16" Padding="10">
+                            <GroupBox Header="ローカルLLMの従業員セリフ候補" Margin="0,0,0,16" Padding="10">
                                 <StackPanel>
                                     <TextBlock Text="OpenAI互換APIのURL（例 http://127.0.0.1:8080/v1）"/>
                                     <TextBox Text="{Binding InteractionText.TextServer, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,8" AutomationProperties.Name="ローカルLLMのAPI URL"/>
@@ -266,12 +266,13 @@
                                     <TextBlock Text="追加の指示（画像に合わせる仕草など）"/>
                                     <TextBox Text="{Binding InteractionText.Current.TextInstruction, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="44" Margin="0,4,0,8" AutomationProperties.Name="文章生成の追加指示"/>
                                     <StackPanel Orientation="Horizontal">
-                                        <Button Content="不足分の文章案を生成" Command="{Binding InteractionText.GenerateDrafts}" Padding="12,6"/>
+                                        <Button Content="不足分の従業員セリフを生成" Command="{Binding InteractionText.GenerateDrafts}" Padding="12,6"/>
                                         <Button Content="このセルの候補を消去" Command="{Binding InteractionText.ClearDrafts}" Padding="12,6" Margin="8,0,0,0"/>
                                     </StackPanel>
+                                    <TextBlock Text="生成するのは従業員のセリフのみです（各セル3案）。案の反映時は空欄の項目を変更しません。画像との採用・出力には描写文も必要です。3案まとめて採用する場合は各案の5項目を入力してください。" TextWrapping="Wrap" Margin="0,8,0,0"/>
                                     <TextBlock Text="{Binding InteractionText.BatchScope}" TextWrapping="Wrap" Margin="0,8,0,4"/>
                                     <WrapPanel>
-                                        <Button Content="この交流の不足分を一括生成・再開" Command="{Binding InteractionText.GenerateBatch}" Padding="12,6"/>
+                                        <Button Content="この交流の従業員セリフを一括生成・再開" Command="{Binding InteractionText.GenerateBatch}" Padding="12,6"/>
                                         <Button Content="生成を中断" Command="{Binding InteractionText.StopGeneration}" Padding="12,6" Margin="8,0,0,0"/>
                                     </WrapPanel>
                                     <TextBlock Text="{Binding InteractionText.GenerationMessage}" TextWrapping="Wrap" Margin="0,6,0,6"/>
