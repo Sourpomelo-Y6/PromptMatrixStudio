@@ -1,0 +1,119 @@
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path $PSScriptRoot -Parent
+$dir = Join-Path $repo ('TestResults/Narration-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory $dir | Out-Null
+Add-Type -AssemblyName WindowsBase,PresentationFramework
+Add-Type -Path (Join-Path $repo 'PromptMatrixStudio/bin/Debug/net5.0-windows/PromptMatrixStudio.dll')
+function Assert($ok, $label) { if (!$ok) { throw "$label $($model.Message)" } }
+function Find-Control($root, $type, $value) {
+    if ($root -is $type -and ($root.Content -eq $value -or [Windows.Automation.AutomationProperties]::GetName($root) -eq $value)) { return $root }
+    for ($i=0; $i -lt [Windows.Media.VisualTreeHelper]::GetChildrenCount($root); $i++) {
+        $found = Find-Control ([Windows.Media.VisualTreeHelper]::GetChild($root,$i)) $type $value
+        if ($found) { return $found }
+    }
+}
+$path = Join-Path $dir 'characters.json'
+$vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
+$model = $vm.InteractionText
+foreach ($role in 'employee','employee','customer','customer','player','legacy') {
+    $vm.AddCharacter.Execute($null)
+    $vm.SelectedCharacter.Name = "$role-$($vm.Characters.Count)"
+    if ($role -eq 'legacy') { $vm.SelectedCharacter.CharacterType = 'customer_or_player' }
+    else { $vm.SelectedCharacter.StudioRole = $role }
+}
+$vm.SelectedCharacter = $vm.Characters[0]
+foreach ($name in 'tea','coffee') {
+    $vm.InteractionList.AddInteraction.Execute($null)
+    $vm.InteractionList.SelectedInteraction.Name = $name
+}
+$vm.InteractionList.SelectedInteraction = $vm.InteractionList.Interactions[0]
+$vm.InteractionText.Current.CustomerDialogue = 'original'
+$model.Current.PreDialogueNarration = 'legacy before'
+$model.Current.Narration = 'legacy after'
+$model.Current.Adoption = [PromptMatrixStudio.Models.AdoptedScene]@{
+    CandidateId=[guid]::NewGuid().ToString('N'); Dialogue='old line'; Narration='old adoption'
+}
+Assert ($model.TrySave()) 'Initial save'
+$file = Join-Path $dir 'cell-texts.json'
+$rows = Get-Content $file -Raw | ConvertFrom-Json
+foreach ($row in $rows) {
+    $row.PSObject.Properties.Remove('BeforeSpeech')
+    $row.PSObject.Properties.Remove('AfterSpeech')
+}
+[IO.File]::WriteAllText($file,(ConvertTo-Json -InputObject @($rows) -Depth 20))
+$vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
+$model = $vm.InteractionText
+Assert ($model.NarrationEditors.Count -eq 2 -and !$model.NarrationEditors[0].Drafts[0].Text) 'Load legacy data'
+$window = [PromptMatrixStudio.Views.MainWindow]::new($vm)
+try {
+    $panel = $window.Content
+    $tabs = $panel.Children | Where-Object { $_ -is [Windows.Controls.TabControl] }
+    $tabs.SelectedItem = $tabs.Items | Where-Object Header -eq '地の文・描写文'
+    $panel.Measure([Windows.Size]::new(1450,1100))
+    $panel.Arrange([Windows.Rect]::new(0,0,1450,1100))
+    $panel.UpdateLayout()
+    $window.Dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::ApplicationIdle)
+    $before,$after = $model.NarrationEditors
+    $inputBox = Find-Control $panel ([Windows.Controls.TextBox]) '語りの候補'
+    $button = Find-Control $panel ([Windows.Controls.Button]) 'この1案を採用'
+    Assert (!$button.Command.CanExecute($button.CommandParameter)) 'No empty adoption'
+    $inputBox.SetCurrentValue([Windows.Controls.TextBox]::TextProperty,'before')
+    Assert ($button.Command.CanExecute($button.CommandParameter)) 'WPF input'
+    $button.Command.Execute($button.CommandParameter)
+    $inputBox.SetCurrentValue([Windows.Controls.TextBox]::TextProperty,'edited')
+    Assert ($before.Adopted[0] -eq 'before' -and !$after.Adopted.Count) 'Independent snapshot'
+    foreach ($i in 0..2) { $after.Drafts[$i].Text = "after$i" }
+    $after.AdoptThree.Execute($null)
+    $after.Drafts[2].Text = ' after1 '
+    $after.AdoptThree.Execute($null)
+    Assert (($after.Adopted -join ',') -eq 'after0,after1,after2') 'Duplicate does not replace adoption'
+    $after.Drafts[2].Text = 'rewritten'
+    $employee = Find-Control $panel ([Windows.Controls.ComboBox]) '語りの従業員'
+    $employee.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,1)
+    Assert ($vm.SelectedCharacter -eq $vm.Characters[1] -and !$model.NarrationEditors[0].Drafts[0].Text) 'Employee isolation'
+    $model.NarrationEditors[0].Drafts[0].Text = 'other employee'
+    $employee.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,0)
+    $save = Find-Control $panel ([Windows.Controls.Button]) '交流文章と地の文・描写文を保存'
+    $save.Command.Execute($null)
+} finally { $window.Close() }
+foreach ($i in 1,6) {
+    $vm.Matrix.SelectedCell = $vm.Matrix.Cells[$i]
+    Assert (!$model.NarrationEditors[0].Drafts[0].Text) 'Cell isolation'
+    $model.NarrationEditors[0].Drafts[0].Text = "cell$i"
+}
+$vm.Matrix.SelectedCell = $vm.Matrix.Cells[0]
+$vm.InteractionList.SelectedInteraction = $vm.InteractionList.Interactions[1]
+Assert (!$model.NarrationEditors[0].Drafts[0].Text) 'Interaction isolation'
+$model.NarrationEditors[0].Drafts[0].Text = 'other interaction'
+Assert ($model.TrySave()) 'Save all'
+$vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
+$model = $vm.InteractionText
+$before,$after = $model.NarrationEditors
+Assert ($before.Drafts[0].Text -eq 'edited' -and $before.Adopted[0] -eq 'before') 'Reload before'
+Assert ($after.Drafts[2].Text -eq 'rewritten' -and $after.Adopted[2] -eq 'after2') 'Reload after'
+Assert ($model.Current.PreDialogueNarration -eq 'legacy before' -and $model.Current.Narration -eq 'legacy after' -and $model.Current.Adoption.Narration -eq 'old adoption') 'Legacy unchanged'
+$before.ClearAdoption.Execute($null)
+Assert ($model.TrySave()) 'Save clear'
+$vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
+$model = $vm.InteractionText
+$before,$after = $model.NarrationEditors
+Assert (!$before.Adopted.Count -and $before.Drafts[0].Text -eq 'edited' -and $after.Adopted.Count -eq 3) 'Independent clear'
+$vm.SelectedCharacter = $vm.Characters[2]
+Assert (!$model.NarrationEditors.Count) 'No partner narration'
+$vm.SelectedCharacter = $vm.Characters[1]
+Assert ($model.NarrationEditors[0].Drafts[0].Text -eq 'other employee') 'Reload other employee'
+$vm.SelectedCharacter = $vm.Characters[0]
+foreach ($i in 1,6) {
+    $vm.Matrix.SelectedCell = $vm.Matrix.Cells[$i]
+    Assert ($model.NarrationEditors[0].Drafts[0].Text -eq "cell$i") 'Reload other cell'
+}
+$vm.Matrix.SelectedCell = $vm.Matrix.Cells[0]
+$vm.InteractionList.SelectedInteraction = $vm.InteractionList.Interactions[1]
+Assert ($model.NarrationEditors[0].Drafts[0].Text -eq 'other interaction') 'Reload other interaction'
+$rows = Get-Content $file -Raw | ConvertFrom-Json
+$rows[0].BeforeSpeech.Adopted = @('invalid','invalid')
+$invalid = ConvertTo-Json -InputObject @($rows) -Depth 20
+[IO.File]::WriteAllText($file,$invalid)
+$model = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path).InteractionText
+Assert (!$model.TrySave() -and [IO.File]::ReadAllText($file) -eq $invalid) 'Reject malformed adoption without overwriting'
+'Narration checks passed'

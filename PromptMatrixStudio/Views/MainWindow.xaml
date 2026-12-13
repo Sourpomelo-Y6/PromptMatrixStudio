@@ -468,6 +468,88 @@
                     </ScrollViewer>
                 </DockPanel>
             </TabItem>
+            <TabItem Header="地の文・描写文">
+                <DockPanel Margin="16">
+                    <TextBlock DockPanel.Dock="Top" Text="地の文・描写文" FontSize="20" Margin="0,0,0,8"/>
+                    <TextBlock DockPanel.Dock="Top" Text="交流Matrixと選択を共有します。前後の文章はそれぞれ任意です。候補を編集しても再採用するまで採用本文は変わりません。" TextWrapping="Wrap"/>
+                    <WrapPanel DockPanel.Dock="Top" Margin="0,12">
+                        <TextBlock Text="従業員" VerticalAlignment="Center"/>
+                        <ComboBox ItemsSource="{Binding Characters}" SelectedItem="{Binding SelectedCharacter}" DisplayMemberPath="Name"
+                                  Width="200" Margin="8,0,16,0" AutomationProperties.Name="語りの従業員">
+                            <ComboBox.ItemContainerStyle>
+                                <Style TargetType="ComboBoxItem">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding CharacterType}" Value="customer_or_player">
+                                            <Setter Property="IsEnabled" Value="False"/>
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ComboBox.ItemContainerStyle>
+                        </ComboBox>
+                        <TextBlock Text="交流" VerticalAlignment="Center"/>
+                        <ComboBox ItemsSource="{Binding InteractionList.Interactions}" SelectedItem="{Binding InteractionList.SelectedInteraction}"
+                                  DisplayMemberPath="Name" Width="200" Margin="8,0,16,0" AutomationProperties.Name="語りの交流"/>
+                        <TextBlock Text="行動 × 反応" VerticalAlignment="Center"/>
+                        <ComboBox ItemsSource="{Binding Matrix.Cells}" SelectedItem="{Binding Matrix.SelectedCell}" DisplayMemberPath="Label"
+                                  Width="240" Margin="8,0" AutomationProperties.Name="語りの行動と反応"/>
+                    </WrapPanel>
+                    <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                        <Button DockPanel.Dock="Right" Content="交流文章と地の文・描写文を保存" Command="{Binding InteractionText.SaveTexts}" Padding="12,6"/>
+                        <TextBlock Text="{Binding InteractionText.Message}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                    </DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="従業員と交流、行動・反応を選択してください。">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding InteractionText.NarrationEditors.Length}" Value="0">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding InteractionText.NarrationEditors}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <GroupBox Header="{Binding Title}" Padding="12" Margin="4">
+                                        <StackPanel>
+                                            <ItemsControl ItemsSource="{Binding Drafts}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <DockPanel Margin="0,0,0,10">
+                                                            <Button DockPanel.Dock="Right" Content="この1案を採用" VerticalAlignment="Center" Padding="8,5" Margin="8,0,0,0"
+                                                                    Command="{Binding DataContext.AdoptOne, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"/>
+                                                            <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True"
+                                                                     MinHeight="88" Padding="6" AutomationProperties.Name="語りの候補"/>
+                                                        </DockPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <WrapPanel>
+                                                <Button Content="3案まとめて採用" Command="{Binding AdoptThree}" Padding="10,5"/>
+                                                <Button Content="採用を解除" Command="{Binding ClearAdoption}" Margin="8,0" Padding="10,5"/>
+                                            </WrapPanel>
+                                            <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Margin="0,6"/>
+                                            <TextBlock Text="{Binding Adopted.Length, StringFormat=採用済み {0} 案}" FontSize="16"/>
+                                            <ItemsControl ItemsSource="{Binding Adopted}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,8,0,0"/></DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </GroupBox>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
+            </TabItem>
             <TabItem Header="画像生成">
                 <Grid Margin="16">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>

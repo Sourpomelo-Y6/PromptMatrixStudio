@@ -12,6 +12,9 @@ namespace PromptMatrixStudio.Models
 
     public class CellText : ObservableObject
     {
+        public NarrationSet BeforeSpeech { get; set; } = new NarrationSet();
+        public NarrationSet AfterSpeech { get; set; } = new NarrationSet();
+
         private AdoptedScene adoption;
         public AdoptedScene Adoption
         {

@@ -47,6 +47,7 @@ namespace PromptMatrixStudio.ViewModels
                                 || string.IsNullOrWhiteSpace(entry.Adoption.Dialogue) || string.IsNullOrWhiteSpace(entry.Adoption.Narration)))
                             || (entry.Adoption?.AdditionalText is SceneTextDraft[] extra && (extra.Length != 2
                                 || extra.Any(draft => draft == null || !draft.IsComplete || !Guid.TryParseExact(draft.Id, "N", out _))))
+                            || entry.BeforeSpeech?.IsValid() != true || entry.AfterSpeech?.IsValid() != true
                             || entry.PromptSettings == null
                             || entry.PromptSettings.ExcludedFeatureIds == null
                             || entry.PromptSettings.ExcludedFeatureIds.Any(string.IsNullOrWhiteSpace)
@@ -103,10 +104,35 @@ namespace PromptMatrixStudio.ViewModels
         {
             if (e.PropertyName == nameof(MatrixModel.SelectedCell)) SelectCell();
         }
+        private Character narrationCharacter;
+        public NarrationEditor[] NarrationEditors { get; private set; } = Array.Empty<NarrationEditor>();
+
+        private void RoleChanged(object sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(Character.CharacterType)) RefreshNarration();
+        }
+
+        private void RefreshNarration()
+        {
+            NarrationEditors = Current != null && narrationCharacter?.CharacterType == Character.EmployeeType
+                ? new[]
+                {
+                    new NarrationEditor("地の文（従業員の発言前）", Current.BeforeSpeech),
+                    new NarrationEditor("描写文（従業員の発言後）", Current.AfterSpeech)
+                }
+                : Array.Empty<NarrationEditor>();
+            OnPropertyChanged(nameof(NarrationEditors));
+        }
+
         private void SelectCell()
         {
-            if (loadFailed || !owner.Matrix.HasCell) { Current = null; NotifyGenerationScope(); return; }
-            Current = GetOrCreateEntry(owner.SelectedCharacter.Id, owner.InteractionList.SelectedInteraction.Id, owner.Matrix.SelectedCell);
+            if (narrationCharacter != null) narrationCharacter.PropertyChanged -= RoleChanged;
+            narrationCharacter = owner.SelectedCharacter;
+            if (narrationCharacter != null) narrationCharacter.PropertyChanged += RoleChanged;
+            Current = loadFailed || !owner.Matrix.HasCell ? null :
+                GetOrCreateEntry(owner.SelectedCharacter.Id, owner.InteractionList.SelectedInteraction.Id, owner.Matrix.SelectedCell);
+            RefreshNarration();
+
             NotifyGenerationScope();
         }
 
