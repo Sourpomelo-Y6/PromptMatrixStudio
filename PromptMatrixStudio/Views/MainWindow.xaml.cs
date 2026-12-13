@@ -27,6 +27,12 @@ namespace PromptMatrixStudio.Views
             DataContext = model;
         }
 
+        private void PartnerTabSelected(object sender, RoutedEventArgs e)
+        {
+            if (e.OriginalSource == sender && DataContext is ViewModels.MainWindowModel model)
+                model.PartnerDialogue.RefreshLegacyLines();
+        }
+
         private void OpenExportIssue(object sender, RoutedEventArgs e)
         {
             if (sender is FrameworkElement { DataContext: ViewModels.ExportCellIssue issue }

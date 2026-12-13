@@ -353,7 +353,7 @@
                     </StackPanel>
                 </Grid>
             </TabItem>
-            <TabItem Header="相手のセリフ">
+            <TabItem Header="相手のセリフ" Selector.Selected="PartnerTabSelected">
                 <DockPanel Margin="16">
                     <TextBlock DockPanel.Dock="Top" Text="お客・プレイヤーのセリフ" FontSize="20"/>
                     <TextBlock DockPanel.Dock="Top" Text="従業員に共通のセリフです。交流と行動・反応の選択は交流Matrixと連動します。" Margin="0,6,0,14"/>
@@ -414,6 +414,31 @@
                                 <Button Content="生成を中断" Command="{Binding StopGeneration}" Padding="12,5" Margin="8,0"/>
                                 <TextBlock Text="一括生成は開始時と1案ごとに自動保存します。" VerticalAlignment="Center"/>
                             </WrapPanel>
+                            <Expander x:Name="LegacyPartnerPanel" Header="従業員の交流文章からセリフをコピー" Margin="0,12,0,4">
+                                <StackPanel Margin="12,8,0,0">
+                                    <WrapPanel>
+                                        <TextBlock Text="コピー元の従業員" VerticalAlignment="Center"/>
+                                        <ComboBox ItemsSource="{Binding SourceEmployees}" SelectedItem="{Binding SourceEmployee}"
+                                                  DisplayMemberPath="Name" Width="200" Margin="8,0,16,0" IsSynchronizedWithCurrentItem="False"
+                                                  AutomationProperties.Name="コピー元の従業員"/>
+                                        <TextBlock Text="{Binding LegacyHint}" VerticalAlignment="Center"/>
+                                    </WrapPanel>
+                                    <ItemsControl ItemsSource="{Binding LegacyLines}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <DockPanel Margin="0,8,0,0">
+                                                    <TextBlock Text="{Binding Source}" Width="100" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{Binding Role}" Width="100" VerticalAlignment="Center"/>
+                                                    <Button DockPanel.Dock="Right" Content="候補にコピー" Padding="10,4" Margin="12,0,0,0"
+                                                            Command="{Binding DataContext.CopyLegacyLine, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                            CommandParameter="{Binding}"/>
+                                                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Expander>
                             <TextBlock Text="候補（最大3案）" FontSize="16" Margin="0,8"/>
                             <ItemsControl ItemsSource="{Binding Current.Drafts}">
                                 <ItemsControl.ItemTemplate>

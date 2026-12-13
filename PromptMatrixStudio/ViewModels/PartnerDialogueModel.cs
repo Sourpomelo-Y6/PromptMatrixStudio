@@ -15,7 +15,7 @@ using System.Windows.Input;
 
 namespace PromptMatrixStudio.ViewModels
 {
-    public class PartnerDialogueModel : ObservableObject
+    public partial class PartnerDialogueModel : ObservableObject
     {
         private readonly MainWindowModel owner;
         private readonly string path;
@@ -83,6 +83,7 @@ namespace PromptMatrixStudio.ViewModels
                 Message = "相手のセリフを読み込めません。上書きを防ぐため保存を停止しました。" + ex.Message;
             }
 
+            CopyLegacyLine = new RelayCommand<LegacyPartnerLine>(CopyLine, line => generation == null && Current != null && line != null);
             Generate = new RelayCommand(async () => await GenerateAsync(),
                 () => generation == null && Current?.Drafts.Any(d => string.IsNullOrWhiteSpace(d.Text)) == true);
             GenerateBatch = new RelayCommand(async () => await GenerateBatchAsync(),
@@ -123,6 +124,9 @@ namespace PromptMatrixStudio.ViewModels
 
         private void RefreshPartners()
         {
+            OnPropertyChanged(nameof(SourceEmployees));
+            if (SourceEmployee == null || !SourceEmployees.Contains(SourceEmployee))
+                SourceEmployee = SourceEmployees.FirstOrDefault();
             var eligible = owner.Characters.Where(c => c.PartnerRole != null).ToArray();
             foreach (var c in Partners.Except(eligible).ToArray()) Partners.Remove(c);
             foreach (var c in eligible.Except(Partners).ToArray()) Partners.Add(c);
@@ -156,6 +160,7 @@ namespace PromptMatrixStudio.ViewModels
             Message = SelectedPartner == null ? "キャラクター一覧でお客またはプレイヤーを登録してください。"
                 : Current == null ? "交流と行動・反応を選んでください。" : "候補や採用内容を変更したら保存してください。";
             OnPropertyChanged(nameof(Current));
+            RefreshLegacyLines();
             CommandManager.InvalidateRequerySuggested();
         }
 

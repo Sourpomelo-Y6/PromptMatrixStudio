@@ -28,11 +28,24 @@ foreach ($name in 'tea','coffee') {
 }
 $vm.InteractionList.SelectedInteraction = $vm.InteractionList.Interactions[0]
 $vm.InteractionText.Current.CustomerDialogue = 'original'
+$source = $vm.InteractionText.Current
+$source.PlayerDialogue = 'direct player'
+$source.TextDrafts.Add([PromptMatrixStudio.Models.SceneTextDraft]@{CustomerDialogue='draft customer'; PlayerDialogue='draft player'})
+$source.Adoption = [PromptMatrixStudio.Models.AdoptedScene]@{
+    CandidateId=[guid]::NewGuid().ToString('N'); Dialogue='employee'; Narration='narration'
+    CustomerDialogue=' A1 '; PlayerDialogue='adopted player'
+    AdditionalText=@(
+        [PromptMatrixStudio.Models.SceneTextDraft]@{CustomerDialogue='customer2'; PlayerDialogue='player2'; EmployeeDialogue='e2'; Narration='n2'; PreDialogueNarration='p2'}
+        [PromptMatrixStudio.Models.SceneTextDraft]@{CustomerDialogue='customer3'; PlayerDialogue='player3'; EmployeeDialogue='e3'; Narration='n3'; PreDialogueNarration='p3'}
+    )
+}
+Assert ($vm.InteractionText.TrySave()) 'Save source'
 $window = [PromptMatrixStudio.Views.MainWindow]::new($vm)
 try {
     $panel = $window.Content
     $tabs = $panel.Children | Where-Object { $_ -is [Windows.Controls.TabControl] }
     $tabs.SelectedItem = $tabs.Items | Where-Object Header -eq '相手のセリフ'
+    $window.FindName("LegacyPartnerPanel").IsExpanded = $true
     $panel.Measure([Windows.Size]::new(1450,1100))
     $panel.Arrange([Windows.Rect]::new(0,0,1450,1100))
     $panel.UpdateLayout()
@@ -54,6 +67,23 @@ try {
     Assert ($button.Command.CanExecute($button.CommandParameter)) 'Button binding'
     $button.Command.Execute($button.CommandParameter)
     Assert ($model.Current.Adopted[0] -eq 'A1') 'Single adoption'
+    $employees = Find-Control $panel ([Windows.Controls.ComboBox]) 'コピー元の従業員'
+    Assert ($employees.Items.Count -eq 2 -and $model.LegacyLines.Count -eq 10) 'Source selector and all legacy fields'
+    $copy = Find-Control $panel ([Windows.Controls.Button]) '候補にコピー'
+    Assert ($copy.Command.CanExecute($copy.CommandParameter)) 'Copy command'
+    $copy.Command.Execute($copy.CommandParameter)
+    Assert ($model.Current.Drafts[1].Text -eq 'original') 'Copy to first blank'
+    $copy.Command.Execute($copy.CommandParameter)
+    Assert (!$model.Current.Drafts[2].Text) 'No duplicate draft'
+    $model.Current.Drafts[0].Text = 'edited A1'
+    $model.CopyLegacyLine.Execute($model.LegacyLines[4])
+    Assert (!$model.Current.Drafts[2].Text -and $model.Current.Adopted[0] -eq 'A1') 'No duplicate adoption'
+    $model.CopyLegacyLine.Execute($model.LegacyLines[2])
+    $model.CopyLegacyLine.Execute($model.LegacyLines[6])
+    Assert (($model.Current.Drafts.Text -join ',') -eq 'edited A1,original,draft customer') 'No overwrite when full'
+    $employees.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,1)
+    Assert ($model.LegacyLines.Count -eq 0 -and $vm.SelectedCharacter -eq $vm.Characters[0]) 'Independent source'
+    $employees.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,0)
     $box.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,1)
     Assert ($model.SelectedPartner -eq $vm.Characters[3] -and !$model.Current.Drafts[0].Text) 'Switch customer'
     $model.Current.Drafts[0].Text = 'B1'
@@ -61,6 +91,9 @@ try {
     Assert ($vm.InteractionText.Current.CustomerDialogue -eq 'original') 'Employee isolation'
 } finally { $window.Close() }
 $model.SelectedPartner = $model.Partners[2]
+$model.CopyLegacyLine.Execute($model.LegacyLines[9])
+Assert ($model.Current.Drafts[0].Text -eq 'player3' -and !$model.Current.Adopted.Count) 'Additional adopted player line to draft'
+Assert ($source.Adoption.AdditionalText[1].PlayerDialogue -eq 'player3' -and $source.TextDrafts[0].CustomerDialogue -eq 'draft customer') 'Source intact'
 for ($i=0; $i -lt 3; $i++) { $model.Current.Drafts[$i].Text = "P$i" }
 $model.AdoptThree.Execute($null)
 $model.Current.Drafts[1].Text = ' P0 '
@@ -81,7 +114,7 @@ $model.Current.Drafts[0].Text = 'Coffee'
 Assert ($model.TrySave()) 'Save'
 $vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
 $model = $vm.PartnerDialogue
-Assert ($model.Current.Adopted[0] -eq 'A1') 'Reload customer A'
+Assert ($model.Current.Adopted[0] -eq 'A1' -and $model.Current.Drafts[2].Text -eq 'draft customer') 'Reload customer A'
 $model.SelectedPartner = $model.Partners[1]
 Assert ($model.Current.Adopted[0] -eq 'B1') 'Reload customer B'
 $model.SelectedPartner = $model.Partners[2]
