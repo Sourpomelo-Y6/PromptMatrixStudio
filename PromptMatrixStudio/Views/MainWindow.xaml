@@ -394,6 +394,20 @@
                     </DockPanel>
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel DataContext="{Binding PartnerDialogue}">
+                            <GroupBox DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}"
+                                      Header="ローカルLLM（交流文章と設定を共有）" Padding="8" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <WrapPanel VerticalAlignment="Center">
+                                        <TextBlock Text="API URL" VerticalAlignment="Center"/>
+                                        <TextBox Text="{Binding InteractionText.TextServer, UpdateSourceTrigger=PropertyChanged}" Width="240" Margin="8,0"/>
+                                        <Button Content="モデル一覧を取得" Command="{Binding InteractionText.RefreshTextModels}" Padding="8,4"/>
+                                        <ComboBox ItemsSource="{Binding InteractionText.TextModels}" SelectedItem="{Binding InteractionText.TextModel, Mode=TwoWay}"
+                                                  Width="220" Margin="8,0" AutomationProperties.Name="相手のセリフ生成モデル"/>
+                                        <Button Content="このセルの空欄を生成" Command="{Binding PartnerDialogue.Generate}" Padding="12,4"/>
+                                    </WrapPanel>
+                                    <TextBlock Text="{Binding InteractionText.ModelListMessage}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </GroupBox>
                             <TextBlock Text="候補（最大3案）" FontSize="16" Margin="0,8"/>
                             <ItemsControl ItemsSource="{Binding Current.Drafts}">
                                 <ItemsControl.ItemTemplate>

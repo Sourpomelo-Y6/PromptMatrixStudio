@@ -24,6 +24,19 @@ function Send-Dialogue($line, $expected) {
     if ($expected) { Assert ($prompt.Contains($expected)) 'Missing prior dialogue' }
     $content = @{EmployeeDialogue=$line}
     if ($line -eq 'third') { $content.CustomerDialogue='ignored'; $content.Narration='ignored' }
+    Send-Content $context $content
+}
+function Send-PartnerLine($role, $line, $expected) {
+    $context = Wait-ResponseTask ($listener.GetContextAsync())
+    $body = [IO.StreamReader]::new($context.Request.InputStream).ReadToEnd() | ConvertFrom-Json
+    $prompt = $body.messages.content -join ' '
+    Assert ($body.model -eq 'mock' -and $prompt.Contains($role) -and $prompt.Contains('PartnerDialogue')) 'Shared model and role'
+    Assert ($prompt.Contains($partner.Name) -and $prompt.Contains($partner.Voice) -and $prompt.Contains($partner.Description)) 'Partner profile'
+    Assert ($prompt.Contains($vm.Matrix.SelectedCell.Action.Label) -and $prompt.Contains($vm.Matrix.SelectedCell.Reaction.Label)) 'Partner scene'
+    Assert ($prompt -notmatch 'EmployeeDialogue|PRIVATE' -and $prompt.Contains($expected)) 'Partner context'
+    Send-Content $context @{ PartnerDialogue=$line; EmployeeDialogue='ignore' }
+}
+function Send-Content($context, $content) {
     $json = @{choices=@(@{message=@{content=($content | ConvertTo-Json)}})} | ConvertTo-Json -Depth 6
     $bytes = [Text.Encoding]::UTF8.GetBytes($json)
     $context.Response.Close($bytes, $false)
@@ -94,6 +107,49 @@ try {
     $pending.Response.Abort()
     Assert (($model.Current.TextDrafts.EmployeeDialogue -join ',') -eq 'batch1,batch2,batch3') 'Resume'
     'Employee dialogue checks passed'
+
+    $partners = $vm.PartnerDialogue
+    foreach ($role in 'customer','player') {
+        $vm.AddCharacter.Execute($null)
+        $partner = $vm.SelectedCharacter
+        $partner.Name = "name-$role"
+        $partner.Voice = "voice-$role"
+        $partner.Description = "description-$role"
+        $partner.StudioRole = $role
+    }
+    $partner = $partners.SelectedPartner
+    $row = $partners.Current
+    $row.Drafts[0].Text = 'adopted'
+    $partners.AdoptOne.Execute($row.Drafts[0])
+    $row.Drafts[0].Text = 'manual'
+    $task = $partners.GenerateAsync()
+    Send-PartnerLine 'お客' ' adopted ' 'manual'
+    Send-PartnerLine 'お客' 'manual' 'adopted'
+    Wait-ResponseTask $task
+    Assert (!$row.Drafts[1].Text -and !$row.Drafts[2].Text) 'Reject duplicate adopted and manual lines'
+    $task = $partners.GenerateAsync()
+    Send-PartnerLine 'お客' 'second' 'manual'
+    Send-PartnerLine 'お客' 'third' 'second'
+    Wait-ResponseTask $task
+    Assert (($row.Drafts.Text -join ',') -eq 'manual,second,third' -and $row.Adopted[0] -eq 'adopted') 'Fill only empty partner slots'
+    Assert (!$partners.Generate.CanExecute($null)) 'Full partner cell'
+    $partner = $partners.Partners[1]
+    $partners.SelectedPartner = $partner
+    $playerRow = $partners.Current
+    $task = $partners.GenerateAsync()
+    Send-PartnerLine 'プレイヤー' 'player1' '交流'
+    Send-PartnerLine 'プレイヤー' ' ' 'player1'
+    Send-PartnerLine 'プレイヤー' 'player1' 'player1'
+    Wait-ResponseTask $task
+    Assert ($playerRow.Drafts[0].Text -eq 'player1' -and !$playerRow.Drafts[1].Text -and !$playerRow.Drafts[2].Text) 'Reject blank and repeated player response'
+    $task = $partners.GenerateAsync()
+    $pending = Wait-ResponseTask ($listener.GetContextAsync())
+    $partners.SelectedPartner = $partners.Partners[0]
+    Send-Content $pending @{PartnerDialogue='late'}
+    Wait-ResponseTask $task
+    Assert (!$playerRow.Drafts[1].Text -and $row.Drafts[1].Text -eq 'second') 'Late response after partner switch'
+    Assert ($partners.TrySave()) 'Save partner results'
+    'Partner generation checks passed'
 } finally {
     $listener.Close()
 }

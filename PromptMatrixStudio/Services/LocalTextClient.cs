@@ -50,16 +50,38 @@ namespace PromptMatrixStudio.Services
         public async Task<SceneTextDraft> GenerateAsync(Uri endpoint, string model, string scene, SceneTextDraft[] existing, CancellationToken cancellationToken)
         {
             var existingText = existing.Select(item => item.EmployeeDialogue.Trim()).ToArray();
+            var text = await RequestAsync(endpoint, model, scene, existingText, "従業員", "EmployeeDialogue", cancellationToken);
+            var dialogue = text?.EmployeeDialogue?.Trim();
+            if (string.IsNullOrWhiteSpace(dialogue))
+                throw new InvalidDataException("LLM応答に従業員のセリフがありません。");
+            if (existingText.Contains(dialogue))
+                throw new InvalidDataException("既存の案と同じ従業員のセリフが返りました。");
+            return new SceneTextDraft { EmployeeDialogue = dialogue };
+        }
+
+        public async Task<string> GeneratePartnerAsync(Uri endpoint, string model, string scene, string[] existing,
+            string role, CancellationToken cancellationToken)
+        {
+            var text = await RequestAsync(endpoint, model, scene, existing, role, "PartnerDialogue", cancellationToken);
+            var dialogue = text?.PartnerDialogue?.Trim();
+            if (string.IsNullOrWhiteSpace(dialogue))
+                throw new InvalidDataException("LLM応答に相手のセリフがありません。");
+            return dialogue;
+        }
+
+        private static async Task<TextResponse> RequestAsync(Uri endpoint, string model, string scene,
+            string[] existingText, string speaker, string key, CancellationToken cancellationToken)
+        {
             var payload = new
             {
                 model,
                 stream = false,
                 messages = new[]
                 {
-                    new { role = "system", content = "日本語で従業員のセリフだけを1案作成してください。"
-                        + "従業員の口調と指定された仕草に合わせ、既存のセリフとは異なる表現にしてください。"
+                    new { role = "system", content = $"日本語で{speaker}のセリフだけを1案作成してください。"
+                        + "指定された口調と場面に合わせ、既存のセリフとは異なる表現にしてください。"
                         + "他の話者の発言、話者名、地の文、描写、解説、Markdownは含めないでください。"
-                        + "EmployeeDialogue だけをキーとし、値を空でない文字列とするJSONオブジェクトを返してください。" },
+                        + $"{key} だけをキーとし、値を空でない文字列とするJSONオブジェクトを返してください。" },
                     new { role = "user", content = scene + "\n既存の候補：" + JsonSerializer.Serialize(existingText) }
                 }
             };
@@ -75,19 +97,14 @@ namespace PromptMatrixStudio.Services
                 || !message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.String)
                 throw new InvalidDataException("LLM応答に文章がありません。");
 
-            var text = JsonSerializer.Deserialize<TextResponse>(content.GetString(),
+            return JsonSerializer.Deserialize<TextResponse>(content.GetString(),
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-            var dialogue = text?.EmployeeDialogue?.Trim();
-            if (string.IsNullOrWhiteSpace(dialogue))
-                throw new InvalidDataException("LLM応答に従業員のセリフがありません。");
-            if (existingText.Contains(dialogue))
-                throw new InvalidDataException("既存の案と同じ従業員のセリフが返りました。");
-            return new SceneTextDraft { EmployeeDialogue = dialogue };
         }
 
         private sealed class TextResponse
         {
             public string EmployeeDialogue { get; set; }
+            public string PartnerDialogue { get; set; }
         }
     }
 }

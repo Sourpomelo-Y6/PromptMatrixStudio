@@ -37,6 +37,12 @@ try {
     $panel.Arrange([Windows.Rect]::new(0,0,1450,1100))
     $panel.UpdateLayout()
     $window.Dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::ApplicationIdle)
+    $vm.InteractionText.TextModels.Add('shared-model')
+    $models = Find-Control $panel ([Windows.Controls.ComboBox]) '相手のセリフ生成モデル'
+    $models.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,0)
+    Assert ($vm.InteractionText.TextModel -eq 'shared-model') 'Shared model selection'
+    $generate = Find-Control $panel ([Windows.Controls.Button]) 'このセルの空欄を生成'
+    Assert ($generate.Command -eq $model.Generate -and $generate.Command.CanExecute($null)) 'Generate binding'
     $box = $window.FindName('PartnerBox')
     Assert ($box.Items.Count -eq 3 -and $box.SelectedItem -eq $vm.Characters[2]) 'Role filter'
     $inputBox = Find-Control $panel ([Windows.Controls.TextBox]) '相手のセリフ候補'

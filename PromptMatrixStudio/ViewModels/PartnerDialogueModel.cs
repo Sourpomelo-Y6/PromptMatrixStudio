@@ -1,6 +1,10 @@
 using PromptMatrixStudio.Common;
 using PromptMatrixStudio.Models;
+using PromptMatrixStudio.Services;
 using System;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -38,6 +42,9 @@ namespace PromptMatrixStudio.ViewModels
         public ICommand AdoptThree { get; }
         public ICommand ClearAdoption { get; }
         public ICommand Save { get; }
+        public ICommand Generate { get; }
+        private readonly LocalTextClient client = new();
+        private bool generating;
 
         public PartnerDialogueModel(MainWindowModel owner, string path)
         {
@@ -68,6 +75,8 @@ namespace PromptMatrixStudio.ViewModels
                 Message = "相手のセリフを読み込めません。上書きを防ぐため保存を停止しました。" + ex.Message;
             }
 
+            Generate = new RelayCommand(async () => await GenerateAsync(),
+                () => !generating && Current?.Drafts.Any(d => string.IsNullOrWhiteSpace(d.Text)) == true);
             AdoptOne = new RelayCommand<DialoguePattern>(d => Adopt(new[] { d.Text.Trim() }),
                 d => d != null && Current?.Drafts.Contains(d) == true && !string.IsNullOrWhiteSpace(d.Text));
             AdoptThree = new RelayCommand(() =>
@@ -128,6 +137,76 @@ namespace PromptMatrixStudio.ViewModels
                 : Current == null ? "交流と行動・反応を選んでください。" : "候補や採用内容を変更したら保存してください。";
             OnPropertyChanged(nameof(Current));
             CommandManager.InvalidateRequerySuggested();
+        }
+
+        private static string[] ExistingLines(PartnerDialogue row) =>
+            row.Drafts.Select(d => d.Text).Concat(row.Adopted)
+                .Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).Distinct().ToArray();
+
+        public async Task GenerateAsync()
+        {
+            if (!Generate.CanExecute(null)) return;
+            var model = owner.InteractionText.TextModel?.Trim();
+            if (string.IsNullOrWhiteSpace(model))
+            {
+                Message = "モデル一覧を取得し、使用するモデルを選んでください。";
+                return;
+            }
+
+            Uri endpoint;
+            try { endpoint = LocalTextClient.ResolveEndpoint(owner.InteractionText.TextServer); }
+            catch (ArgumentException ex) { Message = ex.Message; return; }
+
+            var row = Current;
+            var partner = SelectedPartner;
+            var role = partner.PartnerRole;
+            var speaker = role == Character.PlayerRole ? "プレイヤー" : "お客";
+            var interaction = owner.InteractionList.SelectedInteraction;
+            var cell = owner.Matrix.SelectedCell;
+            var scene = $"{speaker}：{partner.Name}\n口調：{partner.Voice}\n人物の説明・性格：{partner.Description}"
+                + $"\n交流：{interaction.Name} {interaction.Description}"
+                + $"\n行動：{cell.Action.Label} {cell.Action.Prompt}"
+                + $"\n反応：{cell.Reaction.Label} {cell.Reaction.Prompt}"
+                + "\n従業員の反応より前に発するセリフです。反応を先取りせず、特定の従業員の名前を使わないでください。";
+            var added = 0;
+            var error = "";
+            generating = true;
+            CommandManager.InvalidateRequerySuggested();
+            try
+            {
+                foreach (var slot in row.Drafts)
+                {
+                    if (!string.IsNullOrWhiteSpace(slot.Text)) continue;
+                    Message = $"{partner.Name} / {cell.Label} のセリフを生成中（追加 {added} 案）";
+                    try
+                    {
+                        var line = await client.GeneratePartnerAsync(endpoint, model, scene, ExistingLines(row), speaker, CancellationToken.None);
+                        if (Current != row || partner.PartnerRole != role) return;
+                        if (!string.IsNullOrWhiteSpace(slot.Text)) continue;
+                        if (ExistingLines(row).Contains(line))
+                            throw new InvalidDataException("候補または採用済みのセリフと重複しました。");
+                        slot.Text = line;
+                        added++;
+                    }
+                    catch (Exception ex) when (ex is JsonException or InvalidDataException)
+                    {
+                        if (Current != row || partner.PartnerRole != role) return;
+                        error = ex is JsonException ? "応答のJSON形式が不正です。" : ex.Message;
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
+            {
+                error = "LLMへの接続または応答に失敗しました。接続先とモデルを確認してください。";
+            }
+            finally
+            {
+                generating = false;
+                CommandManager.InvalidateRequerySuggested();
+            }
+            if (Current == row && partner.PartnerRole == role)
+                Message = $"追加 {added} 案。" + error + (added > 0 ? "候補を保存してください。" : "")
+                    + (error.Length > 0 ? "空欄は再生成できます。" : "");
         }
 
         private void Adopt(string[] lines)
