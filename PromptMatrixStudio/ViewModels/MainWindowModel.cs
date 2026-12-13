@@ -12,6 +12,7 @@ namespace PromptMatrixStudio.ViewModels
 {
     public class MainWindowModel : ObservableObject
     {
+        public PartnerDialogueModel PartnerDialogue { get; }
         public DemoPlayModel DemoPlay { get; } = new DemoPlayModel();
         public PackagePreviewModel PackagePreview { get; } = new PackagePreviewModel();
         public DataExportModel DataExport { get; }
@@ -75,6 +76,7 @@ namespace PromptMatrixStudio.ViewModels
             Matrix.BindTextModel(InteractionText);
             ImageGeneration = new ImageGenerationModel(Matrix, Path.Combine(Path.GetDirectoryName(storagePath), "generation-settings.json"), InteractionText.TrySave);
             ImageGallery = new ImageGalleryModel(this, Path.Combine(Path.GetDirectoryName(storagePath), "generated"));
+            PartnerDialogue = new PartnerDialogueModel(this, Path.Combine(Path.GetDirectoryName(storagePath), "partner-dialogues.json"));
             DataExport = new DataExportModel(this, Path.Combine(Path.GetDirectoryName(storagePath), "generated"));
             try
             {

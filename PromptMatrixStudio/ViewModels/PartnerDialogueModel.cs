@@ -1,0 +1,161 @@
+using PromptMatrixStudio.Common;
+using PromptMatrixStudio.Models;
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Windows.Input;
+
+namespace PromptMatrixStudio.ViewModels
+{
+    public class PartnerDialogueModel : ObservableObject
+    {
+        private readonly MainWindowModel owner;
+        private readonly string path;
+        private readonly Dictionary<(string, string, string, string), PartnerDialogue> entries = new();
+        private readonly bool loadFailed;
+        private Character selectedPartner;
+        private string message;
+
+        public ObservableCollection<Character> Partners { get; } = new();
+        public Character SelectedPartner
+        {
+            get => selectedPartner;
+            set
+            {
+                if (selectedPartner == value || (value != null && !Partners.Contains(value))) return;
+                selectedPartner = value;
+                OnPropertyChanged();
+                SelectCell();
+            }
+        }
+        public PartnerDialogue Current { get; private set; }
+        public string Message { get => message; private set { message = value; OnPropertyChanged(); } }
+        public ICommand AdoptOne { get; }
+        public ICommand AdoptThree { get; }
+        public ICommand ClearAdoption { get; }
+        public ICommand Save { get; }
+
+        public PartnerDialogueModel(MainWindowModel owner, string path)
+        {
+            this.owner = owner;
+            this.path = StudioStorage.ResolveDataFile(path);
+            try
+            {
+                if (File.Exists(this.path))
+                {
+                    var loaded = JsonSerializer.Deserialize<PartnerDialogue[]>(File.ReadAllText(this.path))
+                        ?? throw new InvalidDataException("相手のセリフデータが空です。");
+                    foreach (var row in loaded)
+                    {
+                        if (row == null || string.IsNullOrWhiteSpace(row.PartnerId) || string.IsNullOrWhiteSpace(row.InteractionId)
+                            || !InteractionAction.Ids.Contains(row.ActionId) || !InteractionReaction.Ids.Contains(row.ReactionId)
+                            || row.Drafts?.Length != 3 || row.Drafts.Any(d => d == null)
+                            || row.Adopted == null || (row.Adopted.Length != 0 && row.Adopted.Length != 1 && row.Adopted.Length != 3)
+                            || row.Adopted.Any(string.IsNullOrWhiteSpace)
+                            || row.Adopted.Select(s => s.Trim()).Distinct().Count() != row.Adopted.Length
+                            || !entries.TryAdd((row.PartnerId, row.InteractionId, row.ActionId, row.ReactionId), row))
+                            throw new InvalidDataException("人物・場面の重複または候補・採用内容の不正があります。");
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+            {
+                loadFailed = true;
+                Message = "相手のセリフを読み込めません。上書きを防ぐため保存を停止しました。" + ex.Message;
+            }
+
+            AdoptOne = new RelayCommand<DialoguePattern>(d => Adopt(new[] { d.Text.Trim() }),
+                d => d != null && Current?.Drafts.Contains(d) == true && !string.IsNullOrWhiteSpace(d.Text));
+            AdoptThree = new RelayCommand(() =>
+            {
+                var lines = Current.Drafts.Select(d => d.Text?.Trim()).ToArray();
+                if (lines.Any(string.IsNullOrWhiteSpace) || lines.Distinct().Count() != 3)
+                    Message = "3案まとめて採用するには、異なるセリフを3つ入力してください。";
+                else Adopt(lines);
+            }, () => Current != null);
+            ClearAdoption = new RelayCommand(() => Adopt(Array.Empty<string>()), () => Current?.Adopted.Length > 0);
+            Save = new RelayCommand(() => TrySave(), () => !loadFailed && entries.Count > 0);
+
+            owner.Matrix.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(MatrixModel.SelectedCell)) SelectCell();
+            };
+            owner.Characters.CollectionChanged += (_, e) =>
+            {
+                if (e.OldItems != null)
+                    foreach (Character c in e.OldItems) c.PropertyChanged -= RoleChanged;
+                if (e.NewItems != null)
+                    foreach (Character c in e.NewItems) c.PropertyChanged += RoleChanged;
+                RefreshPartners();
+            };
+            foreach (var c in owner.Characters) c.PropertyChanged += RoleChanged;
+            RefreshPartners();
+        }
+
+        private void RoleChanged(object sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(Character.StudioRole)) RefreshPartners();
+        }
+
+        private void RefreshPartners()
+        {
+            var eligible = owner.Characters.Where(c => c.PartnerRole != null).ToArray();
+            foreach (var c in Partners.Except(eligible).ToArray()) Partners.Remove(c);
+            foreach (var c in eligible.Except(Partners).ToArray()) Partners.Add(c);
+            if (SelectedPartner == null || !Partners.Contains(SelectedPartner)) SelectedPartner = Partners.FirstOrDefault();
+            SelectCell();
+        }
+
+        private void SelectCell()
+        {
+            if (loadFailed) return;
+            var interaction = owner.InteractionList.SelectedInteraction;
+            var cell = owner.Matrix.SelectedCell;
+            Current = null;
+            if (SelectedPartner != null && interaction != null && cell != null)
+            {
+                var key = (SelectedPartner.Id, interaction.Id, cell.Action.Id, cell.Reaction.Id);
+                if (!entries.TryGetValue(key, out var row))
+                    entries.Add(key, row = new PartnerDialogue { PartnerId = SelectedPartner.Id, InteractionId = interaction.Id,
+                        ActionId = cell.Action.Id, ReactionId = cell.Reaction.Id });
+                Current = row;
+            }
+            Message = SelectedPartner == null ? "キャラクター一覧でお客またはプレイヤーを登録してください。"
+                : Current == null ? "交流と行動・反応を選んでください。" : "候補や採用内容を変更したら保存してください。";
+            OnPropertyChanged(nameof(Current));
+            CommandManager.InvalidateRequerySuggested();
+        }
+
+        private void Adopt(string[] lines)
+        {
+            Current.Adopted = lines;
+            Message = lines.Length == 0 ? "採用を解除しました。保存してください。" : $"{lines.Length}案を採用しました。保存してください。";
+        }
+
+        public bool TrySave()
+        {
+            if (loadFailed || entries.Count == 0) return false;
+            try
+            {
+                if (!owner.TrySave()) { Message = owner.Message; return false; }
+                if (!owner.InteractionList.TrySave()) { Message = owner.InteractionList.Message; return false; }
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                var temp = StudioStorage.ResolveDataFile(path + ".tmp");
+                var rows = entries.Values.Where(row => row.Adopted.Length > 0 || row.Drafts.Any(d => !string.IsNullOrWhiteSpace(d.Text)));
+                File.WriteAllText(temp, JsonSerializer.Serialize(rows, new JsonSerializerOptions { WriteIndented = true }));
+                File.Move(temp, path, true);
+                Message = "全員のセリフ候補と採用内容を保存しました。";
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Message = "相手のセリフを保存できません。" + ex.Message;
+                return false;
+            }
+        }
+    }
+}
