@@ -280,7 +280,7 @@
                                         <Button Content="不足分の従業員セリフを生成" Command="{Binding InteractionText.GenerateDrafts}" Padding="12,6"/>
                                         <Button Content="このセルの候補を消去" Command="{Binding InteractionText.ClearDrafts}" Padding="12,6" Margin="8,0,0,0"/>
                                     </StackPanel>
-                                    <TextBlock Text="生成するのは従業員のセリフのみです（各セル3案）。案の反映時は空欄の項目を変更しません。画像との採用・出力には描写文も必要です。3案まとめて採用する場合は各案の5項目を入力してください。" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                                    <TextBlock Text="生成するのは従業員のセリフのみです（各セル3案）。案の反映時は空欄の項目を変更しません。画像と従業員のセリフだけで採用できます。版1～3への出力には、収録する各案の描写文も必要です。" TextWrapping="Wrap" Margin="0,8,0,0"/>
                                     <TextBlock Text="{Binding InteractionText.BatchScope}" TextWrapping="Wrap" Margin="0,8,0,4"/>
                                     <WrapPanel>
                                         <Button Content="この交流の従業員セリフを一括生成・再開" Command="{Binding InteractionText.GenerateBatch}" Padding="12,6"/>
@@ -723,9 +723,9 @@
                                 <ComboBox ItemsSource="{Binding InteractionText.Current.Dialogues}" SelectedItem="{Binding ImageGallery.SelectedDialogue}"
                                           DisplayMemberPath="Text" Margin="0,4,0,8" AutomationProperties.Name="採用するセリフ"/>
                                 <TextBox Text="{Binding ImageGallery.SelectedDialogue.Text, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="60" AutomationProperties.Name="選択中の採用セリフ"/>
-                                <TextBlock Text="採用する描写文" Margin="0,8,0,4"/>
+                                <TextBlock Text="採用する描写文（任意）" Margin="0,8,0,4"/>
                                 <TextBox Text="{Binding InteractionText.Current.Narration, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="60" AutomationProperties.Name="選択中の採用描写文"/>
-                                <TextBlock Text="セリフと描写文は交流文章タブで登録できます。" Margin="0,6,0,8"/>
+                                <TextBlock Text="画像と従業員のセリフ1案または異なる3案で採用できます。版1～3への出力には「交流文章」の描写文も必要です。" TextWrapping="Wrap" Margin="0,6,0,8"/>
                                 <WrapPanel>
                                     <Button Content="選択画像と文章を採用" Command="{Binding ImageGallery.AdoptCandidate}" Padding="12,6" Margin="0,0,8,0"/>
                                     <Button Content="選択画像と文章3案を採用" Command="{Binding ImageGallery.AdoptThreeDrafts}" Padding="12,6" Margin="0,0,8,0"/>

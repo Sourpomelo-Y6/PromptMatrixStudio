@@ -27,6 +27,38 @@ $store=[PromptMatrixStudio.Services.CandidateStorage]::new((Join-Path $RunDirect
 $candidate=$vm.Matrix.CaptureGenerationTarget()
 $fixture=[IO.File]::ReadAllBytes((Join-Path $repo 'Docs/MaterialComparison/InteractionTypes/tea/images/001_001.png'))
 $store.SaveImage($candidate,$fixture)
+# Studio adoption can precede the narration required by legacy exports.
+$vm.ImageGallery.Refresh()
+$text = $vm.InteractionText.Current
+Assert (!$vm.ImageGallery.CanAdopt) 'An empty employee line cannot be adopted'
+$text.Dialogues[0].Text = 'single'
+Assert ($vm.ImageGallery.CanAdopt -and $vm.ImageGallery.TryAdopt()) 'Adopt image and one employee line alone'
+function Read-SavedAdoption {
+    $loaded = [PromptMatrixStudio.ViewModels.MainWindowModel]::new((Join-Path $RunDirectory 'characters.json'))
+    $loaded.Matrix.SelectedCell = @($loaded.Matrix.Cells | Where-Object {$_.Action.Id -eq 'match_partner' -and $_.Reaction.Id -eq 'confused'})[0]
+    $loaded.InteractionText.Current.Adoption
+}
+$saved = Read-SavedAdoption
+Assert ($saved.Dialogue -eq 'single' -and !$saved.Narration -and $saved.CandidateId -eq $candidate.Id) 'Reload dialogue-only adoption'
+Assert (!$vm.DataExport.TryCheck() -and $vm.DataExport.Message -match '1案目に描写文がありません。版1') 'Version 1 requires narration'
+foreach ($line in 'one','two',' three ') {
+    $text.TextDrafts.Add([PromptMatrixStudio.Models.SceneTextDraft]@{ EmployeeDialogue=$line })
+}
+$text.TextDrafts[2].EmployeeDialogue = ' one '
+Assert (!$vm.ImageGallery.TryAdoptThreeDrafts() -and $text.Adoption.Dialogue -eq 'single') 'Duplicate rejection keeps adoption'
+$text.TextDrafts[2].EmployeeDialogue = ' '
+Assert (!$vm.ImageGallery.TryAdoptThreeDrafts()) 'Three drafts require three employee lines'
+$text.TextDrafts[2].EmployeeDialogue = 'three'
+Assert ($vm.ImageGallery.TryAdoptThreeDrafts()) 'Adopt image and three employee lines alone'
+$text.TextDrafts[1].EmployeeDialogue = 'edited'
+$saved = Read-SavedAdoption
+Assert ($saved.TextCount -eq 3 -and $saved.Dialogue -eq 'one' -and ($saved.AdditionalText.EmployeeDialogue -join ',') -eq 'two,three' -and !$saved.AdditionalText[0].Narration) 'Reload three independent snapshots'
+$text.TextDrafts[0].Narration = 'main description'
+Assert ($vm.ImageGallery.TryAdoptThreeDrafts() -and $vm.DataExport.TryCheck()) 'Version 1 needs only first narration'
+$vm.DataExport.IncludeMatchPartner = $true
+Assert (!$vm.DataExport.TryPrepareNormalPlay($false) -and $vm.DataExport.Message -match '相手に合わせる × 戸惑い：採用済みの2案目に描写文がありません。版2') 'Version 2 identifies missing second narration'
+Assert (!$vm.DataExport.TryPrepareInteraction($false) -and $vm.DataExport.InteractionInspection -match '相手に合わせる × 戸惑い：採用済みの2案目に描写文がありません。版3') 'Version 3 identifies missing second narration'
+$text.TextDrafts.Clear()
 $vm.InteractionText.Current.Dialogues[0].Text='採用したセリフです。'
 $vm.InteractionText.Current.Narration='採用した描写文です。'
 $vm.ImageGallery.Refresh()
@@ -92,7 +124,7 @@ $adoption.Dialogue='採用したセリフです。'
 $adoption.Narration=' '
 Assert (-not $vm.DataExport.TryExport()) 'Missing adopted narration rejected'
 $vm.DataExport.CheckInteraction.Execute($null)
-Assert ($vm.DataExport.InteractionInspection -match '採用済み 1 セル、出力可能 0 セル' -and $vm.DataExport.InteractionInspection -match '相手に合わせる × 戸惑い：採用済みのセリフまたは描写文が不足') 'Full inspection identifies incomplete adopted text'
+Assert ($vm.DataExport.InteractionInspection -match '採用済み 1 セル、出力可能 0 セル' -and $vm.DataExport.InteractionInspection -match '相手に合わせる × 戸惑い：採用済みの1案目に描写文がありません') 'Full inspection identifies incomplete adopted text'
 $adoption.Narration='採用した描写文です。'
 $package.Characters.Add($package.Characters[0])
 Expect-Rejected { [PromptMatrixStudio.Services.GamePackageStorage]::Validate($package) } 'Duplicate character ID rejected'
@@ -201,7 +233,7 @@ $three=$expected['start/normal']
 $thirdNarration=$three.AdditionalText[1].Narration
 $three.AdditionalText[1].Narration=' '
 try {
- Assert (-not $vm.DataExport.TryPrepareInteraction($true) -and $vm.DataExport.InteractionInspection -match '行動開始（切り替え） × 通常：採用済みの日本語のセリフまたは描写文が不足') 'Missing text in a later variant names the cell and blocks publication'
+ Assert (-not $vm.DataExport.TryPrepareInteraction($true) -and $vm.DataExport.InteractionInspection -match '行動開始（切り替え） × 通常：採用済みの3案目に描写文がありません') 'Missing text in a later variant names the cell and blocks publication'
 } finally { $three.AdditionalText[1].Narration=$thirdNarration }
 
 $vm.DataExport.ExportInteraction.Execute($null)

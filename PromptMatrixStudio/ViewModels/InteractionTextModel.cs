@@ -44,9 +44,9 @@ namespace PromptMatrixStudio.ViewModels
                         if (entry == null || string.IsNullOrWhiteSpace(entry.CharacterId) || string.IsNullOrWhiteSpace(entry.InteractionId)
                             || !InteractionAction.Ids.Contains(entry.ActionId) || !InteractionReaction.Ids.Contains(entry.ReactionId)
                             || (entry.Adoption != null && (!Guid.TryParseExact(entry.Adoption.CandidateId, "N", out _)
-                                || string.IsNullOrWhiteSpace(entry.Adoption.Dialogue) || string.IsNullOrWhiteSpace(entry.Adoption.Narration)))
+                                || string.IsNullOrWhiteSpace(entry.Adoption.Dialogue)))
                             || (entry.Adoption?.AdditionalText is SceneTextDraft[] extra && (extra.Length != 2
-                                || extra.Any(draft => draft == null || !draft.IsComplete || !Guid.TryParseExact(draft.Id, "N", out _))))
+                                || extra.Any(draft => draft == null || !draft.HasEmployeeDialogue || !Guid.TryParseExact(draft.Id, "N", out _))))
                             || entry.BeforeSpeech?.IsValid() != true || entry.AfterSpeech?.IsValid() != true
                             || entry.PromptSettings == null
                             || entry.PromptSettings.ExcludedFeatureIds == null

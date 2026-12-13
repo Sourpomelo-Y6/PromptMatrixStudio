@@ -38,7 +38,7 @@ namespace PromptMatrixStudio.ViewModels
         }
         public bool CanAdopt => owner.InteractionText.CanEdit && SelectedCandidate != null && Preview != null
             && currentText != null && SelectedDialogue != null && currentText.Dialogues.Contains(SelectedDialogue)
-            && !string.IsNullOrWhiteSpace(SelectedDialogue.Text) && !string.IsNullOrWhiteSpace(currentText.Narration);
+            && !string.IsNullOrWhiteSpace(SelectedDialogue.Text);
         public bool CanRelease => owner.InteractionText.CanEdit && Adoption != null;
         public ICommand AdoptCandidate { get; private set; }
         public ICommand AdoptThreeDrafts { get; private set; }
@@ -110,10 +110,10 @@ namespace PromptMatrixStudio.ViewModels
         public bool TryAdoptThreeDrafts()
         {
             var drafts = currentText?.TextDrafts.ToArray();
-            if (drafts == null || drafts.Length != 3 || drafts.Any(draft => !draft.IsComplete)
+            if (drafts == null || drafts.Length != 3 || drafts.Any(draft => !draft.HasEmployeeDialogue)
                 || drafts.Select(draft => draft.EmployeeDialogue.Trim()).Distinct(StringComparer.Ordinal).Count() != 3)
             {
-                AdoptionMessage = "5項目を入力した文章候補を3案用意し、従業員のセリフをそれぞれ変えてください。";
+                AdoptionMessage = "異なる従業員のセリフを3案入力してください。";
                 return false;
             }
 
@@ -132,7 +132,7 @@ namespace PromptMatrixStudio.ViewModels
         {
             if (drafts == null ? !CanAdopt : !owner.InteractionText.CanEdit || SelectedCandidate == null || Preview == null)
             {
-                AdoptionMessage = "表示できる画像と、交流文章に登録したセリフ・描写文を選んでください。";
+                AdoptionMessage = "表示できる画像と、交流文章に登録した従業員のセリフを選んでください。";
                 return false;
             }
             var candidate = SelectedCandidate.Candidate;

@@ -188,6 +188,15 @@ namespace PromptMatrixStudio.ViewModels
                 variant.PreDialogueNarration = OptionalJapanese(beforeDialogue);
             }
 
+            void CheckText(int number, string dialogue, string narration)
+            {
+                if (string.IsNullOrWhiteSpace(dialogue))
+                    throw new InvalidDataException($"採用済みの{number}案目に従業員のセリフがありません。");
+                if (string.IsNullOrWhiteSpace(narration))
+                    throw new InvalidDataException($"採用済みの{number}案目に描写文がありません。版{version}用に「交流文章」で描写文を入力し、画像と再採用してください。");
+            }
+
+            CheckText(1, adoption.Dialogue, adoption.Narration);
             var main = MakeVariant(candidateId, adoption.Dialogue, adoption.Narration);
             AddOptionalText(main, adoption.CustomerDialogue, adoption.PlayerDialogue, adoption.PreDialogueNarration);
             var variants = new List<PackageVariant> { main };
@@ -196,6 +205,7 @@ namespace PromptMatrixStudio.ViewModels
                 foreach (var draft in adoption.AdditionalText)
                 {
                     if (draft == null) throw new InvalidDataException("採用した文章案が不足しています。");
+                    CheckText(variants.Count + 1, draft.EmployeeDialogue, draft.Narration);
                     var variant = MakeVariant(draft.Id, draft.EmployeeDialogue, draft.Narration);
                     AddOptionalText(variant, draft.CustomerDialogue, draft.PlayerDialogue, draft.PreDialogueNarration);
                     variants.Add(variant);
@@ -212,8 +222,6 @@ namespace PromptMatrixStudio.ViewModels
         private GenerationCandidate FindAdoptedCandidate(PackageCell key, AdoptedScene adoption)
         {
             if (adoption == null) throw new InvalidDataException("未採用です。生成画像一覧で画像と文章を採用してください。");
-            if (string.IsNullOrWhiteSpace(adoption.Dialogue) || string.IsNullOrWhiteSpace(adoption.Narration))
-                throw new InvalidDataException("採用済みのセリフまたは描写文が不足しています。");
             var candidate = storage.Load(adoption.CandidateId) ?? throw new InvalidDataException("採用画像の候補データが見つかりません。");
             if (candidate.Status != "Completed" || candidate.CharacterId != key.CharacterId
                 || candidate.InteractionId != key.InteractionId || candidate.ActionId != key.ActionId
