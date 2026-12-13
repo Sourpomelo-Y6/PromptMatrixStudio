@@ -57,6 +57,11 @@ try {
     $models = Find-Control $panel ([Windows.Controls.ComboBox]) '語りの生成モデル'
     $models.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,0)
     Assert ($model.TextModel -eq 'mock') 'Shared model binding'
+    $mode = Find-Control $panel ([Windows.Controls.ComboBox]) '語りの一括生成対象'
+    $batch = Find-Control $panel ([Windows.Controls.Button]) 'この交流の空欄を一括生成・再開'
+    Assert ($mode.SelectedValue -eq 'both' -and $batch.Command -eq $model.GenerateNarrationBatch -and $model.NarrationScope -match '残り 288 案') 'Batch controls'
+    $mode.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,0)
+    Assert ($model.NarrationMode -eq 'before' -and $model.NarrationScope -match '残り 144 案') 'Before scope'
     $generate = Find-Control $panel ([Windows.Controls.Button]) 'この欄の空欄を生成'
     Assert ($generate.Command -eq $model.GenerateNarration -and $generate.CommandParameter -eq $model.NarrationEditors[0]) 'Generation binding'
     $before,$after = $model.NarrationEditors

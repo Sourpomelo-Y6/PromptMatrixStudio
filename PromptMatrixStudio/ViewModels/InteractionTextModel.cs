@@ -114,6 +114,8 @@ namespace PromptMatrixStudio.ViewModels
 
         private void RefreshNarration()
         {
+            foreach (var draft in NarrationEditors.SelectMany(editor => editor.Drafts))
+                draft.PropertyChanged -= NarrationDraftChanged;
             NarrationEditors = Current != null && narrationCharacter?.CharacterType == Character.EmployeeType
                 ? new[]
                 {
@@ -121,6 +123,9 @@ namespace PromptMatrixStudio.ViewModels
                     new NarrationEditor(false, Current.AfterSpeech)
                 }
                 : Array.Empty<NarrationEditor>();
+            foreach (var draft in NarrationEditors.SelectMany(editor => editor.Drafts))
+                draft.PropertyChanged += NarrationDraftChanged;
+            OnPropertyChanged(nameof(NarrationScope));
             OnPropertyChanged(nameof(NarrationEditors));
         }
 

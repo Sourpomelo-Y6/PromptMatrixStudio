@@ -1,0 +1,171 @@
+using PromptMatrixStudio.Models;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Input;
+
+namespace PromptMatrixStudio.ViewModels
+{
+    public partial class InteractionTextModel
+    {
+        private string narrationMode = "both";
+        private string narrationStatus;
+        public ICommand GenerateNarrationBatch { get; private set; }
+        public string NarrationStatus
+        {
+            get => narrationStatus;
+            private set { narrationStatus = value; OnPropertyChanged(); }
+        }
+        public string NarrationMode
+        {
+            get => narrationMode;
+            set
+            {
+                if (value == narrationMode || value is not ("before" or "after" or "both")) return;
+                narrationMode = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(NarrationScope));
+                CommandManager.InvalidateRequerySuggested();
+            }
+        }
+
+        private static int Missing(NarrationSet set) =>
+            set?.Drafts.Count(d => string.IsNullOrWhiteSpace(d.Text)) ?? DraftCount;
+
+        private int MissingNarration()
+        {
+            if (NarrationEditors.Length == 0) return 0;
+            var count = 0;
+            foreach (var cell in owner.Matrix.Cells)
+            {
+                entries.TryGetValue(Key(Current.CharacterId, Current.InteractionId, cell.Action.Id, cell.Reaction.Id), out var row);
+                if (NarrationMode != "after") count += Missing(row?.BeforeSpeech);
+                if (NarrationMode != "before") count += Missing(row?.AfterSpeech);
+            }
+            return count;
+        }
+
+        public string NarrationScope => NarrationEditors.Length == 0 ? "" :
+            $"対象 {owner.Matrix.Cells.Count} セル・残り {MissingNarration()} 案";
+
+        private void NarrationDraftChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e) =>
+            OnPropertyChanged(nameof(NarrationScope));
+
+        public Task GenerateNarrationAsync(NarrationEditor editor) => GenerateNarration.CanExecute(editor)
+            ? RunNarrationAsync(editor) : Task.CompletedTask;
+
+        public Task GenerateNarrationBatchAsync() => GenerateNarrationBatch.CanExecute(null)
+            ? RunNarrationAsync(null) : Task.CompletedTask;
+
+        private async Task RunNarrationAsync(NarrationEditor editor)
+        {
+            bool batch = editor == null;
+            void Report(string text)
+            {
+                if (batch) NarrationStatus = text;
+                else editor.Message = text;
+            }
+            var model = TextModel?.Trim();
+            if (string.IsNullOrWhiteSpace(model))
+            {
+                Report("モデル一覧からモデルを選択してください。");
+                return;
+            }
+            Uri endpoint;
+            try { endpoint = Services.LocalTextClient.ResolveEndpoint(TextServer); }
+            catch (ArgumentException ex) { Report(ex.Message); return; }
+            if (batch && !TrySave()) { Report("一括生成を開始できません。" + Message); return; }
+
+            var employee = owner.SelectedCharacter;
+            var interaction = owner.InteractionList.SelectedInteraction;
+            var cells = batch ? owner.Matrix.Cells.ToArray() : new[] { owner.Matrix.SelectedCell };
+            var targets = new List<(string label, string scene, bool before, NarrationSet set)>();
+            foreach (var cell in cells)
+            {
+                var row = GetOrCreateEntry(employee.Id, interaction.Id, cell);
+                var scene = DescribeScene(employee, interaction, cell, row);
+                if (batch ? NarrationMode != "after" : editor.BeforeSpeech)
+                    targets.Add((cell.Label + " 地の文", scene, true, row.BeforeSpeech));
+                if (batch ? NarrationMode != "before" : !editor.BeforeSpeech)
+                    targets.Add((cell.Label + " 描写文", scene, false, row.AfterSpeech));
+            }
+
+            bool StillSelected() => batch
+                ? employee == owner.SelectedCharacter && employee.CharacterType == Character.EmployeeType
+                    && interaction == owner.InteractionList.SelectedInteraction && cells.SequenceEqual(owner.Matrix.Cells)
+                : NarrationEditors.Contains(editor);
+
+            using var cancellation = new CancellationTokenSource();
+            generationCancellation = cancellation;
+            NotifyGenerationScope();
+            var added = 0;
+            var error = "";
+            var scope = batch ? $"{employee.Name} / {interaction.Name}　" : "";
+            try
+            {
+                foreach (var (label, scene, before, set) in targets)
+                {
+                    string[] Existing() => set.Drafts.Select(d => d.Text).Concat(set.Adopted)
+                        .Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).Distinct().ToArray();
+                    foreach (var slot in set.Drafts)
+                    {
+                        cancellation.Token.ThrowIfCancellationRequested();
+                        if (!string.IsNullOrWhiteSpace(slot.Text)) continue;
+                        Report($"{scope}{label} 生成中（追加 {added} 案）");
+                        string line;
+                        try
+                        {
+                            line = await textClient.GenerateNarrationAsync(endpoint, model, scene, Existing(),
+                                before, cancellation.Token);
+                            cancellation.Token.ThrowIfCancellationRequested();
+                            if (!StillSelected()) return;
+                            if (!string.IsNullOrWhiteSpace(slot.Text)) continue;
+                            if (Existing().Contains(line))
+                                throw new InvalidDataException("候補または採用済みの文章と重複しました。");
+                        }
+                        catch (Exception ex) when (ex is JsonException or InvalidDataException)
+                        {
+                            if (!StillSelected()) return;
+                            error = label + "：" + (ex is JsonException ? "応答のJSON形式が不正です。" : ex.Message);
+                            continue;
+                        }
+
+                        var previous = slot.Text;
+                        slot.Text = line;
+                        if (batch)
+                        {
+                            try { SaveEntries(); }
+                            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                            {
+                                slot.Text = previous;
+                                Report($"{scope}保存できないため停止しました（保存済み {added} 案）。{ex.Message}");
+                                return;
+                            }
+                            OnPropertyChanged(nameof(NarrationScope));
+                        }
+                        added++;
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { error = "中断しました。"; }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
+            {
+                error = "LLMへの接続または応答に失敗しました。接続先とモデルを確認してください。";
+            }
+            finally
+            {
+                generationCancellation = null;
+                NotifyGenerationScope();
+                if (batch && !StillSelected()) Report($"{scope}対象が変更されたため停止しました（保存済み {added} 案）。");
+            }
+            if (!StillSelected()) return;
+            var hint = batch ? "生成した案を保存しました。" : "候補を保存してください。";
+            Report($"{scope}追加 {added} 案。" + error + (added > 0 ? hint : ""));
+        }
+    }
+}

@@ -505,6 +505,19 @@
                                 <Button Content="生成を中断" Command="{Binding StopGeneration}" Padding="10,4"/>
                             </WrapPanel>
                             <TextBlock Text="{Binding ModelListMessage}" TextWrapping="Wrap"/>
+                            <WrapPanel Margin="0,8,0,0">
+                                <TextBlock Text="一括生成の対象" VerticalAlignment="Center"/>
+                                <ComboBox SelectedValuePath="Tag" SelectedValue="{Binding NarrationMode, Mode=TwoWay}"
+                                          IsEnabled="{Binding CanSelectNarrationMode}" Width="160" Margin="8,0" AutomationProperties.Name="語りの一括生成対象">
+                                    <ComboBoxItem Tag="before">地の文のみ</ComboBoxItem>
+                                    <ComboBoxItem Tag="after">描写文のみ</ComboBoxItem>
+                                    <ComboBoxItem Tag="both">地の文と描写文の両方</ComboBoxItem>
+                                </ComboBox>
+                                <Button Content="この交流の空欄を一括生成・再開" Command="{Binding GenerateNarrationBatch}" Padding="10,4"/>
+                                <TextBlock Text="{Binding NarrationScope}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                            </WrapPanel>
+                            <TextBlock Text="一括生成は開始時と1案ごとに自動保存します。" Margin="0,4,0,0"/>
+                            <TextBlock Text="{Binding NarrationStatus}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </GroupBox>
                     <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">

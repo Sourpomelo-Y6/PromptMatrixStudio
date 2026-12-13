@@ -253,6 +253,66 @@ try {
     Wait-ResponseTask $task
     Assert ($partners.Message -match '保存できない' -and !$partners.Current.Drafts[1].Text -and $partners.BatchScope -match '残り 16 案') 'Rollback failed save'
     'Partner batch checks passed'
+    $path = Join-Path $dir 'narration/characters.json'
+    $vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
+    $vm.AddCharacter.Execute($null)
+    $vm.SelectedCharacter.Description = 'profile-test'
+    $vm.InteractionList.AddInteraction.Execute($null)
+    $interaction = $vm.InteractionList.SelectedInteraction
+    foreach ($action in $interaction.Actions) { $action.Enabled = $action.Id -eq 'match_partner' }
+    $model = $vm.InteractionText
+    $model.TextServer = $url
+    $model.TextModel = 'mock'
+    foreach ($cell in $vm.Matrix.Cells) {
+        $vm.Matrix.SelectedCell = $cell
+        foreach ($editor in $model.NarrationEditors) {
+            $editor.Drafts[0].Text = 'adopted'
+            $editor.AdoptOne.Execute($editor.Drafts[0])
+            $editor.Drafts[0].Text = 'manual'
+            $editor.Drafts[1].Text = 'existing'
+        }
+    }
+    $vm.Matrix.SelectedCell = $vm.Matrix.Cells[0]
+    Assert ($model.NarrationScope -match '対象 6 セル・残り 12 案') 'Both scope'
+    foreach ($mode in 'before','after') {
+        $model.NarrationMode = $mode
+        Assert ($model.NarrationScope -match '残り 6 案') 'Single side count'
+        $task = $model.GenerateNarrationBatchAsync()
+        Assert (!$model.CanSelectNarrationMode -and !$model.GenerateBatch.CanExecute($null)) 'Batch lock'
+        $position = if ($mode -eq 'before') { '発言直前' } else { '発言直後' }
+        Send-Narration $position "$mode-auto" 'adopted'
+        $pending = Wait-ResponseTask ($listener.GetContextAsync())
+        $model.StopGeneration.Execute($null)
+        Wait-ResponseTask $task
+        $pending.Response.Abort()
+        Assert ($model.NarrationStatus -match '中断' -and $model.NarrationScope -match '残り 5 案') 'Stop and checkpoint'
+    }
+    $vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
+    $model = $vm.InteractionText
+    $model.TextServer = $url
+    $model.TextModel = 'mock'
+    Assert ($model.NarrationScope -match '残り 10 案' -and $model.Current.BeforeSpeech.Drafts[2].Text -eq 'before-auto' -and $model.Current.AfterSpeech.Drafts[2].Text -eq 'after-auto') 'Reload checkpoints'
+    $task = $model.GenerateNarrationBatchAsync()
+    foreach ($i in 1..5) {
+        $vm.Matrix.SelectedCell = $vm.Matrix.Cells[$i]
+        Send-Narration '発言直前' "before-$i" 'manual'
+        Send-Narration '発言直後' "after-$i" 'existing'
+    }
+    Wait-ResponseTask $task
+    Assert ($model.NarrationScope -match '残り 0 案' -and !$model.GenerateNarrationBatch.CanExecute($null)) 'Both complete'
+    $vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
+    $model = $vm.InteractionText
+    Assert ($model.NarrationScope -match '残り 0 案' -and $model.Current.BeforeSpeech.Adopted[0] -eq 'adopted' -and $model.Current.AfterSpeech.Drafts[0].Text -eq 'manual') 'Final save preserves adoptions and edits'
+    $model.TextServer = $url
+    $model.TextModel = 'mock'
+    $model.Current.BeforeSpeech.Drafts[2].Text = ''
+    $task = $model.GenerateNarrationBatchAsync()
+    $pending = Wait-ResponseTask ($listener.GetContextAsync())
+    New-Item -ItemType Directory (Join-Path $dir 'narration/cell-texts.json.tmp') | Out-Null
+    Send-Content $pending @{Narration='unsaved'}
+    Wait-ResponseTask $task
+    Assert ($model.NarrationStatus -match '保存できない' -and $model.NarrationScope -match '残り 1 案') 'Failed save rollback'
+    'Narration batch checks passed'
 } finally {
     $listener.Close()
 }
