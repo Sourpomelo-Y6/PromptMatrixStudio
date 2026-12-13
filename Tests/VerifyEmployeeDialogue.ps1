@@ -150,6 +150,61 @@ try {
     Assert (!$playerRow.Drafts[1].Text -and $row.Drafts[1].Text -eq 'second') 'Late response after partner switch'
     Assert ($partners.TrySave()) 'Save partner results'
     'Partner generation checks passed'
+
+    # Leave one enabled action, six reactions. The second cell already has three customer lines.
+    $interaction = $vm.InteractionList.SelectedInteraction
+    foreach ($action in $interaction.Actions) { $action.Enabled = $action.Id -eq $row.ActionId }
+    $vm.Matrix.SelectedCell = $vm.Matrix.Cells[0]
+    $partner = $partners.SelectedPartner
+    Assert ($partners.BatchScope -match '対象 6 セル・残り 15 案') 'Enabled customer scope'
+    $task = $partners.GenerateBatchAsync()
+    Assert (!$partners.Generate.CanExecute($null) -and $partners.StopGeneration.CanExecute($null)) 'Generation lock'
+    Send-PartnerLine 'お客' 'first-auto' '交流'
+    $pending = Wait-ResponseTask ($listener.GetContextAsync())
+    $partners.StopGeneration.Execute($null)
+    Wait-ResponseTask $task
+    $pending.Response.Abort()
+    Assert ($partners.Message -match '中断' -and $partners.BatchScope -match '残り 14 案') 'Partner stop'
+    $vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
+    $vm.InteractionText.TextServer = $url
+    $vm.InteractionText.TextModel = 'mock'
+    $partners = $vm.PartnerDialogue
+    $partner = $partners.SelectedPartner
+    Assert ($partners.Current.Drafts[0].Text -eq 'first-auto' -and $partners.BatchScope -match '残り 14 案') 'Partner checkpoint'
+    $task = $partners.GenerateBatchAsync()
+    Send-PartnerLine 'お客' 'second-auto' 'first-auto'
+    Send-PartnerLine 'お客' 'third-auto' 'second-auto'
+    foreach ($i in 2..5) {
+        $vm.Matrix.SelectedCell = $vm.Matrix.Cells[$i]
+        foreach ($j in 1..3) { Send-PartnerLine 'お客' "cell-$i-$j" '交流' }
+    }
+    Wait-ResponseTask $task
+    Assert ($partners.BatchScope -match '残り 0 案' -and !$partners.GenerateBatch.CanExecute($null)) 'Resume only missing lines'
+    $vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
+    $partners = $vm.PartnerDialogue
+    Assert ($partners.BatchScope -match '残り 0 案') 'Last checkpoint'
+    $vm.Matrix.SelectedCell = $vm.Matrix.Cells[1]
+    Assert ($partners.Current.Drafts[0].Text -eq 'manual' -and $partners.Current.Adopted[0] -eq 'adopted') 'Preserve manual and adopted'
+    $partners.SelectedPartner = $partners.Partners[1]
+    Assert ($partners.BatchScope -match '残り 17 案' -and $partners.Current.Drafts[0].Text -eq 'player1') 'Player isolation'
+    $vm.InteractionText.TextServer = $url
+    $vm.InteractionText.TextModel = 'mock'
+    $partner = $partners.SelectedPartner
+    $vm.Matrix.SelectedCell = $vm.Matrix.Cells[0]
+    $task = $partners.GenerateBatchAsync()
+    Send-PartnerLine 'プレイヤー' 'player-auto' '交流'
+    $pending = Wait-ResponseTask ($listener.GetContextAsync())
+    $partners.StopGeneration.Execute($null)
+    Wait-ResponseTask $task
+    $pending.Response.Abort()
+    Assert ($partners.BatchScope -match '残り 16 案') 'Player batch'
+    $task = $partners.GenerateBatchAsync()
+    $pending = Wait-ResponseTask ($listener.GetContextAsync())
+    New-Item -ItemType Directory (Join-Path $dir 'partner-dialogues.json.tmp') | Out-Null
+    Send-Content $pending @{PartnerDialogue='unsaved'}
+    Wait-ResponseTask $task
+    Assert ($partners.Message -match '保存できない' -and !$partners.Current.Drafts[1].Text -and $partners.BatchScope -match '残り 16 案') 'Rollback failed save'
+    'Partner batch checks passed'
 } finally {
     $listener.Close()
 }

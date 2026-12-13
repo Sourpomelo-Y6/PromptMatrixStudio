@@ -408,6 +408,12 @@
                                     <TextBlock Text="{Binding InteractionText.ModelListMessage}" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </GroupBox>
+                            <TextBlock Text="{Binding BatchScope}" TextWrapping="Wrap" Margin="0,4"/>
+                            <WrapPanel>
+                                <Button Content="この交流の空欄を一括生成・再開" Command="{Binding GenerateBatch}" Padding="12,5"/>
+                                <Button Content="生成を中断" Command="{Binding StopGeneration}" Padding="12,5" Margin="8,0"/>
+                                <TextBlock Text="一括生成は開始時と1案ごとに自動保存します。" VerticalAlignment="Center"/>
+                            </WrapPanel>
                             <TextBlock Text="候補（最大3案）" FontSize="16" Margin="0,8"/>
                             <ItemsControl ItemsSource="{Binding Current.Drafts}">
                                 <ItemsControl.ItemTemplate>

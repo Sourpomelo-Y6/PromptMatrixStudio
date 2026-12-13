@@ -43,6 +43,9 @@ try {
     Assert ($vm.InteractionText.TextModel -eq 'shared-model') 'Shared model selection'
     $generate = Find-Control $panel ([Windows.Controls.Button]) 'このセルの空欄を生成'
     Assert ($generate.Command -eq $model.Generate -and $generate.Command.CanExecute($null)) 'Generate binding'
+    $batch = Find-Control $panel ([Windows.Controls.Button]) 'この交流の空欄を一括生成・再開'
+    $stop = Find-Control $panel ([Windows.Controls.Button]) '生成を中断'
+    Assert ($batch.Command -eq $model.GenerateBatch -and $stop.Command -eq $model.StopGeneration) 'Batch controls'
     $box = $window.FindName('PartnerBox')
     Assert ($box.Items.Count -eq 3 -and $box.SelectedItem -eq $vm.Characters[2]) 'Role filter'
     $inputBox = Find-Control $panel ([Windows.Controls.TextBox]) '相手のセリフ候補'

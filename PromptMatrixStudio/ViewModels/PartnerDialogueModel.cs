@@ -44,7 +44,15 @@ namespace PromptMatrixStudio.ViewModels
         public ICommand Save { get; }
         public ICommand Generate { get; }
         private readonly LocalTextClient client = new();
-        private bool generating;
+        public ICommand GenerateBatch { get; }
+        public ICommand StopGeneration { get; }
+        private CancellationTokenSource generation;
+        public string BatchScope => Current == null ? "" :
+            $"{SelectedPartner.Name} / {owner.InteractionList.SelectedInteraction.Name}　対象 {owner.Matrix.Cells.Count} セル・残り {MissingCount()} 案";
+
+        private int MissingCount() => owner.Matrix.Cells.Sum(cell =>
+            entries.TryGetValue((Current.PartnerId, Current.InteractionId, cell.Action.Id, cell.Reaction.Id), out var row)
+                ? row.Drafts.Count(d => string.IsNullOrWhiteSpace(d.Text)) : 3);
 
         public PartnerDialogueModel(MainWindowModel owner, string path)
         {
@@ -76,7 +84,10 @@ namespace PromptMatrixStudio.ViewModels
             }
 
             Generate = new RelayCommand(async () => await GenerateAsync(),
-                () => !generating && Current?.Drafts.Any(d => string.IsNullOrWhiteSpace(d.Text)) == true);
+                () => generation == null && Current?.Drafts.Any(d => string.IsNullOrWhiteSpace(d.Text)) == true);
+            GenerateBatch = new RelayCommand(async () => await GenerateBatchAsync(),
+                () => generation == null && Current != null && MissingCount() > 0);
+            StopGeneration = new RelayCommand(() => generation?.Cancel(), () => generation?.IsCancellationRequested == false);
             AdoptOne = new RelayCommand<DialoguePattern>(d => Adopt(new[] { d.Text.Trim() }),
                 d => d != null && Current?.Drafts.Contains(d) == true && !string.IsNullOrWhiteSpace(d.Text));
             AdoptThree = new RelayCommand(() =>
@@ -119,20 +130,29 @@ namespace PromptMatrixStudio.ViewModels
             SelectCell();
         }
 
+        private PartnerDialogue GetEntry(string partnerId, string interactionId, MatrixCell cell)
+        {
+            var key = (partnerId, interactionId, cell.Action.Id, cell.Reaction.Id);
+            if (!entries.TryGetValue(key, out var row))
+                entries.Add(key, row = new PartnerDialogue { PartnerId = partnerId, InteractionId = interactionId,
+                    ActionId = cell.Action.Id, ReactionId = cell.Reaction.Id });
+            return row;
+        }
+
+        private void DraftChanged(object sender, PropertyChangedEventArgs e) => OnPropertyChanged(nameof(BatchScope));
+
         private void SelectCell()
         {
             if (loadFailed) return;
             var interaction = owner.InteractionList.SelectedInteraction;
             var cell = owner.Matrix.SelectedCell;
-            Current = null;
-            if (SelectedPartner != null && interaction != null && cell != null)
-            {
-                var key = (SelectedPartner.Id, interaction.Id, cell.Action.Id, cell.Reaction.Id);
-                if (!entries.TryGetValue(key, out var row))
-                    entries.Add(key, row = new PartnerDialogue { PartnerId = SelectedPartner.Id, InteractionId = interaction.Id,
-                        ActionId = cell.Action.Id, ReactionId = cell.Reaction.Id });
-                Current = row;
-            }
+            if (Current != null)
+                foreach (var draft in Current.Drafts) draft.PropertyChanged -= DraftChanged;
+            Current = SelectedPartner != null && interaction != null && cell != null
+                ? GetEntry(SelectedPartner.Id, interaction.Id, cell) : null;
+            if (Current != null)
+                foreach (var draft in Current.Drafts) draft.PropertyChanged += DraftChanged;
+            OnPropertyChanged(nameof(BatchScope));
             Message = SelectedPartner == null ? "キャラクター一覧でお客またはプレイヤーを登録してください。"
                 : Current == null ? "交流と行動・反応を選んでください。" : "候補や採用内容を変更したら保存してください。";
             OnPropertyChanged(nameof(Current));
@@ -143,9 +163,12 @@ namespace PromptMatrixStudio.ViewModels
             row.Drafts.Select(d => d.Text).Concat(row.Adopted)
                 .Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).Distinct().ToArray();
 
-        public async Task GenerateAsync()
+        public Task GenerateAsync() => RunGenerationAsync(false);
+        public Task GenerateBatchAsync() => RunGenerationAsync(true);
+
+        private async Task RunGenerationAsync(bool batch)
         {
-            if (!Generate.CanExecute(null)) return;
+            if (!(batch ? GenerateBatch : Generate).CanExecute(null)) return;
             var model = owner.InteractionText.TextModel?.Trim();
             if (string.IsNullOrWhiteSpace(model))
             {
@@ -157,62 +180,105 @@ namespace PromptMatrixStudio.ViewModels
             try { endpoint = LocalTextClient.ResolveEndpoint(owner.InteractionText.TextServer); }
             catch (ArgumentException ex) { Message = ex.Message; return; }
 
-            var row = Current;
+            if (batch && !TrySave()) return;
             var partner = SelectedPartner;
             var role = partner.PartnerRole;
             var speaker = role == Character.PlayerRole ? "プレイヤー" : "お客";
             var interaction = owner.InteractionList.SelectedInteraction;
-            var cell = owner.Matrix.SelectedCell;
-            var scene = $"{speaker}：{partner.Name}\n口調：{partner.Voice}\n人物の説明・性格：{partner.Description}"
-                + $"\n交流：{interaction.Name} {interaction.Description}"
-                + $"\n行動：{cell.Action.Label} {cell.Action.Prompt}"
-                + $"\n反応：{cell.Reaction.Label} {cell.Reaction.Prompt}"
-                + "\n従業員の反応より前に発するセリフです。反応を先取りせず、特定の従業員の名前を使わないでください。";
+            var cells = batch ? owner.Matrix.Cells.ToArray() : new[] { owner.Matrix.SelectedCell };
+            var targets = cells.Select(cell =>
+            {
+                var scene = $"{speaker}：{partner.Name}\n口調：{partner.Voice}\n人物の説明・性格：{partner.Description}"
+                    + $"\n交流：{interaction.Name} {interaction.Description}"
+                    + $"\n行動：{cell.Action.Label} {cell.Action.Prompt}"
+                    + $"\n反応：{cell.Reaction.Label} {cell.Reaction.Prompt}"
+                    + "\n従業員の反応より前に発するセリフです。反応を先取りせず、特定の従業員の名前を使わないでください。";
+                return (cell, scene, row: GetEntry(partner.Id, interaction.Id, cell));
+            }).ToArray();
+            bool StillSelected() => partner == SelectedPartner && role == partner.PartnerRole &&
+                interaction == owner.InteractionList.SelectedInteraction &&
+                (batch ? cells.Select(c => (c.Action.Id, c.Reaction.Id)).SequenceEqual(
+                    owner.Matrix.Cells.Select(c => (c.Action.Id, c.Reaction.Id))) : Current == targets[0].row);
+
             var added = 0;
             var error = "";
-            generating = true;
+            using var cancellation = new CancellationTokenSource();
+            generation = cancellation;
             CommandManager.InvalidateRequerySuggested();
             try
             {
-                foreach (var slot in row.Drafts)
+                foreach (var (cell, scene, row) in targets)
                 {
-                    if (!string.IsNullOrWhiteSpace(slot.Text)) continue;
-                    Message = $"{partner.Name} / {cell.Label} のセリフを生成中（追加 {added} 案）";
-                    try
+                    foreach (var slot in row.Drafts)
                     {
-                        var line = await client.GeneratePartnerAsync(endpoint, model, scene, ExistingLines(row), speaker, CancellationToken.None);
-                        if (Current != row || partner.PartnerRole != role) return;
+                        cancellation.Token.ThrowIfCancellationRequested();
                         if (!string.IsNullOrWhiteSpace(slot.Text)) continue;
-                        if (ExistingLines(row).Contains(line))
-                            throw new InvalidDataException("候補または採用済みのセリフと重複しました。");
+                        Message = $"{partner.Name} / {cell.Label} のセリフを生成中（追加 {added} 案）";
+                        string line;
+                        try
+                        {
+                            line = await client.GeneratePartnerAsync(endpoint, model, scene, ExistingLines(row), speaker, cancellation.Token);
+                            cancellation.Token.ThrowIfCancellationRequested();
+                            if (!StillSelected()) return;
+                            if (!string.IsNullOrWhiteSpace(slot.Text)) continue;
+                            if (ExistingLines(row).Contains(line))
+                                throw new InvalidDataException("候補または採用済みのセリフと重複しました。");
+                        }
+                        catch (Exception ex) when (ex is JsonException or InvalidDataException)
+                        {
+                            if (!StillSelected()) return;
+                            error = cell.Label + "：" + (ex is JsonException ? "応答のJSON形式が不正です。" : ex.Message);
+                            continue;
+                        }
+
+                        var previous = slot.Text;
                         slot.Text = line;
+                        if (batch)
+                        {
+                            try { SaveEntries(); }
+                            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                            {
+                                slot.Text = previous;
+                                Message = $"保存できないため停止しました（保存済み {added} 案）。{ex.Message}";
+                                return;
+                            }
+                            OnPropertyChanged(nameof(BatchScope));
+                        }
                         added++;
-                    }
-                    catch (Exception ex) when (ex is JsonException or InvalidDataException)
-                    {
-                        if (Current != row || partner.PartnerRole != role) return;
-                        error = ex is JsonException ? "応答のJSON形式が不正です。" : ex.Message;
                     }
                 }
             }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { error = "中断しました。"; }
             catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
             {
                 error = "LLMへの接続または応答に失敗しました。接続先とモデルを確認してください。";
             }
             finally
             {
-                generating = false;
+                if (batch && !StillSelected())
+                    Message = $"{partner.Name} / {interaction.Name} の対象が変わったため一括生成を停止しました（保存済み {added} 案）。";
+                generation = null;
                 CommandManager.InvalidateRequerySuggested();
             }
-            if (Current == row && partner.PartnerRole == role)
-                Message = $"追加 {added} 案。" + error + (added > 0 ? "候補を保存してください。" : "")
-                    + (error.Length > 0 ? "空欄は再生成できます。" : "");
+            if (!StillSelected()) return;
+            var saveHint = batch ? "生成した案を保存しました。" : "候補を保存してください。";
+            Message = $"追加 {added} 案。" + error + (added > 0 ? saveHint : "")
+                + (error.Length > 0 ? "空欄は再生成できます。" : "");
         }
 
         private void Adopt(string[] lines)
         {
             Current.Adopted = lines;
             Message = lines.Length == 0 ? "採用を解除しました。保存してください。" : $"{lines.Length}案を採用しました。保存してください。";
+        }
+
+        private void SaveEntries()
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            var temp = StudioStorage.ResolveDataFile(path + ".tmp");
+            var rows = entries.Values.Where(row => row.Adopted.Length > 0 || row.Drafts.Any(d => !string.IsNullOrWhiteSpace(d.Text)));
+            File.WriteAllText(temp, JsonSerializer.Serialize(rows, new JsonSerializerOptions { WriteIndented = true }));
+            File.Move(temp, path, true);
         }
 
         public bool TrySave()
@@ -222,11 +288,7 @@ namespace PromptMatrixStudio.ViewModels
             {
                 if (!owner.TrySave()) { Message = owner.Message; return false; }
                 if (!owner.InteractionList.TrySave()) { Message = owner.InteractionList.Message; return false; }
-                Directory.CreateDirectory(Path.GetDirectoryName(path));
-                var temp = StudioStorage.ResolveDataFile(path + ".tmp");
-                var rows = entries.Values.Where(row => row.Adopted.Length > 0 || row.Drafts.Any(d => !string.IsNullOrWhiteSpace(d.Text)));
-                File.WriteAllText(temp, JsonSerializer.Serialize(rows, new JsonSerializerOptions { WriteIndented = true }));
-                File.Move(temp, path, true);
+                SaveEntries();
                 Message = "全員のセリフ候補と採用内容を保存しました。";
                 return true;
             }
