@@ -27,6 +27,12 @@ namespace PromptMatrixStudio.Views
             DataContext = model;
         }
 
+        private void CombinationTabSelected(object sender, RoutedEventArgs e)
+        {
+            if (e.OriginalSource == sender && DataContext is ViewModels.MainWindowModel model)
+                CombinationPanel.DataContext = new ViewModels.CombinationPreviewModel(model);
+        }
+
         private void NarrationTabSelected(object sender, RoutedEventArgs e)
         {
             if (e.OriginalSource == sender && DataContext is ViewModels.MainWindowModel model)

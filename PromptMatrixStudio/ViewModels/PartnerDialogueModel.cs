@@ -134,6 +134,10 @@ namespace PromptMatrixStudio.ViewModels
             SelectCell();
         }
 
+        internal string[] FindAdoptedLines(string partnerId, string interactionId, MatrixCell cell) =>
+            !loadFailed && entries.TryGetValue((partnerId, interactionId, cell.Action.Id, cell.Reaction.Id), out var row)
+                ? row.Adopted : Array.Empty<string>();
+
         private PartnerDialogue GetEntry(string partnerId, string interactionId, MatrixCell cell)
         {
             var key = (partnerId, interactionId, cell.Action.Id, cell.Reaction.Id);

@@ -230,7 +230,7 @@ namespace PromptMatrixStudio.ViewModels
             return candidate;
         }
 
-        private BitmapImage ReadAdoptedImage(PackageCell key, AdoptedScene adoption, out GenerationCandidate candidate)
+        internal BitmapImage ReadAdoptedImage(PackageCell key, AdoptedScene adoption, out GenerationCandidate candidate)
         {
             candidate = FindAdoptedCandidate(key, adoption);
             return GamePackageStorage.ReadImage(storage.ImagePath(candidate));
@@ -494,7 +494,7 @@ namespace PromptMatrixStudio.ViewModels
 
         private string CellDescription => (owner.SelectedCharacter?.Name ?? "未選択") + "／"
             + (owner.InteractionList.SelectedInteraction?.Name ?? "未選択") + "／" + (owner.Matrix.SelectedCell?.Label ?? "未選択");
-        private static bool IsDataError(Exception ex) => ex is IOException || ex is UnauthorizedAccessException
+        internal static bool IsDataError(Exception ex) => ex is IOException || ex is UnauthorizedAccessException
             || ex is InvalidDataException || ex is JsonException || ex is ArgumentException
             || ex is FormatException || ex is NotSupportedException || ex is InvalidOperationException || ex is System.Security.SecurityException
             || ex is System.Runtime.InteropServices.COMException;

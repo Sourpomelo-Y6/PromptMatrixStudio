@@ -763,6 +763,69 @@
                     <TextBlock Grid.Row="2" Grid.ColumnSpan="3" Text="{Binding ImageGallery.Message}" TextWrapping="Wrap" Margin="0,12,0,0"/>
                 </Grid>
             </TabItem>
+            <TabItem Header="組み合わせ確認" Selector.Selected="CombinationTabSelected">
+                <DockPanel x:Name="CombinationPanel" Margin="16">
+                    <TextBlock DockPanel.Dock="Top" Text="採用素材の組み合わせ確認" FontSize="20"/>
+                    <TextBlock DockPanel.Dock="Top" Text="この画面での選択は採用内容に影響しません。未採用の文章は省略します。" Margin="0,6,0,10"/>
+                    <WrapPanel DockPanel.Dock="Top">
+                        <StackPanel Margin="0,0,12,8">
+                            <TextBlock Text="従業員"/>
+                            <ComboBox ItemsSource="{Binding Employees}" DisplayMemberPath="Name" SelectedItem="{Binding Employee}" Width="180" AutomationProperties.Name="確認する従業員"/>
+                        </StackPanel>
+                        <StackPanel Margin="0,0,12,8">
+                            <TextBlock Text="交流"/>
+                            <ComboBox ItemsSource="{Binding Interactions}" DisplayMemberPath="Name" SelectedItem="{Binding Interaction}" Width="180" AutomationProperties.Name="確認する交流"/>
+                        </StackPanel>
+                        <StackPanel Margin="0,0,12,8">
+                            <TextBlock Text="行動 × 反応"/>
+                            <ComboBox ItemsSource="{Binding Cells}" DisplayMemberPath="Label" SelectedItem="{Binding Cell}" Width="240" AutomationProperties.Name="確認するセル"/>
+                        </StackPanel>
+                        <StackPanel Margin="0,0,0,8">
+                            <TextBlock Text="相手"/>
+                            <ComboBox ItemsSource="{Binding Partners}" DisplayMemberPath="Label" SelectedItem="{Binding Partner}" Width="240" AutomationProperties.Name="確認する相手"/>
+                        </StackPanel>
+                    </WrapPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="{Binding Message}" TextWrapping="Wrap" Margin="0,4"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="3*"/>
+                            <ColumnDefinition Width="2*" MinWidth="320"/>
+                        </Grid.ColumnDefinitions>
+                        <Image Source="{Binding Image}" Stretch="Uniform" Margin="0,0,18,0" AutomationProperties.Name="組み合わせの採用画像"/>
+                        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                            <StackPanel>
+                                <GroupBox Header="採用案の切り替え" Padding="10">
+                                    <ItemsControl ItemsSource="{Binding Choices}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Orientation="Horizontal" Margin="0,4">
+                                                    <TextBlock Text="{Binding Label}" Width="116" VerticalAlignment="Center"/>
+                                                    <ComboBox ItemsSource="{Binding Options}" SelectedIndex="{Binding Index, Mode=TwoWay}"
+                                                              IsEnabled="{Binding HasText}" Width="84" AutomationProperties.Name="{Binding Label}"/>
+                                                    <CheckBox Content="表示" AutomationProperties.Name="{Binding Label, StringFormat={}{0}を表示}" IsChecked="{Binding Show}" IsEnabled="{Binding HasText}" Margin="12,0" VerticalAlignment="Center">
+                                                        <CheckBox.Style>
+                                                            <Style TargetType="CheckBox">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsNarration}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </CheckBox.Style>
+                                                    </CheckBox>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </GroupBox>
+                                <ItemsControl ItemsSource="{Binding Lines}" ItemTemplate="{StaticResource PackageSceneLineTemplate}"
+                                              Margin="8,20,8,0" AutomationProperties.Name="組み合わせの文章"/>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                </DockPanel>
+            </TabItem>
             <TabItem Header="データ出力">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="24">

@@ -91,10 +91,12 @@ namespace PromptMatrixStudio.ViewModels
                 : null;
         }
 
-        public AdoptedScene FindAdoption(PackageCell cell)
+        public AdoptedScene FindAdoption(PackageCell cell) => FindCellText(cell)?.Adoption;
+
+        internal CellText FindCellText(PackageCell cell)
         {
             if (loadFailed) throw new InvalidDataException("文章データの読込エラーを解消してください。");
-            return entries.TryGetValue(cell.Key, out var entry) ? entry.Adoption : null;
+            return entries.TryGetValue(cell.Key, out var entry) ? entry : null;
         }
 
         private static string Key(CellText entry) => Key(entry.CharacterId, entry.InteractionId, entry.ActionId, entry.ReactionId);
