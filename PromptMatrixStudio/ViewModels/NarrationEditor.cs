@@ -10,17 +10,18 @@ namespace PromptMatrixStudio.ViewModels
     {
         private readonly NarrationSet set;
         private string message;
-        public string Title { get; }
+        public bool BeforeSpeech { get; }
+        public string Title => BeforeSpeech ? "地の文（従業員の発言前）" : "描写文（従業員の発言後）";
         public DialoguePattern[] Drafts => set.Drafts;
         public string[] Adopted => set.Adopted;
-        public string Message { get => message; private set { message = value; OnPropertyChanged(); } }
+        public string Message { get => message; internal set { message = value; OnPropertyChanged(); } }
         public ICommand AdoptOne { get; }
         public ICommand AdoptThree { get; }
         public ICommand ClearAdoption { get; }
 
-        public NarrationEditor(string title, NarrationSet set)
+        public NarrationEditor(bool beforeSpeech, NarrationSet set)
         {
-            Title = title;
+            BeforeSpeech = beforeSpeech;
             this.set = set;
             AdoptOne = new RelayCommand<DialoguePattern>(draft => Adopt(new[] { draft.Text.Trim() }),
                 draft => draft != null && Drafts.Contains(draft) && !string.IsNullOrWhiteSpace(draft.Text));

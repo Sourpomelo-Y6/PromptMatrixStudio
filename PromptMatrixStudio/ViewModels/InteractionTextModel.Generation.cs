@@ -75,6 +75,7 @@ namespace PromptMatrixStudio.ViewModels
             }
         }
 
+        public ICommand GenerateNarration { get; private set; }
         public ICommand GenerateDrafts { get; private set; }
         public ICommand GenerateBatch { get; private set; }
         public ICommand StopGeneration { get; private set; }
@@ -89,6 +90,9 @@ namespace PromptMatrixStudio.ViewModels
         private void InitializeGeneration()
         {
             RefreshTextModels = new RelayCommand(async () => await RefreshTextModelsAsync(), () => !loadingModels && !IsGenerating);
+            GenerateNarration = new RelayCommand<NarrationEditor>(async editor => await GenerateNarrationAsync(editor),
+                editor => !IsGenerating && editor != null && NarrationEditors.Contains(editor)
+                    && editor.Drafts.Any(d => string.IsNullOrWhiteSpace(d.Text)));
             GenerateDrafts = new RelayCommand(async () => await GenerateDraftsAsync(),
                 () => CanEdit && !IsGenerating && MissingDrafts(Current) > 0);
             GenerateBatch = new RelayCommand(async () => await GenerateBatchAsync(),
@@ -182,6 +186,73 @@ namespace PromptMatrixStudio.ViewModels
             CommandManager.InvalidateRequerySuggested();
         }
 
+        private static string DescribeScene(Character character, InteractionType interaction, MatrixCell cell, CellText entry) =>
+            $"従業員：{character.Name}\n口調：{character.Voice}\n設定：{character.Description}"
+            + $"\n交流：{interaction.Name} {interaction.Description}"
+            + $"\n行動：{cell.Action.Label} {cell.Action.Prompt}"
+            + $"\n反応：{cell.Reaction.Label} {cell.Reaction.Prompt}"
+            + $"\nセルへの追加指示（画像に合わせる仕草など）：{entry.TextInstruction}";
+
+        public async Task GenerateNarrationAsync(NarrationEditor editor)
+        {
+            if (!GenerateNarration.CanExecute(editor)) return;
+            var model = TextModel?.Trim();
+            if (string.IsNullOrWhiteSpace(model))
+            {
+                editor.Message = "モデル一覧からモデルを選択してください。";
+                return;
+            }
+            Uri endpoint;
+            try { endpoint = LocalTextClient.ResolveEndpoint(TextServer); }
+            catch (ArgumentException ex) { editor.Message = ex.Message; return; }
+
+            var scene = DescribeScene(owner.SelectedCharacter, owner.InteractionList.SelectedInteraction,
+                owner.Matrix.SelectedCell, Current);
+            string[] Existing() => editor.Drafts.Select(d => d.Text).Concat(editor.Adopted)
+                .Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).Distinct().ToArray();
+            using var cancellation = new CancellationTokenSource();
+            generationCancellation = cancellation;
+            NotifyGenerationScope();
+            var added = 0;
+            var error = "";
+            try
+            {
+                foreach (var slot in editor.Drafts)
+                {
+                    if (!string.IsNullOrWhiteSpace(slot.Text)) continue;
+                    editor.Message = $"生成中（追加 {added} 案）";
+                    try
+                    {
+                        var line = await textClient.GenerateNarrationAsync(endpoint, model, scene, Existing(),
+                            editor.BeforeSpeech, cancellation.Token);
+                        cancellation.Token.ThrowIfCancellationRequested();
+                        if (!NarrationEditors.Contains(editor)) return;
+                        if (!string.IsNullOrWhiteSpace(slot.Text)) continue;
+                        if (Existing().Contains(line))
+                            throw new InvalidDataException("候補または採用済みの文章と重複しました。");
+                        slot.Text = line;
+                        added++;
+                    }
+                    catch (Exception ex) when (ex is JsonException or InvalidDataException)
+                    {
+                        if (!NarrationEditors.Contains(editor)) return;
+                        error = ex is JsonException ? "応答のJSON形式が不正です。" : ex.Message;
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { error = "中断しました。"; }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
+            {
+                error = "LLMへの接続または応答に失敗しました。接続先とモデルを確認してください。";
+            }
+            finally
+            {
+                generationCancellation = null;
+                NotifyGenerationScope();
+            }
+            editor.Message = $"追加 {added} 案。" + error + (added > 0 ? "候補を保存してください。" : "");
+        }
+
         public Task GenerateDraftsAsync() => GenerateDrafts.CanExecute(null)
             ? GenerateAsync(false) : Task.CompletedTask;
 
@@ -215,11 +286,7 @@ namespace PromptMatrixStudio.ViewModels
             var targets = cells.Select(cell =>
             {
                 var entry = GetOrCreateEntry(character.Id, interaction.Id, cell);
-                var scene = $"従業員：{character.Name}\n口調：{character.Voice}\n設定：{character.Description}"
-                    + $"\n交流：{interaction.Name} {interaction.Description}"
-                    + $"\n行動：{cell.Action.Label} {cell.Action.Prompt}"
-                    + $"\n反応：{cell.Reaction.Label} {cell.Reaction.Prompt}"
-                    + $"\nセルへの追加指示（画像に合わせる仕草など）：{entry.TextInstruction}";
+                var scene = DescribeScene(character, interaction, cell, entry);
                 return (entry, cell.Label, scene);
             }).Where(target => MissingDrafts(target.entry) > 0).ToArray();
 

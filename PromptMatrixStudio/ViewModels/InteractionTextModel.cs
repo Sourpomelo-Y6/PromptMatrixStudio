@@ -117,8 +117,8 @@ namespace PromptMatrixStudio.ViewModels
             NarrationEditors = Current != null && narrationCharacter?.CharacterType == Character.EmployeeType
                 ? new[]
                 {
-                    new NarrationEditor("地の文（従業員の発言前）", Current.BeforeSpeech),
-                    new NarrationEditor("描写文（従業員の発言後）", Current.AfterSpeech)
+                    new NarrationEditor(true, Current.BeforeSpeech),
+                    new NarrationEditor(false, Current.AfterSpeech)
                 }
                 : Array.Empty<NarrationEditor>();
             OnPropertyChanged(nameof(NarrationEditors));

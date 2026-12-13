@@ -494,6 +494,19 @@
                         <ComboBox ItemsSource="{Binding Matrix.Cells}" SelectedItem="{Binding Matrix.SelectedCell}" DisplayMemberPath="Label"
                                   Width="240" Margin="8,0" AutomationProperties.Name="語りの行動と反応"/>
                     </WrapPanel>
+                    <GroupBox DockPanel.Dock="Top" Header="ローカルLLM（交流文章と設定を共有）" Padding="8" Margin="0,0,0,8">
+                        <StackPanel DataContext="{Binding InteractionText}">
+                            <WrapPanel>
+                                <TextBlock Text="API URL" VerticalAlignment="Center"/>
+                                <TextBox Text="{Binding TextServer, UpdateSourceTrigger=PropertyChanged}" Width="230" Margin="8,0"/>
+                                <Button Content="モデル一覧を取得" Command="{Binding RefreshTextModels}" Padding="8,4"/>
+                                <ComboBox ItemsSource="{Binding TextModels}" SelectedItem="{Binding TextModel, Mode=TwoWay}"
+                                          Width="220" Margin="8,0" AutomationProperties.Name="語りの生成モデル"/>
+                                <Button Content="生成を中断" Command="{Binding StopGeneration}" Padding="10,4"/>
+                            </WrapPanel>
+                            <TextBlock Text="{Binding ModelListMessage}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </GroupBox>
                     <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
                         <Button DockPanel.Dock="Right" Content="交流文章と地の文・描写文を保存" Command="{Binding InteractionText.SaveTexts}" Padding="12,6"/>
                         <TextBlock Text="{Binding InteractionText.Message}" VerticalAlignment="Center" TextWrapping="Wrap"/>
@@ -519,6 +532,9 @@
                                 <DataTemplate>
                                     <GroupBox Header="{Binding Title}" Padding="12" Margin="4">
                                         <StackPanel>
+                                            <Button Content="この欄の空欄を生成" HorizontalAlignment="Left" Padding="10,5" Margin="0,0,0,8"
+                                                    Command="{Binding DataContext.InteractionText.GenerateNarration, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}"/>
                                             <ItemsControl ItemsSource="{Binding Drafts}">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate>

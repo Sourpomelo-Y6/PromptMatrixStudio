@@ -50,7 +50,7 @@ namespace PromptMatrixStudio.Services
         public async Task<SceneTextDraft> GenerateAsync(Uri endpoint, string model, string scene, SceneTextDraft[] existing, CancellationToken cancellationToken)
         {
             var existingText = existing.Select(item => item.EmployeeDialogue.Trim()).ToArray();
-            var text = await RequestAsync(endpoint, model, scene, existingText, "従業員", "EmployeeDialogue", cancellationToken);
+            var text = await RequestAsync(endpoint, model, scene, existingText, DialogueInstruction("従業員"), "EmployeeDialogue", cancellationToken);
             var dialogue = text?.EmployeeDialogue?.Trim();
             if (string.IsNullOrWhiteSpace(dialogue))
                 throw new InvalidDataException("LLM応答に従業員のセリフがありません。");
@@ -62,15 +62,38 @@ namespace PromptMatrixStudio.Services
         public async Task<string> GeneratePartnerAsync(Uri endpoint, string model, string scene, string[] existing,
             string role, CancellationToken cancellationToken)
         {
-            var text = await RequestAsync(endpoint, model, scene, existing, role, "PartnerDialogue", cancellationToken);
+            var text = await RequestAsync(endpoint, model, scene, existing, DialogueInstruction(role), "PartnerDialogue", cancellationToken);
             var dialogue = text?.PartnerDialogue?.Trim();
             if (string.IsNullOrWhiteSpace(dialogue))
                 throw new InvalidDataException("LLM応答に相手のセリフがありません。");
             return dialogue;
         }
 
+        private static string DialogueInstruction(string speaker) =>
+            $"日本語で{speaker}のセリフだけを1案作成してください。"
+            + "指定された口調と場面に合わせ、既存のセリフとは異なる表現にしてください。"
+            + "他の話者の発言、話者名、地の文、描写、解説、Markdownは含めないでください。";
+
+        public async Task<string> GenerateNarrationAsync(Uri endpoint, string model, string scene, string[] existing,
+            bool beforeSpeech, CancellationToken cancellationToken)
+        {
+            var instruction = (beforeSpeech
+                ? "従業員の発言直前の仕草・表情・状況を地の文で描いてください。発言後の展開は書かないでください。"
+                : "従業員の発言直後の動作・場面の変化を描写してください。発言前の状況は繰り返さないでください。")
+                + "従業員の性格と場面に合わせ、既存の候補と異なる日本語の短い文章を1案だけ作成してください。"
+                + "相手が交代しても成立するように、相手の名前・属性・特定の発言に依存しないでください。"
+                + "セリフ、引用、話者名、解説、Markdownは含めないでください。";
+            var response = await RequestAsync(endpoint, model, scene, existing, instruction, "Narration", cancellationToken);
+            var line = response?.Narration?.Trim();
+            if (string.IsNullOrWhiteSpace(line))
+                throw new InvalidDataException("LLM応答に語りの本文がありません。");
+            if (line.IndexOfAny(new[] { '「', '」', '『', '』', '“', '”', '"' }) >= 0)
+                throw new InvalidDataException("引用符を含む応答を除外しました。");
+            return line;
+        }
+
         private static async Task<TextResponse> RequestAsync(Uri endpoint, string model, string scene,
-            string[] existingText, string speaker, string key, CancellationToken cancellationToken)
+            string[] existingText, string instruction, string key, CancellationToken cancellationToken)
         {
             var payload = new
             {
@@ -78,9 +101,7 @@ namespace PromptMatrixStudio.Services
                 stream = false,
                 messages = new[]
                 {
-                    new { role = "system", content = $"日本語で{speaker}のセリフだけを1案作成してください。"
-                        + "指定された口調と場面に合わせ、既存のセリフとは異なる表現にしてください。"
-                        + "他の話者の発言、話者名、地の文、描写、解説、Markdownは含めないでください。"
+                    new { role = "system", content = instruction
                         + $"{key} だけをキーとし、値を空でない文字列とするJSONオブジェクトを返してください。" },
                     new { role = "user", content = scene + "\n既存の候補：" + JsonSerializer.Serialize(existingText) }
                 }
@@ -105,6 +126,7 @@ namespace PromptMatrixStudio.Services
         {
             public string EmployeeDialogue { get; set; }
             public string PartnerDialogue { get; set; }
+            public string Narration { get; set; }
         }
     }
 }

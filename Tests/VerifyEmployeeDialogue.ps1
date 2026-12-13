@@ -36,6 +36,15 @@ function Send-PartnerLine($role, $line, $expected) {
     Assert ($prompt -notmatch 'EmployeeDialogue|PRIVATE' -and $prompt.Contains($expected)) 'Partner context'
     Send-Content $context @{ PartnerDialogue=$line; EmployeeDialogue='ignore' }
 }
+function Send-Narration($position, $line, $expected) {
+    $context = Wait-ResponseTask ($listener.GetContextAsync())
+    $body = [IO.StreamReader]::new($context.Request.InputStream).ReadToEnd() | ConvertFrom-Json
+    $prompt = $body.messages.content -join ' '
+    Assert ($body.model -eq 'mock' -and $prompt.Contains($position) -and $prompt.Contains('Narration')) 'Narration instruction'
+    Assert ($prompt.Contains('profile-test') -and $prompt.Contains($vm.Matrix.SelectedCell.Action.Label) -and $prompt.Contains($vm.Matrix.SelectedCell.Reaction.Label)) 'Narration context'
+    Assert ($prompt.Contains($expected) -and $prompt -notmatch 'EmployeeDialogue|PartnerDialogue|batch1') 'Narration isolation'
+    Send-Content $context @{Narration=$line}
+}
 function Send-Content($context, $content) {
     $json = @{choices=@(@{message=@{content=($content | ConvertTo-Json)}})} | ConvertTo-Json -Depth 6
     $bytes = [Text.Encoding]::UTF8.GetBytes($json)
@@ -107,6 +116,45 @@ try {
     $pending.Response.Abort()
     Assert (($model.Current.TextDrafts.EmployeeDialogue -join ',') -eq 'batch1,batch2,batch3') 'Resume'
     'Employee dialogue checks passed'
+
+    $vm.SelectedCharacter.Description = 'profile-test'
+    $before,$after = $model.NarrationEditors
+    $before.Drafts[0].Text = 'adopted-before'
+    $before.AdoptOne.Execute($before.Drafts[0])
+    $before.Drafts[0].Text = 'manual'
+    $task = $model.GenerateNarrationAsync($before)
+    Send-Narration '発言直前' ' adopted-before ' 'manual'
+    Send-Narration '発言直前' 'manual' 'adopted-before'
+    Wait-ResponseTask $task
+    Assert (!$before.Drafts[1].Text -and !$before.Drafts[2].Text) 'Reject adopted and draft duplicates'
+    $task = $model.GenerateNarrationAsync($before)
+    Send-Narration '発言直前' 'before2' 'manual'
+    Send-Narration '発言直前' 'before3' 'before2'
+    Wait-ResponseTask $task
+    Assert (($before.Drafts.Text -join ',') -eq 'manual,before2,before3' -and $before.Adopted[0] -eq 'adopted-before') 'Preserve before adoption'
+    Assert (!$model.GenerateNarration.CanExecute($before) -and !$after.Drafts[0].Text) 'Other side untouched'
+    $task = $model.GenerateNarrationAsync($after)
+    Send-Narration '発言直後' '「quoted」' '交流'
+    Send-Narration '発言直後' ' ' '交流'
+    Send-Narration '発言直後' 'after3' '交流'
+    Wait-ResponseTask $task
+    Assert (!$after.Drafts[0].Text -and !$after.Drafts[1].Text -and $after.Drafts[2].Text -eq 'after3') 'Exclude quoted and empty responses'
+    $task = $model.GenerateNarrationAsync($after)
+    $pending = Wait-ResponseTask ($listener.GetContextAsync())
+    $after.Drafts[0].Text = 'manual-during'
+    Send-Content $pending @{Narration='late'}
+    Send-Narration '発言直後' 'after2' 'manual-during'
+    Wait-ResponseTask $task
+    Assert (($after.Drafts.Text -join ',') -eq 'manual-during,after2,after3') 'Preserve pending edits'
+    $after.Drafts[0].Text = ''
+    $task = $model.GenerateNarrationAsync($after)
+    $pending = Wait-ResponseTask ($listener.GetContextAsync())
+    $vm.Matrix.SelectedCell = $vm.Matrix.Cells[0]
+    Send-Content $pending @{Narration='late'}
+    Wait-ResponseTask $task
+    Assert (!$after.Drafts[0].Text -and !$model.NarrationEditors[1].Drafts[0].Text) 'Ignore late cell response'
+    $vm.Matrix.SelectedCell = $vm.Matrix.Cells[1]
+    'Narration generation checks passed'
 
     $partners = $vm.PartnerDialogue
     foreach ($role in 'customer','player') {

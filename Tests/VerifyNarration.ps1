@@ -53,6 +53,12 @@ try {
     $panel.Arrange([Windows.Rect]::new(0,0,1450,1100))
     $panel.UpdateLayout()
     $window.Dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::ApplicationIdle)
+    $model.TextModels.Add('mock')
+    $models = Find-Control $panel ([Windows.Controls.ComboBox]) '語りの生成モデル'
+    $models.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,0)
+    Assert ($model.TextModel -eq 'mock') 'Shared model binding'
+    $generate = Find-Control $panel ([Windows.Controls.Button]) 'この欄の空欄を生成'
+    Assert ($generate.Command -eq $model.GenerateNarration -and $generate.CommandParameter -eq $model.NarrationEditors[0]) 'Generation binding'
     $before,$after = $model.NarrationEditors
     $inputBox = Find-Control $panel ([Windows.Controls.TextBox]) '語りの候補'
     $button = Find-Control $panel ([Windows.Controls.Button]) 'この1案を採用'
