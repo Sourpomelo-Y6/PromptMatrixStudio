@@ -121,6 +121,7 @@ namespace PromptMatrixStudio.ViewModels
 
         private void RefreshEditors()
         {
+            BindDraftSlots();
             ResetReferencesIfTargetChanged();
             OnPropertyChanged(nameof(CanEditEmployee));
             OnPropertyChanged(nameof(EmployeeCell));

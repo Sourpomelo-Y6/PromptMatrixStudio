@@ -110,8 +110,24 @@ try {
     $slot.Clear.Execute($null)
     Assert ($references.Header -match '参考なし') 'Clear reference'
     $references.IsExpanded = $false
+    $cards = $window.FindName('EmployeeDraftSlots')
+    Assert ($cards.Items.Count -eq 3 -and $model.Current.TextDrafts.Count -eq 2) 'Show three slots without creating blank records'
+    Assert (($model.DraftSlots.Title -join ',') -eq '第1案,第2案,第3案' -and $model.DraftSummary -match '0/3案・残り3案') 'Number three empty slots'
+    $third = $cards.ItemContainerGenerator.ContainerFromIndex(2)
+    $thirdBox = Find-Control $third ([Windows.Controls.TextBox]) '候補の従業員のセリフ'
+    $thirdBox.SetCurrentValue([Windows.Controls.TextBox]::TextProperty,'manual third')
+    $thirdTags = Find-Control $third ([Windows.Controls.TextBox]) '文章候補の画像プロンプト'
+    $thirdTags.SetCurrentValue([Windows.Controls.TextBox]::TextProperty,'third tag')
+    $summary = Find-Control $panel ([Windows.Controls.TextBlock]) '選択セルの候補数'
+    Assert ($thirdBox.Text -eq 'manual third' -and $summary.Text -match '1/3案・残り2案' -and $model.DraftSlots[2].Status -eq '入力済み') 'Type in missing third slot'
     $candidate = Find-Control $panel ([Windows.Controls.TextBox]) '候補の従業員のセリフ'
     $candidate.SetCurrentValue([Windows.Controls.TextBox]::TextProperty,'new employee line')
+    Assert ($summary.Text -match '2/3案・残り1案' -and $model.DraftSlots[1].Status -eq '未生成' -and $model.BatchScope -match '不足 142 案') 'One missing line'
+    $second = Find-Control ($cards.ItemContainerGenerator.ContainerFromIndex(1)) ([Windows.Controls.TextBox]) '候補の従業員のセリフ'
+    $second.SetCurrentValue([Windows.Controls.TextBox]::TextProperty,'second')
+    Assert ($summary.Text -match '3/3案・残り0案' -and !$model.GenerateDrafts.CanExecute($null)) 'All slots filled'
+    $second.SetCurrentValue([Windows.Controls.TextBox]::TextProperty,'  ')
+    Assert ($summary.Text -match '2/3案・残り1案' -and $model.GenerateDrafts.CanExecute($null)) 'Whitespace counts as blank'
     $tags = Find-Control $panel ([Windows.Controls.TextBox]) '文章候補の画像プロンプト'
     $tags.SetCurrentValue([Windows.Controls.TextBox]::TextProperty,'smile')
     $apply = Find-Control $panel ([Windows.Controls.Button]) 'このセリフをパターンに反映'
@@ -119,6 +135,7 @@ try {
     $model.QueueImageDraft.Execute($apply.CommandParameter)
     Assert ($model.Current.Dialogues[0].Text -eq 'new employee line' -and $model.Current.Narration -eq 'legacy after') 'Apply only employee dialogue'
     $model.ClearDrafts.Execute($null)
+    Assert ($summary.Text -match '0/3案・残り3案' -and !$thirdBox.Text -and $thirdTags.Text -eq 'third tag') 'Clear refreshes UI and retains tag'
     $slot = $model.Current.TextDrafts[0]
     Assert (!$slot.EmployeeDialogue -and $slot.Narration -eq 'draft after' -and $slot.ImagePrompt -eq 'smile' -and $model.Current.QueuedImageDraftId -eq $slot.Id) 'Clear only employee text'
     Assert ($model.Current.Adoption.Narration -eq 'old adoption' -and $model.Current.Adoption.AdditionalText[1].Narration -eq 'after three') 'Keep adoption'
@@ -165,6 +182,15 @@ try {
     }
     $vm.SelectedCharacter.StudioRole = 'employee'
     Assert ($model.CanEditEmployee -and $model.GenerateDrafts.CanExecute($null) -and $model.EmployeeCell.TextDrafts[0].Id -eq $slot.Id) 'Restore employee editor'
+    $vm.Matrix.SelectedCell = $vm.Matrix.Cells[1]
+    Assert ($model.DraftSlots.Count -eq 3 -and !$model.Current.TextDrafts.Count) 'Empty cell stays empty on display'
+    $model.DraftSlots[2].ImagePrompt = 'tag-first'
+    $model.DraftSlots[2].EmployeeDialogue = 'start at three'
+    Assert (!$model.Current.TextDrafts[0].EmployeeDialogue -and $model.Current.TextDrafts[2].ImagePrompt -eq 'tag-first') 'Tag first in third position'
+    Assert ($model.TrySave()) 'Save sparse entries'
+    $loaded = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
+    $loaded.Matrix.SelectedCell = $loaded.Matrix.Cells[1]
+    Assert ($loaded.InteractionText.DraftSlots[2].EmployeeDialogue -eq 'start at three' -and $loaded.InteractionText.DraftSlots[2].ImagePrompt -eq 'tag-first' -and $loaded.InteractionText.DraftSummary -match '1/3案') 'Reload sparse entries'
 } finally { $window.Close() }
 foreach ($i in 1,6) {
     $vm.Matrix.SelectedCell = $vm.Matrix.Cells[$i]

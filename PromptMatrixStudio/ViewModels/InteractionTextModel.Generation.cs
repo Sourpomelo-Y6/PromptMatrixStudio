@@ -112,7 +112,7 @@ namespace PromptMatrixStudio.ViewModels
                 GenerationMessage = "候補のセリフを消去しました。画像用タグと画像生成の指定は保持しています。";
             }, () => CanEditEmployee && !IsGenerating && Current.TextDrafts.Any(d => d.HasEmployeeDialogue));
             UseDraft = new RelayCommand<SceneTextDraft>(ApplyDraft,
-                draft => CanEditEmployee && !IsGenerating && Current.TextDrafts.Contains(draft));
+                draft => CanEditEmployee && !IsGenerating && draft?.HasEmployeeDialogue == true && Current.TextDrafts.Contains(draft));
             QueueImageDraft = new RelayCommand<SceneTextDraft>(draft =>
             {
                 if (!QueueImageDraft.CanExecute(draft)) return;
@@ -189,6 +189,7 @@ namespace PromptMatrixStudio.ViewModels
         private void NotifyGenerationScope()
         {
             OnPropertyChanged(nameof(CanSelectNarrationMode));
+            OnPropertyChanged(nameof(DraftSummary));
             OnPropertyChanged(nameof(BatchScope));
             OnPropertyChanged(nameof(QueuedImageDraftLabel));
             CommandManager.InvalidateRequerySuggested();
@@ -338,11 +339,6 @@ namespace PromptMatrixStudio.ViewModels
         private void ApplyDraft(SceneTextDraft draft)
         {
             if (!UseDraft.CanExecute(draft)) return;
-            if (!draft.HasEmployeeDialogue)
-            {
-                GenerationMessage = "適用する案の従業員のセリフを入力してください。";
-                return;
-            }
 
             var pattern = Current.Dialogues.FirstOrDefault(item => item.Text == draft.EmployeeDialogue)
                 ?? Current.Dialogues.FirstOrDefault(item => string.IsNullOrWhiteSpace(item.Text));

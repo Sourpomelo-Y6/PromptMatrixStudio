@@ -319,7 +319,8 @@
                                     <Image Source="{Binding ImageGallery.Preview}" MaxHeight="160" HorizontalAlignment="Left" AutomationProperties.Name="生成画像一覧で選択した参照画像"/>
                                     <TextBlock Text="{Binding InteractionText.QueuedImageDraftLabel}" TextWrapping="Wrap" Margin="0,8,0,4"/>
                                     <Button Content="このセルの画像生成指定を解除" Command="{Binding InteractionText.UnqueueImageDraft}" HorizontalAlignment="Left" Padding="6,4"/>
-                                    <ItemsControl ItemsSource="{Binding InteractionText.EmployeeCell.TextDrafts}">
+                                    <TextBlock Text="{Binding InteractionText.DraftSummary}" FontSize="15" FontWeight="SemiBold" Margin="0,12,0,0" AutomationProperties.Name="選択セルの候補数"/>
+                                    <ItemsControl x:Name="EmployeeDraftSlots" ItemsSource="{Binding InteractionText.DraftSlots}">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate>
                                         </ItemsControl.ItemsPanel>
@@ -327,14 +328,18 @@
                                             <DataTemplate>
                                                 <Border BorderBrush="Gray" BorderThickness="1" Padding="8" Margin="0,8,6,0">
                                                     <StackPanel>
+                                                        <DockPanel>
+                                                            <TextBlock Text="{Binding Status}" DockPanel.Dock="Right" VerticalAlignment="Center"/>
+                                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="15"/>
+                                                        </DockPanel>
                                                         <TextBlock Text="従業員のセリフ" Margin="0,4,0,0"/>
                                                         <TextBox AutomationProperties.Name="候補の従業員のセリフ" Text="{Binding EmployeeDialogue, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="42"/>
                                                         <TextBlock Text="画像用の単語タグ（手入力・任意）" Margin="0,4,0,0"/>
                                                         <TextBox Text="{Binding ImagePrompt, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="48" AutomationProperties.Name="文章候補の画像プロンプト"/>
                                                         <Button Content="画像生成にこの案を使う" Padding="6,4" Margin="0,8,0,0"
-                                                                Command="{Binding DataContext.InteractionText.QueueImageDraft, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
+                                                                Command="{Binding DataContext.InteractionText.QueueImageDraft, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding Draft}"/>
                                                         <Button Content="このセリフをパターンに反映" Padding="6,4" Margin="0,8,0,0"
-                                                                Command="{Binding DataContext.InteractionText.UseDraft, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
+                                                                Command="{Binding DataContext.InteractionText.UseDraft, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding Draft}"/>
                                                     </StackPanel>
                                                 </Border>
                                             </DataTemplate>

@@ -398,6 +398,24 @@ try {
     $pending.Response.Abort()
     Assert ($model.GenerationMessage -match '中断' -and !$target.TextDrafts.Count -and !$model.CanEditEmployee) 'Cancel when employee becomes a partner'
     'Role change checks passed'
+    $vm.SelectedCharacter.StudioRole = 'employee'
+    $model.DraftSlots[0].EmployeeDialogue = 'manual-one'
+    $model.DraftSlots[1].EmployeeDialogue = 'manual-two'
+    $kept = $model.Current.TextDrafts[1].Id
+    $task = $model.GenerateDraftsAsync()
+    $pending = Wait-ResponseTask ($listener.GetContextAsync())
+    $pending.Response.Close([Text.Encoding]::UTF8.GetBytes('bad envelope'), $false)
+    Wait-ResponseTask $task
+    Assert ($model.DraftSummary -match '2/3案・残り1案' -and $model.DraftSlots[2].Status -eq '未生成' -and $model.Current.TextDrafts.Count -eq 2) 'Keep third slot visible after parse failure'
+    $model.DraftSlots[2].ImagePrompt = 'tag-before-retry'
+    $model.QueueImageDraft.Execute($model.DraftSlots[2].Draft)
+    $queued = $model.Current.QueuedImageDraftId
+    $task = $model.GenerateDraftsAsync()
+    Send-Dialogue 'generated-three' 'manual-two'
+    Wait-ResponseTask $task
+    Assert ($model.DraftSummary -match '3/3案・残り0案' -and ($model.DraftSlots.EmployeeDialogue -join ',') -eq 'manual-one,manual-two,generated-three') 'Fill one remaining slot'
+    Assert ($model.DraftSlots[1].Draft.Id -eq $kept -and $queued -and $model.DraftSlots[2].Draft.Id -eq $queued -and $model.DraftSlots[2].ImagePrompt -eq 'tag-before-retry') 'Preserve IDs and queued tags on retry'
+    'Fixed employee slot checks passed'
 
     $path = Join-Path $dir 'references/characters.json'
     $vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
