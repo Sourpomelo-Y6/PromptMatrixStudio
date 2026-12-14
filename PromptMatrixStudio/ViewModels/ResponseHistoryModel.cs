@@ -11,7 +11,7 @@ using System.Windows.Data;
 
 namespace PromptMatrixStudio.ViewModels
 {
-    public sealed class ResponseHistoryModel : ObservableObject
+    public sealed partial class ResponseHistoryModel : ObservableObject
     {
         private readonly ObservableCollection<ResponseRecord> records;
         private readonly string path;
@@ -22,7 +22,15 @@ namespace PromptMatrixStudio.ViewModels
         public ResponseRecord Selected
         {
             get => selected;
-            set { selected = value; OnPropertyChanged(nameof(CanDelete)); }
+            set
+            {
+                if (selected == value) return;
+                selected = value;
+                EditedText = "";
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(CanDelete));
+                RefreshDestination();
+            }
         }
         public bool CanClear => !loadFailed && records.Count > 0;
         public bool CanDelete => !loadFailed && Selected != null;
@@ -41,8 +49,9 @@ namespace PromptMatrixStudio.ViewModels
             set => Items.Filter = value ? item => ((ResponseRecord)item).Failed : null;
         }
 
-        internal ResponseHistoryModel(string path)
+        internal ResponseHistoryModel(MainWindowModel owner, string path)
         {
+            this.owner = owner;
             this.path = StudioStorage.ResolveDataFile(path);
             var loaded = new List<ResponseRecord>();
             try
@@ -127,12 +136,14 @@ namespace PromptMatrixStudio.ViewModels
                 if (selected == null)
                 {
                     File.Delete(path);
+                    Selected = null;
                     records.Clear();
                     needsRewrite = false;
                 }
                 else
                 {
                     Rewrite(records.Where(r => r != selected));
+                    if (Selected == selected) Selected = null;
                     records.Remove(selected);
                 }
                 Warning = "";

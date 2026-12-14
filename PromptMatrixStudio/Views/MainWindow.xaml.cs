@@ -27,17 +27,45 @@ namespace PromptMatrixStudio.Views
             DataContext = model;
         }
 
+        private ViewModels.ResponseHistoryModel History => ((ViewModels.MainWindowModel)DataContext).ResponseHistory;
+
+        private void HistoryTabSelected(object sender, RoutedEventArgs e)
+        {
+            if (e.OriginalSource == sender && DataContext is ViewModels.MainWindowModel)
+                History.RefreshDestination();
+        }
+
+        private void EditResponseSelection(object sender, RoutedEventArgs e)
+        {
+            History.UseSelection(ResponseRaw.SelectedText);
+            ResponseEditor.Focus();
+        }
+
+        private void AddResponseText(object sender, RoutedEventArgs e) => History.AddCandidate();
+
+        private void OpenResponseSource(object sender, RoutedEventArgs e)
+        {
+            if (!History.OpenSource()) return;
+            var tab = History.Selected.Kind switch
+            {
+                "従業員のセリフ" => EmployeeTab,
+                "地の文" or "描写文" => NarrationTab,
+                _ => PartnerTab
+            };
+            tab.IsSelected = true;
+        }
+
         private void DeleteResponse(object sender, RoutedEventArgs e)
         {
             if (ResponseRows.SelectedItem is Models.ResponseRecord record)
-                ((ViewModels.MainWindowModel)DataContext).ResponseHistory.Delete(record);
+                History.Delete(record);
         }
 
         private void ClearResponseHistory(object sender, RoutedEventArgs e)
         {
             if (MessageBox.Show(this, "絞り込みで非表示の履歴も含め、すべての応答履歴を削除しますか？\n候補・採用済みの文章・画像は残ります。",
                 "LLM応答履歴の全削除", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
-                ((ViewModels.MainWindowModel)DataContext).ResponseHistory.ClearAll();
+                History.ClearAll();
         }
 
         private void CombinationTabSelected(object sender, RoutedEventArgs e)

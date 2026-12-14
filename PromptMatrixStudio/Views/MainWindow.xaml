@@ -227,7 +227,7 @@
                     </ScrollViewer>
                 </Grid>
             </TabItem>
-            <TabItem Header="交流文章">
+            <TabItem x:Name="EmployeeTab" Header="交流文章">
                 <Grid Margin="16">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <StackPanel>
@@ -353,7 +353,7 @@
                     </StackPanel>
                 </Grid>
             </TabItem>
-            <TabItem Header="相手のセリフ" Selector.Selected="PartnerTabSelected">
+            <TabItem x:Name="PartnerTab" Header="相手のセリフ" Selector.Selected="PartnerTabSelected">
                 <DockPanel Margin="16">
                     <TextBlock DockPanel.Dock="Top" Text="お客・プレイヤーのセリフ" FontSize="20"/>
                     <TextBlock DockPanel.Dock="Top" Text="従業員に共通のセリフです。交流と行動・反応の選択は交流Matrixと連動します。" Margin="0,6,0,14"/>
@@ -468,7 +468,7 @@
                     </ScrollViewer>
                 </DockPanel>
             </TabItem>
-            <TabItem Header="地の文・描写文" Selector.Selected="NarrationTabSelected">
+            <TabItem x:Name="NarrationTab" Header="地の文・描写文" Selector.Selected="NarrationTabSelected">
                 <DockPanel Margin="16">
                     <TextBlock DockPanel.Dock="Top" Text="地の文・描写文" FontSize="20" Margin="0,0,0,8"/>
                     <TextBlock DockPanel.Dock="Top" Text="交流Matrixと選択を共有します。前後の文章はそれぞれ任意です。候補を編集しても再採用するまで採用本文は変わりません。" TextWrapping="Wrap"/>
@@ -610,7 +610,7 @@
                     </ScrollViewer>
                 </DockPanel>
             </TabItem>
-            <TabItem Header="{Binding Header}" DataContext="{Binding ResponseHistory}">
+            <TabItem Header="{Binding Header}" DataContext="{Binding ResponseHistory}" Selector.Selected="HistoryTabSelected">
                 <Grid Margin="16">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -644,6 +644,8 @@
                     <StackPanel Grid.Row="2" Margin="0,10">
                         <TextBlock Text="{Binding SelectedItem.Reason, ElementName=ResponseRows}" TextWrapping="Wrap"/>
                         <DockPanel Margin="0,6,0,0">
+                            <Button x:Name="UseResponseSelection" DockPanel.Dock="Right" Content="選択部分を編集欄へ"
+                                    Click="EditResponseSelection" Padding="10,4" Margin="8,0,0,0"/>
                             <Button DockPanel.Dock="Right" Content="選択部分をコピー" Command="Copy"
                                     CommandTarget="{Binding ElementName=ResponseRaw}" Padding="10,4"/>
                             <Button DockPanel.Dock="Right" Content="全文を選択" Command="SelectAll"
@@ -651,10 +653,30 @@
                             <TextBlock Text="{Binding SelectedItem.Source, ElementName=ResponseRows}" FontWeight="SemiBold" VerticalAlignment="Center"/>
                         </DockPanel>
                     </StackPanel>
-                    <TextBox Grid.Row="3" x:Name="ResponseRaw" IsReadOnly="True" IsReadOnlyCaretVisible="True"
-                             Text="{Binding SelectedItem.Raw, ElementName=ResponseRows, Mode=OneWay}"
-                             TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
-                             VerticalContentAlignment="Top" IsInactiveSelectionHighlightEnabled="True"/>
+                    <Grid Grid.Row="3">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="16"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="ResponseRaw" IsReadOnly="True" IsReadOnlyCaretVisible="True"
+                                 Text="{Binding SelectedItem.Raw, ElementName=ResponseRows, Mode=OneWay}"
+                                 TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
+                                 VerticalContentAlignment="Top" IsInactiveSelectionHighlightEnabled="True"/>
+                        <DockPanel Grid.Column="2">
+                            <TextBlock DockPanel.Dock="Top" Text="{Binding DestinationLabel}" FontWeight="SemiBold"
+                                       TextWrapping="Wrap" Margin="0,0,0,6"/>
+                            <WrapPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                                <Button x:Name="AddResponseCandidate" Content="候補に追加" Click="AddResponseText" Padding="10,4" Margin="0,0,8,0"/>
+                                <Button x:Name="OpenResponseCell" Content="元のセルへ" Click="OpenResponseSource" Padding="10,4"/>
+                            </WrapPanel>
+                            <TextBlock DockPanel.Dock="Bottom" Text="{Binding ImportMessage}" TextWrapping="Wrap"/>
+                            <TextBox x:Name="ResponseEditor" Text="{Binding EditedText, UpdateSourceTrigger=PropertyChanged}"
+                                     TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
+                                     VerticalContentAlignment="Top" AutomationProperties.Name="候補の本文"
+                                     ToolTip="JSONの修正は不要です。候補にする本文だけを入力してください。"/>
+                        </DockPanel>
+                    </Grid>
                 </Grid>
             </TabItem>
             <TabItem Header="画像生成">

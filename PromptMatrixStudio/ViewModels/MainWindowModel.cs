@@ -60,7 +60,7 @@ namespace PromptMatrixStudio.ViewModels
         public MainWindowModel(string path)
         {
             storagePath = StudioStorage.ResolveDataFile(path);
-            ResponseHistory = new ResponseHistoryModel(Path.Combine(Path.GetDirectoryName(storagePath), "llm-responses.jsonl"));
+            ResponseHistory = new ResponseHistoryModel(this, Path.Combine(Path.GetDirectoryName(storagePath), "llm-responses.jsonl"));
             Settings = new ThemeSettingsModel(Path.Combine(Path.GetDirectoryName(storagePath), "settings.json"));
             FeatureList = new FeatureListModel(Path.Combine(Path.GetDirectoryName(storagePath), "features.json"));
             FeatureList.Features.CollectionChanged += (sender, args) => RefreshFeatureChoices();
