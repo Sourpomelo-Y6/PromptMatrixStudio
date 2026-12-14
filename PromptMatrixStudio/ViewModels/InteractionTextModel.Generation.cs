@@ -250,14 +250,17 @@ namespace PromptMatrixStudio.ViewModels
                     for (var attempt = 0; attempt < missing; attempt++)
                     {
                         GenerationMessage = $"{scope}\n生成中：{label}（{attempt + 1}/{missing}）・追加 {generated} 案";
+                        using var record = batch ? null : owner.ResponseHistory.Begin(
+                            model, "従業員のセリフ", character.Name, $"{interaction.Name} / {label}", cancellation.Token);
                         SceneTextDraft draft;
                         try
                         {
                             var existing = entry.TextDrafts.Where(item => item.HasEmployeeDialogue).ToArray();
-                            draft = await textClient.GenerateAsync(endpoint, model, scene, existing, cancellation.Token);
+                            draft = await textClient.GenerateAsync(endpoint, model, scene, existing, cancellation.Token, record);
                         }
                         catch (Exception ex) when (ex is JsonException || ex is InvalidDataException)
                         {
+                            record?.Reject(ex);
                             cellError = ex is JsonException ? "応答のJSON形式が不正です。" : ex.Message;
                             continue;
                         }
@@ -276,7 +279,10 @@ namespace PromptMatrixStudio.ViewModels
                         else if (entry.TextDrafts.Count < DraftCount)
                             entry.TextDrafts.Add(draft);
                         else
+                        {
+                            record?.Reject(new InvalidDataException("候補欄に空きがありません。"));
                             break;
+                        }
                         if (batch)
                         {
                             try { SaveEntries(); }
@@ -288,6 +294,7 @@ namespace PromptMatrixStudio.ViewModels
                                 break;
                             }
                         }
+                        record?.Added();
                         generated++;
                         NotifyGenerationScope();
                     }

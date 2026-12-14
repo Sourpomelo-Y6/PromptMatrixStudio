@@ -610,6 +610,46 @@
                     </ScrollViewer>
                 </DockPanel>
             </TabItem>
+            <TabItem Header="LLM応答履歴" DataContext="{Binding ResponseHistory}">
+                <Grid Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel Margin="0,0,0,10">
+                        <CheckBox DockPanel.Dock="Right" Content="取り込み失敗のみ" IsChecked="{Binding FailuresOnly}"/>
+                        <TextBlock Text="単一セル生成の履歴（アプリ終了まで）　行を選択すると原文を確認できます。"/>
+                    </DockPanel>
+                    <DataGrid x:Name="ResponseRows" Grid.Row="1" ItemsSource="{Binding Items}"
+                              IsReadOnly="True" AutoGenerateColumns="False" SelectionMode="Single"
+                              CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="依頼日時" Binding="{Binding LocalTime}" Width="160"/>
+                            <DataGridTextColumn Header="処理結果" Binding="{Binding Result}" Width="120"/>
+                            <DataGridTextColumn Header="文章の種類" Binding="{Binding Kind}" Width="145"/>
+                            <DataGridTextColumn Header="人物" Binding="{Binding Person}" Width="*" MinWidth="90"/>
+                            <DataGridTextColumn Header="交流 / 行動・反応" Binding="{Binding Scene}" Width="3*" MinWidth="180"/>
+                            <DataGridTextColumn Header="モデル" Binding="{Binding Model}" Width="2*" MinWidth="90"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <StackPanel Grid.Row="2" Margin="0,10">
+                        <TextBlock Text="{Binding SelectedItem.Reason, ElementName=ResponseRows}" TextWrapping="Wrap"/>
+                        <DockPanel Margin="0,6,0,0">
+                            <Button DockPanel.Dock="Right" Content="選択部分をコピー" Command="Copy"
+                                    CommandTarget="{Binding ElementName=ResponseRaw}" Padding="10,4"/>
+                            <Button DockPanel.Dock="Right" Content="全文を選択" Command="SelectAll"
+                                    CommandTarget="{Binding ElementName=ResponseRaw}" Padding="10,4" Margin="0,0,8,0"/>
+                            <TextBlock Text="{Binding SelectedItem.Source, ElementName=ResponseRows}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </StackPanel>
+                    <TextBox Grid.Row="3" x:Name="ResponseRaw" IsReadOnly="True" IsReadOnlyCaretVisible="True"
+                             Text="{Binding SelectedItem.Raw, ElementName=ResponseRows, Mode=OneWay}"
+                             TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
+                             VerticalContentAlignment="Top" IsInactiveSelectionHighlightEnabled="True"/>
+                </Grid>
+            </TabItem>
             <TabItem Header="画像生成">
                 <Grid Margin="16">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>

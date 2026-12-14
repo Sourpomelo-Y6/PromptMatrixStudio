@@ -117,19 +117,30 @@ namespace PromptMatrixStudio.ViewModels
                         cancellation.Token.ThrowIfCancellationRequested();
                         if (!string.IsNullOrWhiteSpace(slot.Text)) continue;
                         Report($"{scope}{label} 生成中（追加 {added} 案）");
+                        using var record = batch ? null : owner.ResponseHistory.Begin(
+                            model, before ? "地の文" : "描写文", employee.Name, $"{interaction.Name} / {label}", cancellation.Token);
                         string line;
                         try
                         {
                             line = await textClient.GenerateNarrationAsync(endpoint, model, scene, Existing(),
-                                before, cancellation.Token);
+                                before, cancellation.Token, record);
                             cancellation.Token.ThrowIfCancellationRequested();
-                            if (!StillSelected()) return;
-                            if (!string.IsNullOrWhiteSpace(slot.Text)) continue;
+                            if (!StillSelected())
+                            {
+                                record?.Reject(new InvalidDataException("生成対象が変更されました。"));
+                                return;
+                            }
+                            if (!string.IsNullOrWhiteSpace(slot.Text))
+                            {
+                                record?.Reject(new InvalidDataException("生成中に候補欄が入力されました。"));
+                                continue;
+                            }
                             if (Existing().Contains(line))
                                 throw new InvalidDataException("候補または採用済みの文章と重複しました。");
                         }
                         catch (Exception ex) when (ex is JsonException or InvalidDataException)
                         {
+                            record?.Reject(ex);
                             if (!StillSelected()) return;
                             error = label + "：" + (ex is JsonException ? "応答のJSON形式が不正です。" : ex.Message);
                             continue;
@@ -148,6 +159,7 @@ namespace PromptMatrixStudio.ViewModels
                             }
                             OnPropertyChanged(nameof(NarrationScope));
                         }
+                        record?.Added();
                         added++;
                     }
                 }

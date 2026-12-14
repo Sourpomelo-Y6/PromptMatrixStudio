@@ -47,10 +47,10 @@ namespace PromptMatrixStudio.Services
                 .ToArray();
         }
 
-        public async Task<SceneTextDraft> GenerateAsync(Uri endpoint, string model, string scene, SceneTextDraft[] existing, CancellationToken cancellationToken)
+        public async Task<SceneTextDraft> GenerateAsync(Uri endpoint, string model, string scene, SceneTextDraft[] existing, CancellationToken cancellationToken, ResponseRecord record)
         {
             var existingText = existing.Select(item => item.EmployeeDialogue.Trim()).ToArray();
-            var text = await RequestAsync(endpoint, model, scene, existingText, DialogueInstruction("従業員"), "EmployeeDialogue", cancellationToken);
+            var text = await RequestAsync(endpoint, model, scene, existingText, DialogueInstruction("従業員"), "EmployeeDialogue", cancellationToken, record);
             var dialogue = text?.EmployeeDialogue?.Trim();
             if (string.IsNullOrWhiteSpace(dialogue))
                 throw new InvalidDataException("LLM応答に従業員のセリフがありません。");
@@ -60,9 +60,9 @@ namespace PromptMatrixStudio.Services
         }
 
         public async Task<string> GeneratePartnerAsync(Uri endpoint, string model, string scene, string[] existing,
-            string role, CancellationToken cancellationToken)
+            string role, CancellationToken cancellationToken, ResponseRecord record)
         {
-            var text = await RequestAsync(endpoint, model, scene, existing, DialogueInstruction(role), "PartnerDialogue", cancellationToken);
+            var text = await RequestAsync(endpoint, model, scene, existing, DialogueInstruction(role), "PartnerDialogue", cancellationToken, record);
             var dialogue = text?.PartnerDialogue?.Trim();
             if (string.IsNullOrWhiteSpace(dialogue))
                 throw new InvalidDataException("LLM応答に相手のセリフがありません。");
@@ -75,7 +75,7 @@ namespace PromptMatrixStudio.Services
             + "他の話者の発言、話者名、地の文、描写、解説、Markdownは含めないでください。";
 
         public async Task<string> GenerateNarrationAsync(Uri endpoint, string model, string scene, string[] existing,
-            bool beforeSpeech, CancellationToken cancellationToken)
+            bool beforeSpeech, CancellationToken cancellationToken, ResponseRecord record)
         {
             var instruction = (beforeSpeech
                 ? "従業員の発言直前の仕草・表情・状況を地の文で描いてください。発言後の展開は書かないでください。"
@@ -83,7 +83,7 @@ namespace PromptMatrixStudio.Services
                 + "従業員の性格と場面に合わせ、既存の候補と異なる日本語の短い文章を1案だけ作成してください。"
                 + "相手が交代しても成立するように、相手の名前・属性・特定の発言に依存しないでください。"
                 + "セリフ、引用、話者名、解説、Markdownは含めないでください。";
-            var response = await RequestAsync(endpoint, model, scene, existing, instruction, "Narration", cancellationToken);
+            var response = await RequestAsync(endpoint, model, scene, existing, instruction, "Narration", cancellationToken, record);
             var line = response?.Narration?.Trim();
             if (string.IsNullOrWhiteSpace(line))
                 throw new InvalidDataException("LLM応答に語りの本文がありません。");
@@ -93,7 +93,7 @@ namespace PromptMatrixStudio.Services
         }
 
         private static async Task<TextResponse> RequestAsync(Uri endpoint, string model, string scene,
-            string[] existingText, string instruction, string key, CancellationToken cancellationToken)
+            string[] existingText, string instruction, string key, CancellationToken cancellationToken, ResponseRecord record)
         {
             var payload = new
             {
@@ -107,8 +107,10 @@ namespace PromptMatrixStudio.Services
                 }
             };
             using var response = await Client.PostAsJsonAsync(endpoint, payload, cancellationToken);
+            var raw = await response.Content.ReadAsStringAsync();
+            record?.Capture("API応答本文", raw);
             response.EnsureSuccessStatusCode();
-            using var envelope = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            using var envelope = JsonDocument.Parse(raw);
             if (envelope.RootElement.ValueKind != JsonValueKind.Object
                 || !envelope.RootElement.TryGetProperty("choices", out var choices)
                 || choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0
@@ -118,7 +120,9 @@ namespace PromptMatrixStudio.Services
                 || !message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.String)
                 throw new InvalidDataException("LLM応答に文章がありません。");
 
-            return JsonSerializer.Deserialize<TextResponse>(content.GetString(),
+            var body = content.GetString();
+            record?.Capture("LLM応答原文", body);
+            return JsonSerializer.Deserialize<TextResponse>(body,
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
         }
 

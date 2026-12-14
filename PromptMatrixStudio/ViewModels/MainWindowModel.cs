@@ -19,6 +19,7 @@ namespace PromptMatrixStudio.ViewModels
         public ImageGalleryModel ImageGallery { get; }
         public ImageGenerationModel ImageGeneration { get; }
         public ThemeSettingsModel Settings { get; }
+        public ResponseHistoryModel ResponseHistory { get; } = new();
         public InteractionTextModel InteractionText { get; }
         public IReadOnlyList<KeyValuePair<string, string>> CharacterTypes { get; } =
             new[]

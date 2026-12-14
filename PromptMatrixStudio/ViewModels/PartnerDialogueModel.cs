@@ -223,18 +223,29 @@ namespace PromptMatrixStudio.ViewModels
                         cancellation.Token.ThrowIfCancellationRequested();
                         if (!string.IsNullOrWhiteSpace(slot.Text)) continue;
                         Message = $"{partner.Name} / {cell.Label} のセリフを生成中（追加 {added} 案）";
+                        using var record = batch ? null : owner.ResponseHistory.Begin(
+                            model, speaker + "のセリフ", partner.Name, $"{interaction.Name} / {cell.Label}", cancellation.Token);
                         string line;
                         try
                         {
-                            line = await client.GeneratePartnerAsync(endpoint, model, scene, ExistingLines(row), speaker, cancellation.Token);
+                            line = await client.GeneratePartnerAsync(endpoint, model, scene, ExistingLines(row), speaker, cancellation.Token, record);
                             cancellation.Token.ThrowIfCancellationRequested();
-                            if (!StillSelected()) return;
-                            if (!string.IsNullOrWhiteSpace(slot.Text)) continue;
+                            if (!StillSelected())
+                            {
+                                record?.Reject(new InvalidDataException("生成対象が変更されました。"));
+                                return;
+                            }
+                            if (!string.IsNullOrWhiteSpace(slot.Text))
+                            {
+                                record?.Reject(new InvalidDataException("生成中に候補欄が入力されました。"));
+                                continue;
+                            }
                             if (ExistingLines(row).Contains(line))
                                 throw new InvalidDataException("候補または採用済みのセリフと重複しました。");
                         }
                         catch (Exception ex) when (ex is JsonException or InvalidDataException)
                         {
+                            record?.Reject(ex);
                             if (!StillSelected()) return;
                             error = cell.Label + "：" + (ex is JsonException ? "応答のJSON形式が不正です。" : ex.Message);
                             continue;
@@ -253,6 +264,7 @@ namespace PromptMatrixStudio.ViewModels
                             }
                             OnPropertyChanged(nameof(BatchScope));
                         }
+                        record?.Added();
                         added++;
                     }
                 }

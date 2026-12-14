@@ -75,6 +75,17 @@ try {
     $cell.TextDrafts.Add($blank)
     $cell.QueuedImageDraftId = $blank.Id
     $task = $model.GenerateDraftsAsync()
+    $broken = '{"EmployeeDialogue": "今日は楽しかったですね。'
+    $json = @{choices=@(@{message=@{content=$broken}})} | ConvertTo-Json -Depth 6
+    foreach ($payload in $json,'bad envelope') {
+        $context = Wait-ResponseTask ($listener.GetContextAsync())
+        $context.Response.Close([Text.Encoding]::UTF8.GetBytes($payload), $false)
+    }
+    Wait-ResponseTask $task
+    $history = $vm.ResponseHistory
+    Assert ($history.Items.Count -eq 2 -and $history.Items.GetItemAt(0).Raw -eq 'bad envelope' -and $history.Items.GetItemAt(0).Source -eq 'API応答本文') 'Envelope'
+    Assert ($history.Items.GetItemAt(1).Raw -ceq $broken -and $history.Items.GetItemAt(1).Result -eq 'JSON解析失敗' -and $history.Items.GetItemAt(1).Reason) 'Broken JSON'
+    $task = $model.GenerateDraftsAsync()
     Send-Dialogue ' first ' 'first'
     Send-Dialogue ' ' 'first'
     Wait-ResponseTask $task
@@ -84,6 +95,24 @@ try {
     Send-Dialogue 'third' 'second'
     Wait-ResponseTask $task
     Assert ($cell.TextDrafts.Count -eq 3 -and $cell.TextDrafts[1].Id -eq $blank.Id -and $cell.TextDrafts[1].Narration -eq 'PRIVATE' -and $cell.TextDrafts[1].ImagePrompt -eq 'tag') 'Fill existing slot'
+    Assert ($history.Items.Count -eq 6 -and $history.Items.GetItemAt(0).Result -eq '候補追加成功' -and $history.Items.GetItemAt(0).Model -eq 'mock') 'History results'
+    $window = [PromptMatrixStudio.Views.MainWindow]::new($vm)
+    try {
+        $rows = $window.FindName('ResponseRows')
+        $raw = $window.FindName('ResponseRaw')
+        $rows.Parent.Parent.IsSelected = $true
+        $dispatcher.Invoke([Action]{}, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
+        $history.FailuresOnly = $true
+        Assert ($rows.Items.Count -eq 4) 'Failure filter'
+        $rows.SelectedIndex = 3
+        $dispatcher.Invoke([Action]{}, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
+        Assert ($raw.IsReadOnly -and $raw.Text -ceq $broken) 'Raw view'
+        $raw.Select($broken.IndexOf('今日'), '今日は楽しかったですね。'.Length)
+        Assert ($raw.SelectedText -ceq '今日は楽しかったですね。' -and [Windows.Input.ApplicationCommands]::Copy.CanExecute($null,$raw)) 'Partial copy'
+        $raw.SelectAll()
+        Assert ($raw.SelectedText -ceq $broken) 'Full selection'
+        $history.FailuresOnly = $false
+    } finally { $window.Close() }
     $draft = $cell.TextDrafts[2]
     foreach ($key in 'CustomerDialogue','PlayerDialogue','PreDialogueNarration','Narration') {
         Assert (!$draft.$key) "Unexpected $key"
@@ -115,6 +144,7 @@ try {
     Wait-ResponseTask $task
     $pending.Response.Abort()
     Assert (($model.Current.TextDrafts.EmployeeDialogue -join ',') -eq 'batch1,batch2,batch3') 'Resume'
+    Assert ($vm.ResponseHistory.Items.Count -eq 0 -and $history.Items.Count -eq 6) 'Batch excluded and session reset'
     'Employee dialogue checks passed'
 
     $vm.SelectedCharacter.Description = 'profile-test'
@@ -131,6 +161,7 @@ try {
     Send-Narration '発言直前' 'before2' 'manual'
     Send-Narration '発言直前' 'before3' 'before2'
     Wait-ResponseTask $task
+    Assert ($vm.ResponseHistory.Items.GetItemAt(0).Kind -eq '地の文') 'Before history'
     Assert (($before.Drafts.Text -join ',') -eq 'manual,before2,before3' -and $before.Adopted[0] -eq 'adopted-before') 'Preserve before adoption'
     Assert (!$model.GenerateNarration.CanExecute($before) -and !$after.Drafts[0].Text) 'Other side untouched'
     $task = $model.GenerateNarrationAsync($after)
@@ -138,6 +169,7 @@ try {
     Send-Narration '発言直後' ' ' '交流'
     Send-Narration '発言直後' 'after3' '交流'
     Wait-ResponseTask $task
+    Assert ($vm.ResponseHistory.Items.GetItemAt(0).Kind -eq '描写文' -and $vm.ResponseHistory.Items.GetItemAt(2).Reason -match '引用符') 'After history'
     Assert (!$after.Drafts[0].Text -and !$after.Drafts[1].Text -and $after.Drafts[2].Text -eq 'after3') 'Exclude quoted and empty responses'
     $task = $model.GenerateNarrationAsync($after)
     $pending = Wait-ResponseTask ($listener.GetContextAsync())
@@ -152,6 +184,7 @@ try {
     $vm.Matrix.SelectedCell = $vm.Matrix.Cells[0]
     Send-Content $pending @{Narration='late'}
     Wait-ResponseTask $task
+    Assert ($vm.ResponseHistory.Items.GetItemAt(0).Reason -match '生成対象') 'Changed selection history'
     Assert (!$after.Drafts[0].Text -and !$model.NarrationEditors[1].Drafts[0].Text) 'Ignore late cell response'
     $vm.Matrix.SelectedCell = $vm.Matrix.Cells[1]
     'Narration generation checks passed'
@@ -179,6 +212,7 @@ try {
     Send-PartnerLine 'お客' 'second' 'manual'
     Send-PartnerLine 'お客' 'third' 'second'
     Wait-ResponseTask $task
+    Assert ($vm.ResponseHistory.Items.GetItemAt(0).Kind -eq 'お客のセリフ') 'Customer history'
     Assert (($row.Drafts.Text -join ',') -eq 'manual,second,third' -and $row.Adopted[0] -eq 'adopted') 'Fill only empty partner slots'
     Assert (!$partners.Generate.CanExecute($null)) 'Full partner cell'
     $partner = $partners.Partners[1]
@@ -189,6 +223,7 @@ try {
     Send-PartnerLine 'プレイヤー' ' ' 'player1'
     Send-PartnerLine 'プレイヤー' 'player1' 'player1'
     Wait-ResponseTask $task
+    Assert ($vm.ResponseHistory.Items.GetItemAt(0).Kind -eq 'プレイヤーのセリフ' -and $vm.ResponseHistory.Items.GetItemAt(0).Reason -match '重複') 'Player history'
     Assert ($playerRow.Drafts[0].Text -eq 'player1' -and !$playerRow.Drafts[1].Text -and !$playerRow.Drafts[2].Text) 'Reject blank and repeated player response'
     $task = $partners.GenerateAsync()
     $pending = Wait-ResponseTask ($listener.GetContextAsync())
