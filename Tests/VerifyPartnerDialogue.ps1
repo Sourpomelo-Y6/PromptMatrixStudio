@@ -50,6 +50,18 @@ try {
     $panel.Arrange([Windows.Rect]::new(0,0,1450,1100))
     $panel.UpdateLayout()
     $window.Dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::ApplicationIdle)
+    $refs = Find-Control $panel ([Windows.Controls.Expander]) '参考にする文章'
+    Assert ($refs.Header -match '参考なし') 'Initial partner reference summary'
+    $refs.IsExpanded = $true
+    $panel.UpdateLayout()
+    $choose = Find-Control $panel ([Windows.Controls.Button]) '従業員のセリフ'
+    $slot = $choose.DataContext
+    Assert ($choose.Tag -eq $model -and $slot -eq $model.References[2]) 'Choose partner reference, not employee reference'
+    Assert ($model.SelectReference($slot,$model.ReferenceOptions($slot)[0]) -and $slot.Selected.Text -eq 'employee') 'Choose employee adoption'
+    Assert ($refs.Header -match '従業員のセリフ' -and $vm.InteractionText.ReferenceSummary -match '参考なし') 'Independent panels'
+    $slot.Clear.Execute($null)
+    Assert ($refs.Header -match '参考なし') 'Clear partner reference'
+    $refs.IsExpanded = $false
     $vm.InteractionText.TextModels.Add('shared-model')
     $models = Find-Control $panel ([Windows.Controls.ComboBox]) '相手のセリフ生成モデル'
     $models.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,0)

@@ -57,6 +57,8 @@ namespace PromptMatrixStudio.ViewModels
         public PartnerDialogueModel(MainWindowModel owner, string path)
         {
             this.owner = owner;
+            foreach (var slot in References)
+                slot.PropertyChanged += (_, _) => OnPropertyChanged(nameof(ReferenceSummary));
             this.path = StudioStorage.ResolveDataFile(path);
             try
             {
@@ -160,8 +162,10 @@ namespace PromptMatrixStudio.ViewModels
             var cell = owner.Matrix.SelectedCell;
             if (Current != null)
                 foreach (var draft in Current.Drafts) draft.PropertyChanged -= DraftChanged;
+            var previous = Current;
             Current = SelectedPartner != null && interaction != null && cell != null
                 ? GetEntry(SelectedPartner.Id, interaction.Id, cell) : null;
+            ResetReferencesIfTargetChanged(previous);
             if (Current != null)
                 foreach (var draft in Current.Drafts) draft.PropertyChanged += DraftChanged;
             OnPropertyChanged(nameof(BatchScope));
@@ -197,6 +201,12 @@ namespace PromptMatrixStudio.ViewModels
             var partner = SelectedPartner;
             var role = partner.PartnerRole;
             var speaker = role == Character.PlayerRole ? "プレイヤー" : "お客";
+            var referencePrompt = "";
+            if (!batch && !DialogueReference.TryBuildPrompt(this, speaker, out referencePrompt, out var referenceError))
+            {
+                Message = referenceError;
+                return;
+            }
             var interaction = owner.InteractionList.SelectedInteraction;
             var cells = batch ? owner.Matrix.Cells.ToArray() : new[] { owner.Matrix.SelectedCell };
             var targets = cells.Select(cell =>
@@ -205,7 +215,7 @@ namespace PromptMatrixStudio.ViewModels
                     + $"\n交流：{interaction.Name} {interaction.Description}"
                     + $"\n行動：{cell.Action.Label} {cell.Action.Prompt}"
                     + $"\n反応：{cell.Reaction.Label} {cell.Reaction.Prompt}"
-                    + "\n従業員の反応より前に発するセリフです。反応を先取りせず、特定の従業員の名前を使わないでください。";
+                    + "\n従業員の反応より前に発するセリフです。反応を先取りせず、特定の従業員の名前を使わないでください。" + referencePrompt;
                 return (cell, scene, row: GetEntry(partner.Id, interaction.Id, cell));
             }).ToArray();
             bool StillSelected() => partner == SelectedPartner && role == partner.PartnerRole &&
@@ -233,7 +243,8 @@ namespace PromptMatrixStudio.ViewModels
                         string line;
                         try
                         {
-                            line = await client.GeneratePartnerAsync(endpoint, model, scene, ExistingLines(row), speaker, cancellation.Token, record);
+                            var prior = referencePrompt.Length == 0 ? ExistingLines(row) : Array.Empty<string>();
+                            line = await client.GeneratePartnerAsync(endpoint, model, scene, prior, speaker, cancellation.Token, record);
                             cancellation.Token.ThrowIfCancellationRequested();
                             if (!StillSelected())
                             {

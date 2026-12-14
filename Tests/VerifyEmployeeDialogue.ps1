@@ -481,6 +481,91 @@ try {
     $vm.Matrix.SelectedCell = $vm.Matrix.Cells[1]
     Assert ($model.ReferenceSummary -match '参考なし') 'Reset on target change'
     'Employee reference checks passed'
+
+    foreach ($personIndex in 2,3) {
+        $vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
+        $vm.InteractionText.TextServer = $url
+        $vm.InteractionText.TextModel = 'mock'
+        $model = $vm.PartnerDialogue
+        $model.SelectedPartner = $vm.Characters[$personIndex]
+        $vm.Matrix.SelectedCell = $vm.Matrix.Cells[0]
+        $row = $model.Current
+        $row.Drafts[0].Text = 'PRIVATE-A'
+        $row.Drafts[1].Text = 'PRIVATE-B'
+        if ($personIndex -eq 2) {
+            $role = 'お客'
+            $labels = 'CUSTOMER','PLAYER','REPLY','BEFORE','AFTER'
+            $row.Drafts[2].Text = ''
+            $row.Adopted = @('REF-CUSTOMER')
+        } else {
+            $role = 'プレイヤー'
+            $labels = 'PLAYER','CUSTOMER','REPLY','BEFORE','AFTER'
+        }
+        $slots = $model.References
+        Assert ($model.ReferenceSummary -match '参考なし') 'Partner starts without references'
+        $sources = foreach ($i in 0..4) {
+            $model.ReferenceOptions($slots[$i]) | Where-Object Text -eq "REF-$($labels[$i])"
+        }
+        Assert ($sources.Count -eq 5 -and $sources[0].PersonId -eq $row.PartnerId -and $sources[1].PersonId -ne $row.PartnerId) 'Separate own and other speakers'
+        Assert (!$model.SelectReference($slots[1],$sources[0])) 'Prevent own line as other speaker'
+        foreach ($case in '0','1','2','3','4','01','0234','01234','duplicate') {
+            foreach ($slot in $slots) { $slot.Clear.Execute($null) }
+            $scope = if ($case -eq 'duplicate') { '2' } else { $case }
+            foreach ($i in 0..4) {
+                if ($scope.Contains("$i")) { Assert ($model.SelectReference($slots[$i],$sources[$i])) "Partner select $i" }
+            }
+            $task = $model.GenerateAsync()
+            $pending = Wait-ResponseTask ($listener.GetContextAsync())
+            $body = [IO.StreamReader]::new($pending.Request.InputStream).ReadToEnd() | ConvertFrom-Json
+            $prompt = $body.messages.content -join ' '
+            Assert ($prompt.Contains($role) -and $prompt.Contains('PartnerDialogue') -and $prompt.Contains('先取り') -and $prompt -notmatch 'PRIVATE|Person-[12]') "Partner prompt $case"
+            foreach ($i in 0..4) {
+                Assert ($prompt.Contains("REF-$($labels[$i])") -eq $scope.Contains("$i")) "Partner reference scope $case / $i"
+            }
+            $reply = if ($case -eq 'duplicate') { 'PRIVATE-A' } else { 'generated-partner' }
+            Send-Content $pending @{PartnerDialogue=$reply; EmployeeDialogue='ignore'}
+            Wait-ResponseTask $task
+            if ($case -eq 'duplicate') {
+                Assert (!$row.Drafts[2].Text) 'Keep local duplicate detection'
+            } else {
+                Assert ($row.Drafts[2].Text -eq 'generated-partner') 'Fill only target partner'
+                $row.Drafts[2].Text = ''
+            }
+        }
+        foreach ($i in 0..4) {
+            Assert ($model.ReferenceOptions($slots[$i]).Contains($sources[$i])) "Partner source preserved $i"
+        }
+        $task = $model.GenerateBatchAsync()
+        $pending = Wait-ResponseTask ($listener.GetContextAsync())
+        $body = [IO.StreamReader]::new($pending.Request.InputStream).ReadToEnd() | ConvertFrom-Json
+        Assert ($body.messages[1].content -notmatch 'REF-REPLY' -and $body.messages[1].content -match 'PRIVATE-A') 'Partner batch keeps original prompt'
+        $model.StopGeneration.Execute($null)
+        Wait-ResponseTask $task
+        $pending.Response.Abort()
+        $slots[2].Clear.Execute($null)
+        Assert ($model.SelectReference($slots[0],$sources[0])) 'Select own adoption'
+        $row.Adopted = @('changed')
+        Assert ($model.GenerateAsync().IsCompleted -and $model.Message -match '選び直す') 'Stale partner adoption blocked'
+        $row.Adopted = @($sources[0].Text)
+        $vm.Matrix.SelectedCell = $vm.Matrix.Cells[1]
+        Assert ($model.ReferenceSummary -match '参考なし') 'Reset when scene changes'
+        $vm.Matrix.SelectedCell = $vm.Matrix.Cells[0]
+        Assert ($model.SelectReference($slots[2],$sources[2])) 'Reselect employee reply'
+        $model.SelectedPartner = $vm.Characters[5-$personIndex]
+        Assert ($model.ReferenceSummary -match '参考なし') 'Reset when partner changes'
+        $model.SelectedPartner = $vm.Characters[$personIndex]
+        Assert ($model.SelectReference($slots[2],$sources[2])) 'Select before saving'
+        $task = $model.GenerateAsync()
+        $pending = Wait-ResponseTask ($listener.GetContextAsync())
+        Send-Content $pending @{PartnerDialogue='saved-generated'}
+        Wait-ResponseTask $task
+        Assert ($model.TrySave()) 'Save generated partner dialogue'
+        $loaded = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
+        $loaded.PartnerDialogue.SelectedPartner = $loaded.Characters[$personIndex]
+        Assert ($loaded.PartnerDialogue.Current.Drafts[2].Text -eq 'saved-generated' -and $loaded.PartnerDialogue.Current.Adopted[0] -eq $sources[0].Text -and $loaded.PartnerDialogue.ReferenceSummary -match '参考なし') 'Restore generation and adoption without reference selection'
+        Assert ($loaded.PartnerDialogue.ReferenceOptions($loaded.PartnerDialogue.References[2]).Contains($sources[2])) 'Reload employee reference intact'
+    }
+    'Partner reference checks passed'
 } finally {
     $listener.Close()
 }

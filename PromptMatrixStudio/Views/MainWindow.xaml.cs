@@ -88,7 +88,7 @@ namespace PromptMatrixStudio.Views
 
         private void ChooseReference(object sender, RoutedEventArgs e)
         {
-            var model = ((ViewModels.MainWindowModel)DataContext).InteractionText;
+            var model = (ViewModels.IDialogueReferences)((Button)sender).Tag;
             var slot = (ViewModels.DialogueReference)((Button)sender).DataContext;
             var picker = new ReferenceWindow(slot, model.ReferenceOptions(slot)) { Owner = this };
             if (picker.ShowDialog() == true && !model.SelectReference(slot, picker.Selection))
