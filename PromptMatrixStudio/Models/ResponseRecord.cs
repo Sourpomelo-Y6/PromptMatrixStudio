@@ -1,5 +1,6 @@
 using System;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 
 namespace PromptMatrixStudio.Models
@@ -7,23 +8,45 @@ namespace PromptMatrixStudio.Models
     // Publish only after the caller has checked duplicates and filled the actual slot.
     public sealed class ResponseRecord : IDisposable
     {
-        private readonly Action<ResponseRecord> publish;
-        private readonly CancellationToken token;
-        public DateTimeOffset Started { get; } = DateTimeOffset.UtcNow;
+        private Action<ResponseRecord> publish;
+        private CancellationToken token;
+        public DateTimeOffset Started { get; init; } = DateTimeOffset.UtcNow;
+        [JsonIgnore]
         public string LocalTime => Started.ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss");
-        public string Model { get; }
-        public string Kind { get; }
-        public string Person { get; }
-        public string Scene { get; }
+        public string Model { get; init; }
+        public string Kind { get; init; }
+        public string Person { get; init; }
+        public string Scene { get; init; }
+        public bool Batch { get; init; }
+        [JsonIgnore]
+        public string Mode => Batch ? "一括" : "単一";
+        public string PersonId { get; init; }
+        public string InteractionId { get; init; }
+        public string ActionId { get; init; }
+        public string ReactionId { get; init; }
+
+        [JsonInclude]
         public string Source { get; private set; } = "応答なし";
+        [JsonInclude]
         public string Raw { get; private set; } = "";
+        [JsonInclude]
         public string Result { get; private set; }
+        [JsonInclude]
         public string Reason { get; private set; } = "";
+        [JsonInclude]
         public bool Failed { get; private set; }
 
-        internal ResponseRecord(string model, string kind, string person, string scene,
+        public ResponseRecord() { }
+
+        internal ResponseRecord(string model, string kind, string person, string scene, bool batch,
+            string personId, string interactionId, string actionId, string reactionId,
             CancellationToken token, Action<ResponseRecord> publish)
         {
+            Batch = batch;
+            PersonId = personId;
+            InteractionId = interactionId;
+            ActionId = actionId;
+            ReactionId = reactionId;
             Model = model;
             Kind = kind;
             Person = person;
@@ -47,6 +70,13 @@ namespace PromptMatrixStudio.Models
                 : error.Message;
         }
 
+        internal void SaveFailed(Exception error)
+        {
+            Failed = true;
+            Result = "候補保存失敗";
+            Reason = error.Message;
+        }
+
         internal void Added() => Result = "候補追加成功";
 
         public void Dispose()
@@ -62,7 +92,10 @@ namespace PromptMatrixStudio.Models
                     Reason = "LLMへの接続または応答に失敗しました。接続先とモデルを確認してください。";
                 }
             }
-            publish(this);
+            token = default;
+            var complete = publish;
+            publish = null;
+            complete?.Invoke(this);
         }
     }
 }

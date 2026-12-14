@@ -223,8 +223,9 @@ namespace PromptMatrixStudio.ViewModels
                         cancellation.Token.ThrowIfCancellationRequested();
                         if (!string.IsNullOrWhiteSpace(slot.Text)) continue;
                         Message = $"{partner.Name} / {cell.Label} のセリフを生成中（追加 {added} 案）";
-                        using var record = batch ? null : owner.ResponseHistory.Begin(
-                            model, speaker + "のセリフ", partner.Name, $"{interaction.Name} / {cell.Label}", cancellation.Token);
+                        using var record = owner.ResponseHistory.Begin(
+                            model, speaker + "のセリフ", partner.Name, $"{interaction.Name} / {cell.Label}", batch,
+                            row.PartnerId, row.InteractionId, row.ActionId, row.ReactionId, cancellation.Token);
                         string line;
                         try
                         {
@@ -232,12 +233,12 @@ namespace PromptMatrixStudio.ViewModels
                             cancellation.Token.ThrowIfCancellationRequested();
                             if (!StillSelected())
                             {
-                                record?.Reject(new InvalidDataException("生成対象が変更されました。"));
+                                record.Reject(new InvalidDataException("生成対象が変更されました。"));
                                 return;
                             }
                             if (!string.IsNullOrWhiteSpace(slot.Text))
                             {
-                                record?.Reject(new InvalidDataException("生成中に候補欄が入力されました。"));
+                                record.Reject(new InvalidDataException("生成中に候補欄が入力されました。"));
                                 continue;
                             }
                             if (ExistingLines(row).Contains(line))
@@ -245,7 +246,7 @@ namespace PromptMatrixStudio.ViewModels
                         }
                         catch (Exception ex) when (ex is JsonException or InvalidDataException)
                         {
-                            record?.Reject(ex);
+                            record.Reject(ex);
                             if (!StillSelected()) return;
                             error = cell.Label + "：" + (ex is JsonException ? "応答のJSON形式が不正です。" : ex.Message);
                             continue;
@@ -258,13 +259,14 @@ namespace PromptMatrixStudio.ViewModels
                             try { SaveEntries(); }
                             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                             {
+                                record.SaveFailed(ex);
                                 slot.Text = previous;
                                 Message = $"保存できないため停止しました（保存済み {added} 案）。{ex.Message}";
                                 return;
                             }
                             OnPropertyChanged(nameof(BatchScope));
                         }
-                        record?.Added();
+                        record.Added();
                         added++;
                     }
                 }

@@ -250,8 +250,9 @@ namespace PromptMatrixStudio.ViewModels
                     for (var attempt = 0; attempt < missing; attempt++)
                     {
                         GenerationMessage = $"{scope}\n生成中：{label}（{attempt + 1}/{missing}）・追加 {generated} 案";
-                        using var record = batch ? null : owner.ResponseHistory.Begin(
-                            model, "従業員のセリフ", character.Name, $"{interaction.Name} / {label}", cancellation.Token);
+                        using var record = owner.ResponseHistory.Begin(
+                            model, "従業員のセリフ", character.Name, $"{interaction.Name} / {label}", batch,
+                            entry.CharacterId, entry.InteractionId, entry.ActionId, entry.ReactionId, cancellation.Token);
                         SceneTextDraft draft;
                         try
                         {
@@ -260,7 +261,7 @@ namespace PromptMatrixStudio.ViewModels
                         }
                         catch (Exception ex) when (ex is JsonException || ex is InvalidDataException)
                         {
-                            record?.Reject(ex);
+                            record.Reject(ex);
                             cellError = ex is JsonException ? "応答のJSON形式が不正です。" : ex.Message;
                             continue;
                         }
@@ -280,7 +281,7 @@ namespace PromptMatrixStudio.ViewModels
                             entry.TextDrafts.Add(draft);
                         else
                         {
-                            record?.Reject(new InvalidDataException("候補欄に空きがありません。"));
+                            record.Reject(new InvalidDataException("候補欄に空きがありません。"));
                             break;
                         }
                         if (batch)
@@ -288,13 +289,14 @@ namespace PromptMatrixStudio.ViewModels
                             try { SaveEntries(); }
                             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
                             {
+                                record.SaveFailed(ex);
                                 if (blank != null) entry.TextDrafts[index] = blank;
                                 else entry.TextDrafts.Remove(draft);
                                 fatalError = $"{label}：文章を保存できません。{ex.Message}";
                                 break;
                             }
                         }
-                        record?.Added();
+                        record.Added();
                         generated++;
                         NotifyGenerationScope();
                     }

@@ -84,15 +84,15 @@ namespace PromptMatrixStudio.ViewModels
             var employee = owner.SelectedCharacter;
             var interaction = owner.InteractionList.SelectedInteraction;
             var cells = batch ? owner.Matrix.Cells.ToArray() : new[] { owner.Matrix.SelectedCell };
-            var targets = new List<(string label, string scene, bool before, NarrationSet set)>();
+            var targets = new List<(string label, string scene, bool before, NarrationSet set, CellText row)>();
             foreach (var cell in cells)
             {
                 var row = GetOrCreateEntry(employee.Id, interaction.Id, cell);
                 var scene = DescribeScene(employee, interaction, cell, row);
                 if (batch ? NarrationMode != "after" : editor.BeforeSpeech)
-                    targets.Add((cell.Label + " 地の文", scene, true, row.BeforeSpeech));
+                    targets.Add((cell.Label + " 地の文", scene, true, row.BeforeSpeech, row));
                 if (batch ? NarrationMode != "before" : !editor.BeforeSpeech)
-                    targets.Add((cell.Label + " 描写文", scene, false, row.AfterSpeech));
+                    targets.Add((cell.Label + " 描写文", scene, false, row.AfterSpeech, row));
             }
 
             bool StillSelected() => batch
@@ -108,7 +108,7 @@ namespace PromptMatrixStudio.ViewModels
             var scope = batch ? $"{employee.Name} / {interaction.Name}　" : "";
             try
             {
-                foreach (var (label, scene, before, set) in targets)
+                foreach (var (label, scene, before, set, row) in targets)
                 {
                     string[] Existing() => set.Drafts.Select(d => d.Text).Concat(set.Adopted)
                         .Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).Distinct().ToArray();
@@ -117,8 +117,9 @@ namespace PromptMatrixStudio.ViewModels
                         cancellation.Token.ThrowIfCancellationRequested();
                         if (!string.IsNullOrWhiteSpace(slot.Text)) continue;
                         Report($"{scope}{label} 生成中（追加 {added} 案）");
-                        using var record = batch ? null : owner.ResponseHistory.Begin(
-                            model, before ? "地の文" : "描写文", employee.Name, $"{interaction.Name} / {label}", cancellation.Token);
+                        using var record = owner.ResponseHistory.Begin(
+                            model, before ? "地の文" : "描写文", employee.Name, $"{interaction.Name} / {label}", batch,
+                            row.CharacterId, row.InteractionId, row.ActionId, row.ReactionId, cancellation.Token);
                         string line;
                         try
                         {
@@ -127,12 +128,12 @@ namespace PromptMatrixStudio.ViewModels
                             cancellation.Token.ThrowIfCancellationRequested();
                             if (!StillSelected())
                             {
-                                record?.Reject(new InvalidDataException("生成対象が変更されました。"));
+                                record.Reject(new InvalidDataException("生成対象が変更されました。"));
                                 return;
                             }
                             if (!string.IsNullOrWhiteSpace(slot.Text))
                             {
-                                record?.Reject(new InvalidDataException("生成中に候補欄が入力されました。"));
+                                record.Reject(new InvalidDataException("生成中に候補欄が入力されました。"));
                                 continue;
                             }
                             if (Existing().Contains(line))
@@ -140,7 +141,7 @@ namespace PromptMatrixStudio.ViewModels
                         }
                         catch (Exception ex) when (ex is JsonException or InvalidDataException)
                         {
-                            record?.Reject(ex);
+                            record.Reject(ex);
                             if (!StillSelected()) return;
                             error = label + "：" + (ex is JsonException ? "応答のJSON形式が不正です。" : ex.Message);
                             continue;
@@ -153,13 +154,14 @@ namespace PromptMatrixStudio.ViewModels
                             try { SaveEntries(); }
                             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                             {
+                                record.SaveFailed(ex);
                                 slot.Text = previous;
                                 Report($"{scope}保存できないため停止しました（保存済み {added} 案）。{ex.Message}");
                                 return;
                             }
                             OnPropertyChanged(nameof(NarrationScope));
                         }
-                        record?.Added();
+                        record.Added();
                         added++;
                     }
                 }

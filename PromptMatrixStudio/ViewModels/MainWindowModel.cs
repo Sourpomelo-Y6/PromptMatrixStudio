@@ -19,7 +19,7 @@ namespace PromptMatrixStudio.ViewModels
         public ImageGalleryModel ImageGallery { get; }
         public ImageGenerationModel ImageGeneration { get; }
         public ThemeSettingsModel Settings { get; }
-        public ResponseHistoryModel ResponseHistory { get; } = new();
+        public ResponseHistoryModel ResponseHistory { get; }
         public InteractionTextModel InteractionText { get; }
         public IReadOnlyList<KeyValuePair<string, string>> CharacterTypes { get; } =
             new[]
@@ -60,6 +60,7 @@ namespace PromptMatrixStudio.ViewModels
         public MainWindowModel(string path)
         {
             storagePath = StudioStorage.ResolveDataFile(path);
+            ResponseHistory = new ResponseHistoryModel(Path.Combine(Path.GetDirectoryName(storagePath), "llm-responses.jsonl"));
             Settings = new ThemeSettingsModel(Path.Combine(Path.GetDirectoryName(storagePath), "settings.json"));
             FeatureList = new FeatureListModel(Path.Combine(Path.GetDirectoryName(storagePath), "features.json"));
             FeatureList.Features.CollectionChanged += (sender, args) => RefreshFeatureChoices();

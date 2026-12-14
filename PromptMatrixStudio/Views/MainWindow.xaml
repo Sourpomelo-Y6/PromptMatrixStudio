@@ -610,7 +610,7 @@
                     </ScrollViewer>
                 </DockPanel>
             </TabItem>
-            <TabItem Header="LLM応答履歴" DataContext="{Binding ResponseHistory}">
+            <TabItem Header="{Binding Header}" DataContext="{Binding ResponseHistory}">
                 <Grid Margin="16">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -618,15 +618,22 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
-                    <DockPanel Margin="0,0,0,10">
-                        <CheckBox DockPanel.Dock="Right" Content="取り込み失敗のみ" IsChecked="{Binding FailuresOnly}"/>
-                        <TextBlock Text="単一セル生成の履歴（アプリ終了まで）　行を選択すると原文を確認できます。"/>
-                    </DockPanel>
-                    <DataGrid x:Name="ResponseRows" Grid.Row="1" ItemsSource="{Binding Items}"
+                    <StackPanel Margin="0,0,0,10">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="全履歴を削除…" Click="ClearResponseHistory" IsEnabled="{Binding CanClear}" Padding="10,4"/>
+                            <Button DockPanel.Dock="Right" Content="選択した履歴を削除" Click="DeleteResponse" Padding="10,4"
+                                    Margin="8,0" IsEnabled="{Binding CanDelete}"/>
+                            <CheckBox DockPanel.Dock="Right" Content="取り込み失敗のみ" IsChecked="{Binding FailuresOnly}" VerticalAlignment="Center"/>
+                            <TextBlock Text="行を選択すると原文を確認できます。" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBlock Text="{Binding Warning}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                    </StackPanel>
+                    <DataGrid x:Name="ResponseRows" Grid.Row="1" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}"
                               IsReadOnly="True" AutoGenerateColumns="False" SelectionMode="Single"
                               CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="依頼日時" Binding="{Binding LocalTime}" Width="160"/>
+                            <DataGridTextColumn Header="生成" Binding="{Binding Mode}" Width="55"/>
                             <DataGridTextColumn Header="処理結果" Binding="{Binding Result}" Width="120"/>
                             <DataGridTextColumn Header="文章の種類" Binding="{Binding Kind}" Width="145"/>
                             <DataGridTextColumn Header="人物" Binding="{Binding Person}" Width="*" MinWidth="90"/>

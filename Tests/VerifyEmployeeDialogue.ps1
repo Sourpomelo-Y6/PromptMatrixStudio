@@ -106,7 +106,7 @@ try {
         Assert ($rows.Items.Count -eq 4) 'Failure filter'
         $rows.SelectedIndex = 3
         $dispatcher.Invoke([Action]{}, [Windows.Threading.DispatcherPriority]::ApplicationIdle)
-        Assert ($raw.IsReadOnly -and $raw.Text -ceq $broken) 'Raw view'
+        Assert ($history.CanDelete -and $raw.IsReadOnly -and $raw.Text -ceq $broken) 'Raw view'
         $raw.Select($broken.IndexOf('今日'), '今日は楽しかったですね。'.Length)
         Assert ($raw.SelectedText -ceq '今日は楽しかったですね。' -and [Windows.Input.ApplicationCommands]::Copy.CanExecute($null,$raw)) 'Partial copy'
         $raw.SelectAll()
@@ -122,8 +122,16 @@ try {
     Assert ($cell.Dialogues.Text -contains 'third') 'Apply dialogue'
     foreach ($key in 'CustomerDialogue','PlayerDialogue','PreDialogueNarration','Narration') { Assert ($cell.$key -eq 'keep') "Lost $key" }
     $task = $model.GenerateBatchAsync()
-    Send-Dialogue 'batch1'
+    $logPath = Join-Path $dir 'llm-responses.jsonl'
+    $lock = [IO.File]::Open($logPath, 'Open', 'Read', 'None')
+    try {
+        Send-Dialogue 'batch1'
+        $pending = Wait-ResponseTask ($listener.GetContextAsync())
+        Assert ($history.Warning -match '保存できません' -and $history.Items.GetItemAt(0).Raw.Contains('batch1')) 'Keep raw on log write failure'
+    } finally { $lock.Dispose() }
+    Send-Content $pending @{EmployeeDialogue='batch1'}
     $pending = Wait-ResponseTask ($listener.GetContextAsync())
+    Assert (!$history.Warning -and $history.Items.GetItemAt(0).Failed) 'Retry log save and record duplicate'
     $model.StopGeneration.Execute($null)
     Wait-ResponseTask $task
     $pending.Response.Abort()
@@ -144,7 +152,28 @@ try {
     Wait-ResponseTask $task
     $pending.Response.Abort()
     Assert (($model.Current.TextDrafts.EmployeeDialogue -join ',') -eq 'batch1,batch2,batch3') 'Resume'
-    Assert ($vm.ResponseHistory.Items.Count -eq 0 -and $history.Items.Count -eq 6) 'Batch excluded and session reset'
+    $history = $vm.ResponseHistory
+    Assert ($history.Items.Count -eq 12 -and $history.Items.GetItemAt(0).Result -eq '中断') 'Resumed batch history'
+    Assert ($history.Items.GetItemAt(3).Batch -and !$history.Items.GetItemAt(3).Failed -and $history.Items.GetItemAt(3).Result -eq '中断') 'Reload interruption'
+    Assert ($history.Items.GetItemAt(4).Batch -and $history.Items.GetItemAt(4).Failed -and $history.Items.GetItemAt(4).Raw.Contains('batch1')) 'Failed attempt before resume'
+    Assert ($history.Items.GetItemAt(5).Raw.Contains('batch1') -and $history.Items.GetItemAt(5).ActionId -eq $model.Current.ActionId) 'Reload checkpoint'
+    Assert ($history.Items.GetItemAt(11).Raw -ceq $broken -and $history.Items.GetItemAt(11).Failed) 'Previous failure retained'
+    $history.FailuresOnly = $true
+    Assert ($history.Items.Count -eq 5) 'Exclude interrupted'
+    $lock = [IO.File]::Open($logPath, 'Open', 'Read', 'None')
+    try {
+        $history.Delete($history.Items.GetItemAt(4))
+        Assert ($history.Warning -match '削除できません' -and $history.Items.Count -eq 5) 'Failed deletion preserves history'
+    } finally { $lock.Dispose() }
+    $history.Delete($history.Items.GetItemAt(4))
+    $reloaded = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
+    Assert ($reloaded.ResponseHistory.Items.Count -eq 11 -and $reloaded.ResponseHistory.Items.GetItemAt(10).Raw -eq 'bad envelope') 'Filtered deletion'
+    $history.ClearAll()
+    $reloaded = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
+    Assert ($reloaded.ResponseHistory.Items.Count -eq 0) 'Clear hidden records'
+    $reloaded.Matrix.SelectedCell = $reloaded.Matrix.Cells[1]
+    Assert (($reloaded.InteractionText.Current.TextDrafts.EmployeeDialogue -join ',') -eq 'batch1,batch2,batch3') 'Deletion preserves candidates'
+    $history.FailuresOnly = $false
     'Employee dialogue checks passed'
 
     $vm.SelectedCharacter.Description = 'profile-test'
@@ -287,6 +316,13 @@ try {
     Send-Content $pending @{PartnerDialogue='unsaved'}
     Wait-ResponseTask $task
     Assert ($partners.Message -match '保存できない' -and !$partners.Current.Drafts[1].Text -and $partners.BatchScope -match '残り 16 案') 'Rollback failed save'
+    Assert ($vm.ResponseHistory.Items.GetItemAt(0).Result -eq '候補保存失敗' -and $vm.ResponseHistory.Items.GetItemAt(0).Batch) 'Partner rollback history'
+    Assert (![IO.File]::ReadAllText($logPath).Contains('profile-test')) 'No prompt in history'
+    [IO.File]::AppendAllText($logPath, '{bad')
+    $damaged = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
+    Assert ($damaged.ResponseHistory.Warning -and $damaged.ResponseHistory.Items.Count -gt 0) 'Read intact rows with warning'
+    $damaged.ResponseHistory.ClearAll()
+    Assert ([IO.File]::ReadAllText($logPath).EndsWith('{bad')) 'Protect damaged history'
     'Partner batch checks passed'
     $path = Join-Path $dir 'narration/characters.json'
     $vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
@@ -347,6 +383,7 @@ try {
     Send-Content $pending @{Narration='unsaved'}
     Wait-ResponseTask $task
     Assert ($model.NarrationStatus -match '保存できない' -and $model.NarrationScope -match '残り 1 案') 'Failed save rollback'
+    Assert ($vm.ResponseHistory.Items.GetItemAt(0).Result -eq '候補保存失敗' -and $vm.ResponseHistory.Items.GetItemAt(0).Raw.Contains('unsaved')) 'Rollback history'
     'Narration batch checks passed'
 } finally {
     $listener.Close()

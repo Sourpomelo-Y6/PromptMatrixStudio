@@ -27,6 +27,19 @@ namespace PromptMatrixStudio.Views
             DataContext = model;
         }
 
+        private void DeleteResponse(object sender, RoutedEventArgs e)
+        {
+            if (ResponseRows.SelectedItem is Models.ResponseRecord record)
+                ((ViewModels.MainWindowModel)DataContext).ResponseHistory.Delete(record);
+        }
+
+        private void ClearResponseHistory(object sender, RoutedEventArgs e)
+        {
+            if (MessageBox.Show(this, "絞り込みで非表示の履歴も含め、すべての応答履歴を削除しますか？\n候補・採用済みの文章・画像は残ります。",
+                "LLM応答履歴の全削除", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
+                ((ViewModels.MainWindowModel)DataContext).ResponseHistory.ClearAll();
+        }
+
         private void CombinationTabSelected(object sender, RoutedEventArgs e)
         {
             if (e.OriginalSource == sender && DataContext is ViewModels.MainWindowModel model)
