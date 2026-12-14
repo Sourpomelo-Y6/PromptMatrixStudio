@@ -16,6 +16,13 @@ namespace PromptMatrixStudio.Models
         [JsonIgnore]
         public bool HasEmployeeDialogue => !string.IsNullOrWhiteSpace(EmployeeDialogue);
 
+        public SceneTextDraft WithNarration(string narration)
+        {
+            var copy = (SceneTextDraft)MemberwiseClone();
+            copy.Narration = narration;
+            return copy;
+        }
+
         public SceneTextDraft WithEmployeeDialogue(string dialogue)
         {
             var copy = (SceneTextDraft)MemberwiseClone();

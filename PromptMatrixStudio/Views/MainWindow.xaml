@@ -911,6 +911,7 @@
                         <TextBox Text="{Binding DataExport.Adoption.Dialogue, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="60" AutomationProperties.Name="出力する採用セリフ"/>
                         <TextBlock Text="採用済み描写文" Margin="0,12,0,4"/>
                         <TextBox Text="{Binding DataExport.Adoption.Narration, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="60" AutomationProperties.Name="出力する採用描写文"/>
+                        <Button Content="旧版の描写文を編集" Click="EditLegacyNarration" IsEnabled="{Binding ImageGallery.CanRelease}" HorizontalAlignment="Left" Padding="12,6" Margin="0,8,0,0"/>
                         <TextBlock Text="出力先フォルダー" Margin="0,16,0,4"/>
                         <DockPanel>
                             <Button DockPanel.Dock="Right" Content="参照…" Command="{Binding DataExport.ChooseDirectory}" Padding="12,6" Margin="8,0,0,0"/>
@@ -959,6 +960,18 @@
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
                                     <DockPanel Margin="0,3">
+                                        <Button DockPanel.Dock="Right" Content="旧版の描写文を編集" Click="EditLegacyNarration" Padding="8,4" Margin="8,0,0,0" VerticalAlignment="Center">
+                                            <Button.Style>
+                                                <Style TargetType="Button">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding CanEditNarration}" Value="True">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
                                         <Button DockPanel.Dock="Right" Content="セルを開く" Click="OpenExportIssue"
                                                 AutomationProperties.Name="{Binding Label, StringFormat={}{0} を開く}" Margin="8,0,0,0" Padding="8,4" VerticalAlignment="Center"/>
                                         <StackPanel>

@@ -17,12 +17,14 @@ namespace PromptMatrixStudio.ViewModels
         internal PackageCell Cell { get; }
         public string Label { get; }
         public string Reason { get; }
+        public bool CanEditNarration { get; }
 
-        internal ExportCellIssue(PackageCell cell, string label, string reason)
+        internal ExportCellIssue(PackageCell cell, string label, string reason, bool canEditNarration = false)
         {
             Cell = cell;
             Label = label;
             Reason = reason;
+            CanEditNarration = canEditNarration;
         }
     }
 
@@ -193,7 +195,7 @@ namespace PromptMatrixStudio.ViewModels
                 if (string.IsNullOrWhiteSpace(dialogue))
                     throw new InvalidDataException($"採用済みの{number}案目に従業員のセリフがありません。");
                 if (string.IsNullOrWhiteSpace(narration))
-                    throw new InvalidDataException($"採用済みの{number}案目に描写文がありません。版{version}用に「交流文章」で描写文を入力し、画像と再採用してください。");
+                    throw new InvalidDataException($"採用済みの{number}案目に描写文がありません。版{version}用に「データ出力」で該当セルの「旧版の描写文を編集」を開き、再採用してください。");
             }
 
             CheckText(1, adoption.Dialogue, adoption.Narration);
@@ -341,7 +343,9 @@ namespace PromptMatrixStudio.ViewModels
                     }
                     catch (Exception ex) when (IsDataError(ex))
                     {
-                        issues.Add(new ExportCellIssue(key, label, ex.Message));
+                        var missingNarration = adoption != null && (string.IsNullOrWhiteSpace(adoption.Narration)
+                            || adoption.AdditionalText?.Any(d => string.IsNullOrWhiteSpace(d?.Narration)) == true);
+                        issues.Add(new ExportCellIssue(key, label, ex.Message, missingNarration));
                     }
                 }
             }
@@ -492,7 +496,7 @@ namespace PromptMatrixStudio.ViewModels
             }
         }
 
-        private string CellDescription => (owner.SelectedCharacter?.Name ?? "未選択") + "／"
+        internal string CellDescription => (owner.SelectedCharacter?.Name ?? "未選択") + "／"
             + (owner.InteractionList.SelectedInteraction?.Name ?? "未選択") + "／" + (owner.Matrix.SelectedCell?.Label ?? "未選択");
         internal static bool IsDataError(Exception ex) => ex is IOException || ex is UnauthorizedAccessException
             || ex is InvalidDataException || ex is JsonException || ex is ArgumentException

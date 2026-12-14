@@ -41,6 +41,10 @@ function Read-SavedAdoption {
 $saved = Read-SavedAdoption
 Assert ($saved.Dialogue -eq 'single' -and !$saved.Narration -and $saved.CandidateId -eq $candidate.Id) 'Reload dialogue-only adoption'
 Assert (!$vm.DataExport.TryCheck() -and $vm.DataExport.Message -match '1案目に描写文がありません。版1') 'Version 1 requires narration'
+$single = $text.Adoption
+Assert ($vm.ImageGallery.TryReadoptNarrations($single,@('legacy')) -and $vm.DataExport.TryCheck()) 'Repair version 1 without new selection'
+Assert ((Read-SavedAdoption).Narration -eq 'legacy' -and !$text.Narration) 'Repair persists independently of old input'
+Assert (!$vm.ImageGallery.TryReadoptNarrations($single,@('stale')) -and !$vm.ImageGallery.TryReadoptNarrations($text.Adoption,@(' '))) 'Reject stale edits and blank replacements'
 foreach ($line in 'one','two',' three ') {
     $text.TextDrafts.Add([PromptMatrixStudio.Models.SceneTextDraft]@{ EmployeeDialogue=$line })
 }
@@ -58,6 +62,15 @@ Assert ($vm.ImageGallery.TryAdoptThreeDrafts() -and $vm.DataExport.TryCheck()) '
 $vm.DataExport.IncludeMatchPartner = $true
 Assert (!$vm.DataExport.TryPrepareNormalPlay($false) -and $vm.DataExport.Message -match '相手に合わせる × 戸惑い：採用済みの2案目に描写文がありません。版2') 'Version 2 identifies missing second narration'
 Assert (!$vm.DataExport.TryPrepareInteraction($false) -and $vm.DataExport.InteractionInspection -match '相手に合わせる × 戸惑い：採用済みの2案目に描写文がありません。版3') 'Version 3 identifies missing second narration'
+$original = $text.Adoption
+Assert (!$vm.DataExport.TryPrepareAll($false) -and @($vm.DataExport.AllIssues | Where-Object CanEditNarration).Count -eq 1) 'Repair offered for missing adopted narration'
+$dialog = [PromptMatrixStudio.Views.LegacyNarrationWindow]::new($vm,$original)
+Assert ($dialog.FindName('Rows').Items.Count -eq 3 -and $dialog.FindName('Rows').Items[0].Narration -eq 'main description') 'Editor reads adopted variants'
+$dialog.Close()
+$text.TextDrafts[1].EmployeeDialogue='unsaved draft change'
+Assert ($vm.ImageGallery.TryReadoptNarrations($original,@('main description','second','third'))) 'Repair later variants'
+$saved = Read-SavedAdoption
+Assert ($saved.CandidateId -eq $original.CandidateId -and $saved.AdditionalText[0].Id -eq $original.AdditionalText[0].Id -and $saved.AdditionalText[0].EmployeeDialogue -eq 'edited' -and ($saved.AdditionalText.Narration -join ',') -eq 'second,third' -and !$original.AdditionalText[0].Narration -and !$text.TextDrafts[1].Narration) 'Keep adoption IDs, snapshot and draft separate'
 $text.TextDrafts.Clear()
 $vm.InteractionText.Current.Dialogues[0].Text='採用したセリフです。'
 $vm.InteractionText.Current.Narration='採用した描写文です。'
@@ -208,11 +221,12 @@ foreach($cell in $vm.Matrix.Cells){
     $draft.PlayerDialogue="プレイヤー $i"
     $draft.PreDialogueNarration="地の文 $i"
     $draft.EmployeeDialogue="従業員 $i"
-    $draft.Narration="描写 $i"
+    if ($i -ne 3) { $draft.Narration="描写 $i" }
     $draft.ImagePrompt='PRIVATE_DRAFT_IMAGE_PROMPT'
     $text.TextDrafts.Add($draft)
    }
-   Assert ($vm.ImageGallery.TryAdoptThreeDrafts()) 'Three complete text variants adopted for version 3'
+   Assert ($vm.ImageGallery.TryAdoptThreeDrafts()) 'Three variants adopted for version 3'
+   Assert ($vm.ImageGallery.TryReadoptNarrations($text.Adoption,@('描写 1','描写 2','描写 3'))) 'Export repaired third narration with existing speaker texts'
   } else {
    $text.Dialogues[0].Text="セリフ $key"
    $text.Narration="描写 $key"

@@ -164,6 +164,57 @@ namespace PromptMatrixStudio.ViewModels
             }, drafts == null ? "画像と文章の組を採用して保存しました。" : "選択画像と文章3案を採用して保存しました。");
         }
 
+        public bool TryReadoptNarrations(AdoptedScene original, string[] values)
+        {
+            if (!CanRelease || Adoption != original || currentText != owner.InteractionText.Current
+                || values?.Length != original.TextCount || original.AdditionalText?.Any(d => d == null) == true)
+            {
+                AdoptionMessage = "採用内容を確認できません。セルと採用案を選び直してください。";
+                return false;
+            }
+            var next = new AdoptedScene
+            {
+                CandidateId = original.CandidateId,
+                Dialogue = original.Dialogue,
+                CustomerDialogue = original.CustomerDialogue,
+                PlayerDialogue = original.PlayerDialogue,
+                PreDialogueNarration = original.PreDialogueNarration,
+                Narration = values[0],
+                AdditionalText = original.AdditionalText?.Select((d, index) => d.WithNarration(values[index + 1])).ToArray()
+            };
+            bool changed = false;
+            for (int i = 0; i < values.Length; i++)
+            {
+                var previous = i == 0 ? original.Narration : original.AdditionalText[i - 1].Narration;
+                if (values[i] == previous) continue;
+                if (string.IsNullOrWhiteSpace(values[i]))
+                {
+                    AdoptionMessage = $"{i + 1}案目の描写文を空白に変更できません。";
+                    return false;
+                }
+                changed = true;
+            }
+            if (!changed)
+            {
+                AdoptionMessage = "描写文に変更がありません。";
+                return false;
+            }
+            try
+            {
+                owner.DataExport.ReadAdoptedImage(new PackageCell
+                {
+                    CharacterId = currentText.CharacterId, InteractionId = currentText.InteractionId,
+                    ActionId = currentText.ActionId, ReactionId = currentText.ReactionId
+                }, original, out _);
+            }
+            catch (Exception ex) when (IsImageError(ex))
+            {
+                AdoptionMessage = "採用画像を確認できません：" + ex.Message;
+                return false;
+            }
+            return SaveAdoption(next, "旧版用の描写文を再採用して保存しました。");
+        }
+
         public bool TryReleaseAdoption()
         {
             if (!CanRelease) return false;

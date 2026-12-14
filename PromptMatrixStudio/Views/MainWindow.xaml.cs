@@ -86,6 +86,22 @@ namespace PromptMatrixStudio.Views
                 model.PartnerDialogue.RefreshLegacyLines();
         }
 
+        private void EditLegacyNarration(object sender, RoutedEventArgs e)
+        {
+            var model = (ViewModels.MainWindowModel)DataContext;
+            if (sender is FrameworkElement { DataContext: ViewModels.ExportCellIssue issue }
+                && !model.DataExport.TryOpenIssue(issue)) return;
+            var scene = model.DataExport.Adoption;
+            if (scene == null || scene.AdditionalText?.Any(d => d == null) == true)
+            {
+                MessageBox.Show(this, "採用案を確認できません。生成画像一覧で採用状態を確認してください。");
+                return;
+            }
+            var editor = new LegacyNarrationWindow(model, scene) { Owner = this };
+            if (editor.ShowDialog() == true && model.DataExport.AllIssues.Count > 0)
+                model.DataExport.TryPrepareAll(false);
+        }
+
         private void OpenExportIssue(object sender, RoutedEventArgs e)
         {
             if (sender is FrameworkElement { DataContext: ViewModels.ExportCellIssue issue }
