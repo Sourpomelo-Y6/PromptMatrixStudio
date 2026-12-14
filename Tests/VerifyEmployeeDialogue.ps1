@@ -398,6 +398,89 @@ try {
     $pending.Response.Abort()
     Assert ($model.GenerationMessage -match '中断' -and !$target.TextDrafts.Count -and !$model.CanEditEmployee) 'Cancel when employee becomes a partner'
     'Role change checks passed'
+
+    $path = Join-Path $dir 'references/characters.json'
+    $vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
+    foreach ($role in 'employee','employee','customer','player') {
+        $vm.AddCharacter.Execute($null)
+        $vm.SelectedCharacter.Name = "Person-$($vm.Characters.Count)"
+        $vm.SelectedCharacter.StudioRole = $role
+    }
+    $vm.InteractionList.AddInteraction.Execute($null)
+    $vm.InteractionList.SelectedInteraction.Name = 'scene'
+    $model = $vm.InteractionText
+    $vm.SelectedCharacter = $vm.Characters[1]
+    $vm.Matrix.SelectedCell = $vm.Matrix.Cells[0]
+    $model.Current.Adoption = [PromptMatrixStudio.Models.AdoptedScene]@{
+        CandidateId=[guid]::NewGuid().ToString('N'); Dialogue='REF-REPLY'; Narration='PRIVATE'
+    }
+    $vm.SelectedCharacter = $vm.Characters[0]
+    $vm.Matrix.SelectedCell = $vm.Matrix.Cells[1]
+    $model.Current.Dialogues[0].Text = 'REF-VOICE'
+    $vm.Matrix.SelectedCell = $vm.Matrix.Cells[0]
+    $model.Current.BeforeSpeech.Adopted = @('REF-BEFORE')
+    $model.Current.AfterSpeech.Drafts[1].Text = 'REF-AFTER'
+    foreach ($line in 'PRIVATE1','PRIVATE2') {
+        $model.Current.TextDrafts.Add([PromptMatrixStudio.Models.SceneTextDraft]@{EmployeeDialogue=$line})
+    }
+    $vm.PartnerDialogue.SelectedPartner = $vm.Characters[2]
+    $vm.PartnerDialogue.Current.Drafts[2].Text = 'REF-CUSTOMER'
+    $vm.PartnerDialogue.SelectedPartner = $vm.Characters[3]
+    $vm.PartnerDialogue.Current.Adopted = @('REF-PLAYER')
+    Assert ($model.TrySave() -and $vm.PartnerDialogue.TrySave()) 'Save reference sources'
+    $vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
+    $model = $vm.InteractionText
+    $model.TextServer = $url
+    $model.TextModel = 'mock'
+    $slots = $model.References
+    Assert ($model.ReferenceSummary -match '参考なし') 'No initial references'
+    $options = $model.ReferenceOptions($slots[2])
+    $picker = [PromptMatrixStudio.Views.ReferenceWindow]::new($slots[2],$options)
+    try {
+        $picker.FindName('Search').Text = 'お客'
+        $list = $picker.FindName('Lines')
+        $list.SelectedIndex = 0
+        Assert ($list.Items.Count -eq 1 -and $picker.Selection.Source -match '候補 3案目' -and $picker.Selection.Text -eq 'REF-CUSTOMER') 'Filter by speaker and show candidate index'
+    } finally { $picker.Close() }
+    $labels = 'VOICE','REPLY','CUSTOMER','PLAYER','BEFORE','AFTER'
+    $indexes = 0,1,2,2,3,4
+    $sources = foreach ($i in 0..5) {
+        $model.ReferenceOptions($slots[$indexes[$i]]) | Where-Object Text -eq "REF-$($labels[$i])"
+    }
+    Assert ($sources.Count -eq 6 -and !$sources[0].SameScene -and $sources[1].Source -match '採用済み' -and $model.ReferenceOptions($slots[0])[0].SameScene) 'Sources, adoption and same scene order'
+    foreach ($case in '0','1','2','3','4','5','01','0245','01345') {
+        foreach ($slot in $slots) { $slot.Clear.Execute($null) }
+        foreach ($i in 0..5) {
+            if ($case.Contains("$i")) { Assert ($model.SelectReference($slots[$indexes[$i]],$sources[$i])) "Select $i" }
+        }
+        $task = $model.GenerateDraftsAsync()
+        $pending = Wait-ResponseTask ($listener.GetContextAsync())
+        $body = [IO.StreamReader]::new($pending.Request.InputStream).ReadToEnd() | ConvertFrom-Json
+        $prompt = $body.messages.content -join ' '
+        Assert ($prompt -notmatch 'PRIVATE|Person-[234]' -and $prompt -match 'EmployeeDialogue') "Exclude unselected drafts and speaker names $case"
+        foreach ($i in 0..5) {
+            Assert ($prompt.Contains("REF-$($labels[$i])") -eq $case.Contains("$i")) "Reference scope $case / $i"
+        }
+        Send-Content $pending @{EmployeeDialogue='generated'; Narration='ignore'}
+        Wait-ResponseTask $task
+        Assert ($model.Current.TextDrafts[2].EmployeeDialogue -eq 'generated' -and !$model.Current.TextDrafts[2].Narration) 'Only employee line generated'
+        $model.Current.TextDrafts.RemoveAt(2)
+    }
+    foreach ($i in 0..5) {
+        Assert ($model.ReferenceOptions($slots[$indexes[$i]]).Contains($sources[$i])) "Reference unchanged $i"
+    }
+    $task = $model.GenerateBatchAsync()
+    $pending = Wait-ResponseTask ($listener.GetContextAsync())
+    $body = [IO.StreamReader]::new($pending.Request.InputStream).ReadToEnd() | ConvertFrom-Json
+    Assert ($body.messages[1].content -notmatch 'REF-' -and $body.messages[1].content -match 'PRIVATE1') 'Batch ignores selected references'
+    $model.StopGeneration.Execute($null)
+    Wait-ResponseTask $task
+    $pending.Response.Abort()
+    $model.Current.AfterSpeech.Drafts[1].Text = 'changed'
+    Assert ($model.GenerateDraftsAsync().IsCompleted -and $model.GenerationMessage -match '選び直す') 'Reject stale selection'
+    $vm.Matrix.SelectedCell = $vm.Matrix.Cells[1]
+    Assert ($model.ReferenceSummary -match '参考なし') 'Reset on target change'
+    'Employee reference checks passed'
 } finally {
     $listener.Close()
 }

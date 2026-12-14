@@ -72,6 +72,8 @@ namespace PromptMatrixStudio.ViewModels
                 loadFailed = true;
                 Message = "文章の読み込みに失敗しました。保存データを確認して再起動してください：" + ex.Message;
             }
+            foreach (var slot in References)
+                slot.PropertyChanged += (_, _) => OnPropertyChanged(nameof(ReferenceSummary));
             InitializeGeneration();
             owner.Matrix.PropertyChanged += SelectionChanged;
             owner.Matrix.Cells.CollectionChanged += (_, _) => NotifyGenerationScope();
@@ -119,6 +121,7 @@ namespace PromptMatrixStudio.ViewModels
 
         private void RefreshEditors()
         {
+            ResetReferencesIfTargetChanged();
             OnPropertyChanged(nameof(CanEditEmployee));
             OnPropertyChanged(nameof(EmployeeCell));
             NotifyGenerationScope();

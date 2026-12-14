@@ -86,6 +86,15 @@ namespace PromptMatrixStudio.Views
                 model.PartnerDialogue.RefreshLegacyLines();
         }
 
+        private void ChooseReference(object sender, RoutedEventArgs e)
+        {
+            var model = ((ViewModels.MainWindowModel)DataContext).InteractionText;
+            var slot = (ViewModels.DialogueReference)((Button)sender).DataContext;
+            var picker = new ReferenceWindow(slot, model.ReferenceOptions(slot)) { Owner = this };
+            if (picker.ShowDialog() == true && !model.SelectReference(slot, picker.Selection))
+                MessageBox.Show(this, "参考元が変更されました。もう一度選択してください。");
+        }
+
         private void EditLegacyNarration(object sender, RoutedEventArgs e)
         {
             var model = (ViewModels.MainWindowModel)DataContext;

@@ -47,10 +47,12 @@ namespace PromptMatrixStudio.Services
                 .ToArray();
         }
 
-        public async Task<SceneTextDraft> GenerateAsync(Uri endpoint, string model, string scene, SceneTextDraft[] existing, CancellationToken cancellationToken, ResponseRecord record)
+        public async Task<SceneTextDraft> GenerateAsync(Uri endpoint, string model, string scene, SceneTextDraft[] existing, CancellationToken cancellationToken, ResponseRecord record,
+            bool includeExistingInPrompt = true)
         {
             var existingText = existing.Select(item => item.EmployeeDialogue.Trim()).ToArray();
-            var text = await RequestAsync(endpoint, model, scene, existingText, DialogueInstruction("従業員"), "EmployeeDialogue", cancellationToken, record);
+            var text = await RequestAsync(endpoint, model, scene, includeExistingInPrompt ? existingText : Array.Empty<string>(),
+                DialogueInstruction("従業員"), "EmployeeDialogue", cancellationToken, record);
             var dialogue = text?.EmployeeDialogue?.Trim();
             if (string.IsNullOrWhiteSpace(dialogue))
                 throw new InvalidDataException("LLM応答に従業員のセリフがありません。");

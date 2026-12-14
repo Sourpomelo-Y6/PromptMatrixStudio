@@ -99,6 +99,17 @@ try {
     $panel.UpdateLayout()
     $window.Dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::ApplicationIdle)
     Assert ($tabs.SelectedItem -eq $window.FindName('EmployeeTab')) 'Employee tab title'
+    $references = Find-Control $panel ([Windows.Controls.Expander]) '参考にする文章'
+    Assert (!$references.IsExpanded -and $references.Header -match '参考なし') 'No reference by default'
+    $references.IsExpanded = $true
+    $panel.UpdateLayout()
+    $choose = Find-Control $panel ([Windows.Controls.Button]) '地の文'
+    $slot = $model.References[3]
+    Assert ($choose.DataContext -eq $slot -and $model.SelectReference($slot,$model.ReferenceOptions($slot)[0])) 'Choose before text in reference panel'
+    Assert ($references.Header -match '地の文' -and $slot.Selected.Text -eq 'before') 'Selected source and summary'
+    $slot.Clear.Execute($null)
+    Assert ($references.Header -match '参考なし') 'Clear reference'
+    $references.IsExpanded = $false
     $candidate = Find-Control $panel ([Windows.Controls.TextBox]) '候補の従業員のセリフ'
     $candidate.SetCurrentValue([Windows.Controls.TextBox]::TextProperty,'new employee line')
     $tags = Find-Control $panel ([Windows.Controls.TextBox]) '文章候補の画像プロンプト'

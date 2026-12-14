@@ -220,6 +220,9 @@ namespace PromptMatrixStudio.ViewModels
             try { endpoint = LocalTextClient.ResolveEndpoint(TextServer); }
             catch (ArgumentException ex) { GenerationMessage = ex.Message; return; }
 
+            var referencePrompt = "";
+            if (!batch && !TryBuildReferencePrompt(out referencePrompt)) return;
+
             // Confirm the referenced character and interaction are saved before creating checkpoints.
             if (batch && !TrySave())
             {
@@ -234,7 +237,7 @@ namespace PromptMatrixStudio.ViewModels
             var targets = cells.Select(cell =>
             {
                 var entry = GetOrCreateEntry(character.Id, interaction.Id, cell);
-                var scene = DescribeScene(character, interaction, cell, entry);
+                var scene = DescribeScene(character, interaction, cell, entry) + referencePrompt;
                 return (entry, cell.Label, scene);
             }).Where(target => MissingDrafts(target.entry) > 0).ToArray();
 
@@ -266,7 +269,8 @@ namespace PromptMatrixStudio.ViewModels
                         try
                         {
                             var existing = entry.TextDrafts.Where(item => item.HasEmployeeDialogue).ToArray();
-                            draft = await textClient.GenerateAsync(endpoint, model, scene, existing, cancellation.Token, record);
+                            draft = await textClient.GenerateAsync(endpoint, model, scene, existing, cancellation.Token, record,
+                                includeExistingInPrompt: referencePrompt.Length == 0);
                         }
                         catch (Exception ex) when (ex is JsonException || ex is InvalidDataException)
                         {

@@ -266,6 +266,41 @@
                                         <ComboBox ItemsSource="{Binding InteractionText.TextModels}" SelectedItem="{Binding InteractionText.TextModel, Mode=TwoWay}" AutomationProperties.Name="ローカルLLMのモデル"/>
                                     </DockPanel>
                                     <TextBlock Text="{Binding InteractionText.ModelListMessage}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                    <Expander Header="{Binding InteractionText.ReferenceSummary}" Margin="0,4,0,12" AutomationProperties.Name="参考にする文章">
+                                        <StackPanel Margin="12,6,0,0">
+                                            <TextBlock Text="単一セル生成のみ。各用途に1件ずつ選べます。対象セルの変更で解除されます。" TextWrapping="Wrap"/>
+                                            <TextBlock Text="話し方と応じ方" FontWeight="SemiBold" Margin="0,10,0,2"/>
+                                            <ItemsControl ItemsSource="{Binding InteractionText.References}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <StackPanel>
+                                                            <TextBlock Text="場面に合わせる文章" FontWeight="SemiBold" Margin="0,10,0,2">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding Label}" Value="相手の発言">
+                                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                            <DockPanel Margin="0,4">
+                                                                <TextBlock Text="{Binding Label}" Width="125" VerticalAlignment="Center"/>
+                                                                <Button Content="選択…" Click="ChooseReference" Padding="10,4" AutomationProperties.Name="{Binding Label}"/>
+                                                                <Button Content="解除" Command="{Binding Clear}" Padding="10,4" Margin="6,0,12,0"/>
+                                                                <StackPanel VerticalAlignment="Center">
+                                                                    <TextBlock Text="{Binding Selected.Source, FallbackValue=未選択}" TextWrapping="Wrap" Foreground="DimGray"/>
+                                                                    <TextBlock Text="{Binding Selected.Text}" TextWrapping="Wrap"/>
+                                                                </StackPanel>
+                                                            </DockPanel>
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </Expander>
                                     <TextBlock Text="追加の指示（画像に合わせる仕草など）"/>
                                     <TextBox Text="{Binding InteractionText.EmployeeCell.TextInstruction, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="44" Margin="0,4,0,8" AutomationProperties.Name="文章生成の追加指示"/>
                                     <StackPanel Orientation="Horizontal">
