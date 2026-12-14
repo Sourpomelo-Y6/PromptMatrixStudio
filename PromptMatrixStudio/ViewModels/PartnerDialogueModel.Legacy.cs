@@ -23,7 +23,7 @@ namespace PromptMatrixStudio.ViewModels
                 if (!string.IsNullOrWhiteSpace(player)) lines.Add(new LegacyPartnerLine(source, "プレイヤー", player.Trim()));
             }
 
-            Add("交流文章", cell.CustomerDialogue, cell.PlayerDialogue);
+            Add("旧入力欄", cell.CustomerDialogue, cell.PlayerDialogue);
             int index = 1;
             foreach (var draft in cell.TextDrafts)
                 Add($"候補 {index++}", draft.CustomerDialogue, draft.PlayerDialogue);

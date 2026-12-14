@@ -53,7 +53,7 @@ namespace PromptMatrixStudio.ViewModels
                 if (!string.IsNullOrWhiteSpace(text)) lines.Add(new LegacyNarration(source, text.Trim()));
             }
 
-            Add("交流文章", cell.PreDialogueNarration, cell.Narration);
+            Add("旧入力欄", cell.PreDialogueNarration, cell.Narration);
             int index = 1;
             foreach (var draft in cell.TextDrafts)
                 Add($"候補 {index++}", draft.PreDialogueNarration, draft.Narration);

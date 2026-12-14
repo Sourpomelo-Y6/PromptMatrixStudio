@@ -118,6 +118,8 @@ try {
         Assert (!$draft.$key) "Unexpected $key"
         $cell.$key = 'keep'
     }
+    $model.UseDraft.Execute($cell.TextDrafts[0])
+    Assert ($cell.Dialogues.Text -contains 'first') 'Apply populated legacy draft'
     $model.UseDraft.Execute($draft)
     Assert ($cell.Dialogues.Text -contains 'third') 'Apply dialogue'
     foreach ($key in 'CustomerDialogue','PlayerDialogue','PreDialogueNarration','Narration') { Assert ($cell.$key -eq 'keep') "Lost $key" }
@@ -142,6 +144,9 @@ try {
     $model.TextModel = 'mock'
     $vm.Matrix.SelectedCell = $vm.Matrix.Cells[0]
     Assert ($model.Current.Adoption.Dialogue -eq 'old' -and $model.Current.TextDrafts[0].IsComplete -and $model.Current.QueuedImageDraftId -eq $blank.Id) 'Reload old data'
+    foreach ($key in 'CustomerDialogue','PlayerDialogue','PreDialogueNarration','Narration') {
+        Assert ($model.Current.$key -eq 'keep' -and $model.Current.TextDrafts[0].$key -eq 'PRIVATE') "Reload $key"
+    }
     $vm.Matrix.SelectedCell = $vm.Matrix.Cells[1]
     Assert ($model.Current.TextDrafts.Count -eq 1) 'Checkpoint'
     $task = $model.GenerateBatchAsync()
@@ -385,6 +390,14 @@ try {
     Assert ($model.NarrationStatus -match '保存できない' -and $model.NarrationScope -match '残り 1 案') 'Failed save rollback'
     Assert ($vm.ResponseHistory.Items.GetItemAt(0).Result -eq '候補保存失敗' -and $vm.ResponseHistory.Items.GetItemAt(0).Raw.Contains('unsaved')) 'Rollback history'
     'Narration batch checks passed'
+    $target = $model.Current
+    $task = $model.GenerateDraftsAsync()
+    $pending = Wait-ResponseTask ($listener.GetContextAsync())
+    $vm.SelectedCharacter.StudioRole = 'customer'
+    Wait-ResponseTask $task
+    $pending.Response.Abort()
+    Assert ($model.GenerationMessage -match '中断' -and !$target.TextDrafts.Count -and !$model.CanEditEmployee) 'Cancel when employee becomes a partner'
+    'Role change checks passed'
 } finally {
     $listener.Close()
 }

@@ -68,7 +68,7 @@ namespace PromptMatrixStudio.ViewModels
         {
             get
             {
-                if (!CanEdit || owner.SelectedCharacter == null || owner.InteractionList.SelectedInteraction == null) return "";
+                if (!CanEditEmployee || owner.InteractionList.SelectedInteraction == null) return "";
                 var missing = CountMissingDrafts();
                 return $"{owner.SelectedCharacter.Name} / {owner.InteractionList.SelectedInteraction.Name}"
                     + $"　対象 {owner.Matrix.Cells.Count} セル・未完了 {missing.cells} セル・不足 {missing.drafts} 案";
@@ -97,22 +97,25 @@ namespace PromptMatrixStudio.ViewModels
                 editor => !IsGenerating && editor != null && NarrationEditors.Contains(editor)
                     && editor.Drafts.Any(d => string.IsNullOrWhiteSpace(d.Text)));
             GenerateDrafts = new RelayCommand(async () => await GenerateDraftsAsync(),
-                () => CanEdit && !IsGenerating && MissingDrafts(Current) > 0);
+                () => CanEditEmployee && !IsGenerating && MissingDrafts(Current) > 0);
             GenerateBatch = new RelayCommand(async () => await GenerateBatchAsync(),
-                () => CanEdit && !IsGenerating && CountMissingDrafts().drafts > 0);
+                () => CanEditEmployee && !IsGenerating && CountMissingDrafts().drafts > 0);
             StopGeneration = new RelayCommand(() => generationCancellation?.Cancel(),
                 () => IsGenerating && !generationCancellation.IsCancellationRequested);
             ClearDrafts = new RelayCommand(() =>
             {
-                Current.QueuedImageDraftId = null;
-                Current.TextDrafts.Clear();
+                if (!ClearDrafts.CanExecute(null)) return;
+                var drafts = Current.TextDrafts;
+                for (int i = 0; i < drafts.Count; i++)
+                    drafts[i] = drafts[i].WithEmployeeDialogue(null);
                 NotifyGenerationScope();
-                GenerationMessage = "候補を消去しました。文章案を生成できます。";
-            }, () => CanEdit && !IsGenerating && Current.TextDrafts.Count > 0);
+                GenerationMessage = "候補のセリフを消去しました。画像用タグと画像生成の指定は保持しています。";
+            }, () => CanEditEmployee && !IsGenerating && Current.TextDrafts.Any(d => d.HasEmployeeDialogue));
             UseDraft = new RelayCommand<SceneTextDraft>(ApplyDraft,
-                draft => CanEdit && !IsGenerating && Current.TextDrafts.Contains(draft));
+                draft => CanEditEmployee && !IsGenerating && Current.TextDrafts.Contains(draft));
             QueueImageDraft = new RelayCommand<SceneTextDraft>(draft =>
             {
+                if (!QueueImageDraft.CanExecute(draft)) return;
                 if (string.IsNullOrWhiteSpace(draft.ImagePrompt))
                 {
                     GenerationMessage = "画像プロンプトを入力してください。";
@@ -121,12 +124,13 @@ namespace PromptMatrixStudio.ViewModels
                 Current.QueuedImageDraftId = draft.Id;
                 NotifyGenerationScope();
                 GenerationMessage = "画像生成に使う案を指定しました。「画像生成」タブで文章候補の一括対象を確認できます。";
-            }, draft => CanEdit && !IsGenerating && Current.TextDrafts.Contains(draft));
+            }, draft => CanEditEmployee && !IsGenerating && Current.TextDrafts.Contains(draft));
             UnqueueImageDraft = new RelayCommand(() =>
             {
+                if (!UnqueueImageDraft.CanExecute(null)) return;
                 Current.QueuedImageDraftId = null;
                 NotifyGenerationScope();
-            }, () => CanEdit && !IsGenerating && Current.QueuedImageDraftId != null);
+            }, () => CanEditEmployee && !IsGenerating && Current.QueuedImageDraftId != null);
         }
 
         public async Task RefreshTextModelsAsync()
@@ -238,6 +242,11 @@ namespace PromptMatrixStudio.ViewModels
             var generated = 0;
             var fatalError = "";
             using var cancellation = new CancellationTokenSource();
+            void StopIfRoleChanged(object sender, System.ComponentModel.PropertyChangedEventArgs args)
+            {
+                if (character.CharacterType != Character.EmployeeType) cancellation.Cancel();
+            }
+            character.PropertyChanged += StopIfRoleChanged;
             generationCancellation = cancellation;
             NotifyGenerationScope();
             try
@@ -307,6 +316,7 @@ namespace PromptMatrixStudio.ViewModels
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
             finally
             {
+                character.PropertyChanged -= StopIfRoleChanged;
                 generationCancellation = null;
                 NotifyGenerationScope();
             }
@@ -323,16 +333,13 @@ namespace PromptMatrixStudio.ViewModels
 
         private void ApplyDraft(SceneTextDraft draft)
         {
+            if (!UseDraft.CanExecute(draft)) return;
             if (!draft.HasEmployeeDialogue)
             {
                 GenerationMessage = "適用する案の従業員のセリフを入力してください。";
                 return;
             }
 
-            if (!string.IsNullOrWhiteSpace(draft.CustomerDialogue)) Current.CustomerDialogue = draft.CustomerDialogue;
-            if (!string.IsNullOrWhiteSpace(draft.PlayerDialogue)) Current.PlayerDialogue = draft.PlayerDialogue;
-            if (!string.IsNullOrWhiteSpace(draft.PreDialogueNarration)) Current.PreDialogueNarration = draft.PreDialogueNarration;
-            if (!string.IsNullOrWhiteSpace(draft.Narration)) Current.Narration = draft.Narration;
             var pattern = Current.Dialogues.FirstOrDefault(item => item.Text == draft.EmployeeDialogue)
                 ?? Current.Dialogues.FirstOrDefault(item => string.IsNullOrWhiteSpace(item.Text));
             if (pattern == null)
@@ -346,7 +353,7 @@ namespace PromptMatrixStudio.ViewModels
             }
             CollectionViewSource.GetDefaultView(Current.Dialogues).MoveCurrentTo(pattern);
             owner.ImageGallery.SelectedDialogue = pattern;
-            GenerationMessage = "案を交流文章に反映しました。画像と組にするには、生成画像一覧で採用してください。";
+            GenerationMessage = "従業員のセリフをパターンに反映しました。画像と組にするには、生成画像一覧で採用してください。";
         }
     }
 }

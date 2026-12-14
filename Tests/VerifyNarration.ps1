@@ -95,7 +95,27 @@ try {
     Assert (($before.Drafts.Text -join ',') -eq 'edited,legacy before,draft before') 'Preserve full slots'
     $after.CopyLegacy.Execute($before.LegacyLines[0])
     Assert (!$after.Drafts[0].Text) 'Wrong side blocked'
-    $tabs.SelectedItem = $tabs.Items | Where-Object Header -eq '交流文章'
+    $tabs.SelectedItem = $tabs.Items | Where-Object Header -eq '従業員のセリフ'
+    $panel.UpdateLayout()
+    $window.Dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::ApplicationIdle)
+    Assert ($tabs.SelectedItem -eq $window.FindName('EmployeeTab')) 'Employee tab title'
+    $candidate = Find-Control $panel ([Windows.Controls.TextBox]) '候補の従業員のセリフ'
+    $candidate.SetCurrentValue([Windows.Controls.TextBox]::TextProperty,'new employee line')
+    $tags = Find-Control $panel ([Windows.Controls.TextBox]) '文章候補の画像プロンプト'
+    $tags.SetCurrentValue([Windows.Controls.TextBox]::TextProperty,'smile')
+    $apply = Find-Control $panel ([Windows.Controls.Button]) 'このセリフをパターンに反映'
+    $apply.Command.Execute($apply.CommandParameter)
+    $model.QueueImageDraft.Execute($apply.CommandParameter)
+    Assert ($model.Current.Dialogues[0].Text -eq 'new employee line' -and $model.Current.Narration -eq 'legacy after') 'Apply only employee dialogue'
+    $model.ClearDrafts.Execute($null)
+    $slot = $model.Current.TextDrafts[0]
+    Assert (!$slot.EmployeeDialogue -and $slot.Narration -eq 'draft after' -and $slot.ImagePrompt -eq 'smile' -and $model.Current.QueuedImageDraftId -eq $slot.Id) 'Clear only employee text'
+    Assert ($model.Current.Adoption.Narration -eq 'old adoption' -and $model.Current.Adoption.AdditionalText[1].Narration -eq 'after three') 'Keep adoption'
+    $saveEmployee = Find-Control $panel ([Windows.Controls.Button]) '従業員のセリフと設定を保存'
+    Assert ($saveEmployee.IsEnabled -and $saveEmployee.Command -eq $model.SaveTexts) 'Employee save button'
+    $saveEmployee.Command.Execute($null)
+    $savedCell = ([PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)).InteractionText.Current
+    Assert ($savedCell.TextDrafts[0].Narration -eq 'draft after' -and $savedCell.Dialogues[0].Text -eq 'new employee line' -and $savedCell.AfterSpeech.Drafts[0].Text -eq $after.Drafts[0].Text) 'Reload after employee edit and clear'
     $model.Current.Narration = 'changed after'
     $tabs.SelectedItem = $tabs.Items | Where-Object Header -eq '地の文・描写文'
     Assert ($after.LegacyLines[0].Text -eq 'changed after') 'Refresh on tab return'
@@ -122,8 +142,18 @@ try {
     Assert (!$model.NarrationEditors[0].LegacyLines.Count) "Source follows employee"
     $model.NarrationEditors[0].Drafts[0].Text = "other employee"
     $employee.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,0)
-    $save = Find-Control $panel ([Windows.Controls.Button]) '交流文章と地の文・描写文を保存'
+    $save = Find-Control $panel ([Windows.Controls.Button]) '従業員のセリフと地の文・描写文を保存'
     $save.Command.Execute($null)
+    $tabs.SelectedItem = $window.FindName('EmployeeTab')
+    foreach ($role in 'customer','player') {
+        $vm.SelectedCharacter.StudioRole = $role
+        $window.Dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::ApplicationIdle)
+        Assert ($model.CanEdit -and !$model.EmployeeCell -and !$model.CanEditEmployee -and !$model.BatchScope) "Keep shared cell only for $role"
+        Assert (!$model.GenerateDrafts.CanExecute($null) -and !$model.GenerateBatch.CanExecute($null) -and !$model.AddDialogue.CanExecute($null) -and !$model.UseDraft.CanExecute($slot)) "Block $role commands"
+        Assert (!$window.FindName('PreviewEmployeeDialogue').IsEnabled) "Disable employee panel for $role"
+    }
+    $vm.SelectedCharacter.StudioRole = 'employee'
+    Assert ($model.CanEditEmployee -and $model.GenerateDrafts.CanExecute($null) -and $model.EmployeeCell.TextDrafts[0].Id -eq $slot.Id) 'Restore employee editor'
 } finally { $window.Close() }
 foreach ($i in 1,6) {
     $vm.Matrix.SelectedCell = $vm.Matrix.Cells[$i]

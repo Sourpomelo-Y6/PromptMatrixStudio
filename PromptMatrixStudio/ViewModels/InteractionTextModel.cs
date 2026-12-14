@@ -20,6 +20,9 @@ namespace PromptMatrixStudio.ViewModels
         private string message;
         public CellText Current { get => current; private set { current = value; OnPropertyChanged(); OnPropertyChanged(nameof(CanEdit)); CommandManager.InvalidateRequerySuggested(); } }
         public bool CanEdit => Current != null && !loadFailed;
+        public bool CanEditEmployee => CanEdit && owner.SelectedCharacter?.CharacterType == Character.EmployeeType
+            && Current.CharacterId == owner.SelectedCharacter.Id;
+        public CellText EmployeeCell => CanEditEmployee ? Current : null;
         public string Message { get => message; private set { message = value; OnPropertyChanged(); } }
         public ICommand SaveTexts { get; }
         public ICommand AddDialogue { get; }
@@ -30,9 +33,9 @@ namespace PromptMatrixStudio.ViewModels
             this.owner = owner;
             storagePath = StudioStorage.ResolveDataFile(path);
             SaveTexts = new RelayCommand(() => TrySave(), () => CanEdit);
-            AddDialogue = new RelayCommand(() => Current.Dialogues.Add(new DialoguePattern()), () => CanEdit);
-            RemoveDialogue = new RelayCommand<DialoguePattern>(pattern => Current.Dialogues.Remove(pattern),
-                pattern => CanEdit && pattern != null && Current.Dialogues.Contains(pattern));
+            AddDialogue = new RelayCommand(() => EmployeeCell?.Dialogues.Add(new DialoguePattern()), () => CanEditEmployee);
+            RemoveDialogue = new RelayCommand<DialoguePattern>(pattern => EmployeeCell?.Dialogues.Remove(pattern),
+                pattern => CanEditEmployee && pattern != null && Current.Dialogues.Contains(pattern));
             try
             {
                 if (File.Exists(storagePath))
@@ -77,7 +80,7 @@ namespace PromptMatrixStudio.ViewModels
 
         public CellPromptSettings GetPromptSettings(string characterId, string interactionId, string actionId, string reactionId)
         {
-            if (loadFailed) throw new InvalidDataException("セル設定の読み込みに失敗しています。交流文章タブを確認してください。");
+            if (loadFailed) throw new InvalidDataException("セル設定の読み込みに失敗しています。「従業員のセリフ」タブを確認してください。");
             var key = Key(characterId, interactionId, actionId, reactionId);
             return entries.TryGetValue(key, out var entry) ? entry.PromptSettings : new CellPromptSettings();
         }
@@ -111,11 +114,14 @@ namespace PromptMatrixStudio.ViewModels
 
         private void RoleChanged(object sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(Character.CharacterType)) RefreshNarration();
+            if (e.PropertyName == nameof(Character.CharacterType)) RefreshEditors();
         }
 
-        private void RefreshNarration()
+        private void RefreshEditors()
         {
+            OnPropertyChanged(nameof(CanEditEmployee));
+            OnPropertyChanged(nameof(EmployeeCell));
+            NotifyGenerationScope();
             foreach (var draft in NarrationEditors.SelectMany(editor => editor.Drafts))
                 draft.PropertyChanged -= NarrationDraftChanged;
             NarrationEditors = Current != null && narrationCharacter?.CharacterType == Character.EmployeeType
@@ -138,9 +144,7 @@ namespace PromptMatrixStudio.ViewModels
             if (narrationCharacter != null) narrationCharacter.PropertyChanged += RoleChanged;
             Current = loadFailed || !owner.Matrix.HasCell ? null :
                 GetOrCreateEntry(owner.SelectedCharacter.Id, owner.InteractionList.SelectedInteraction.Id, owner.Matrix.SelectedCell);
-            RefreshNarration();
-
-            NotifyGenerationScope();
+            RefreshEditors();
         }
 
         private CellText GetOrCreateEntry(string characterId, string interactionId, MatrixCell cell)

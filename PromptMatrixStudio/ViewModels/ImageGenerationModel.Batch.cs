@@ -123,7 +123,7 @@ namespace PromptMatrixStudio.ViewModels
                 var targets = fromTextDrafts ? matrix.CaptureQueuedTextImageTargets() : matrix.CaptureBatchTargets();
                 if (targets.Count == 0)
                     throw new InvalidDataException(fromTextDrafts
-                        ? "交流文章タブで画像生成に使う案を指定してください。"
+                        ? "「従業員のセリフ」タブで画像生成に使う案を指定してください。"
                         : "一括生成するセルがありません。");
                 var plan = new BatchGenerationPlan
                 {

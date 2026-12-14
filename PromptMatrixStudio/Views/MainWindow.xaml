@@ -227,7 +227,7 @@
                     </ScrollViewer>
                 </Grid>
             </TabItem>
-            <TabItem x:Name="EmployeeTab" Header="交流文章">
+            <TabItem x:Name="EmployeeTab" Header="従業員のセリフ">
                 <Grid Margin="16">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <StackPanel>
@@ -237,18 +237,12 @@
                             <TextBlock Text="交流："/><TextBlock Text="{Binding InteractionList.SelectedInteraction.Name}" Margin="0,0,24,0"/>
                             <TextBlock Text="{Binding Matrix.SelectedCell.Label}"/>
                         </WrapPanel>
-                        <TextBlock Text="対象を変えるには交流Matrixでセルを選択してください。" Margin="0,8,0,16"/>
+                        <TextBlock Text="交流Matrixで従業員とセルを選択してください。お客・プレイヤーの発言は「相手のセリフ」で編集できます。" Margin="0,8,0,16"/>
                     </StackPanel>
                     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                        <StackPanel IsEnabled="{Binding InteractionText.CanEdit}">
-                            <TextBlock Text="客のセリフ" FontSize="16"/>
-                            <TextBox Text="{Binding InteractionText.Current.CustomerDialogue, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="48" Margin="0,4,0,12" AutomationProperties.Name="客のセリフ"/>
-                            <TextBlock Text="プレイヤーのセリフ" FontSize="16"/>
-                            <TextBox Text="{Binding InteractionText.Current.PlayerDialogue, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="48" Margin="0,4,0,12" AutomationProperties.Name="プレイヤーのセリフ"/>
-                            <TextBlock Text="従業員のセリフ直前の地の文" FontSize="16"/>
-                            <TextBox Text="{Binding InteractionText.Current.PreDialogueNarration, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="48" Margin="0,4,0,16" AutomationProperties.Name="従業員のセリフ直前の地の文"/>
+                        <StackPanel IsEnabled="{Binding InteractionText.CanEditEmployee}">
                             <TextBlock Text="従業員のセリフのパターン" FontSize="16"/>
-                            <ItemsControl ItemsSource="{Binding InteractionText.Current.Dialogues}">
+                            <ItemsControl ItemsSource="{Binding InteractionText.EmployeeCell.Dialogues}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Border BorderBrush="Gray" BorderThickness="1" Padding="10" Margin="0,8,0,0">
@@ -262,8 +256,6 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                             <Button Content="セリフのパターンを追加" Command="{Binding InteractionText.AddDialogue}" HorizontalAlignment="Left" Padding="12,6" Margin="0,8,0,16"/>
-                            <TextBlock Text="描写文" FontSize="16"/>
-                            <TextBox Text="{Binding InteractionText.Current.Narration, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="200" Margin="0,4,0,16" AutomationProperties.Name="交流文章の描写文"/>
                             <GroupBox Header="ローカルLLMの従業員セリフ候補" Margin="0,0,0,16" Padding="10">
                                 <StackPanel>
                                     <TextBlock Text="OpenAI互換APIのURL（例 http://127.0.0.1:8080/v1）"/>
@@ -275,22 +267,21 @@
                                     </DockPanel>
                                     <TextBlock Text="{Binding InteractionText.ModelListMessage}" TextWrapping="Wrap" Margin="0,0,0,8"/>
                                     <TextBlock Text="追加の指示（画像に合わせる仕草など）"/>
-                                    <TextBox Text="{Binding InteractionText.Current.TextInstruction, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="44" Margin="0,4,0,8" AutomationProperties.Name="文章生成の追加指示"/>
+                                    <TextBox Text="{Binding InteractionText.EmployeeCell.TextInstruction, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="44" Margin="0,4,0,8" AutomationProperties.Name="文章生成の追加指示"/>
                                     <StackPanel Orientation="Horizontal">
                                         <Button Content="不足分の従業員セリフを生成" Command="{Binding InteractionText.GenerateDrafts}" Padding="12,6"/>
-                                        <Button Content="このセルの候補を消去" Command="{Binding InteractionText.ClearDrafts}" Padding="12,6" Margin="8,0,0,0"/>
+                                        <Button Content="このセルの候補のセリフを消去" Command="{Binding InteractionText.ClearDrafts}" Padding="12,6" Margin="8,0,0,0"/>
                                     </StackPanel>
-                                    <TextBlock Text="生成するのは従業員のセリフのみです（各セル3案）。案の反映時は空欄の項目を変更しません。画像と従業員のセリフだけで採用できます。版1～3への出力には、収録する各案の描写文も必要です。" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                                    <TextBlock Text="生成するのは従業員のセリフのみです（各セル3案）。候補の反映・消去は従業員のセリフだけが対象です。画像と従業員のセリフだけで採用できます。版1～3への出力には、収録する各案の描写文も必要です。" TextWrapping="Wrap" Margin="0,8,0,0"/>
                                     <TextBlock Text="{Binding InteractionText.BatchScope}" TextWrapping="Wrap" Margin="0,8,0,4"/>
                                     <WrapPanel>
                                         <Button Content="この交流の従業員セリフを一括生成・再開" Command="{Binding InteractionText.GenerateBatch}" Padding="12,6"/>
-                                        <Button Content="生成を中断" Command="{Binding InteractionText.StopGeneration}" Padding="12,6" Margin="8,0,0,0"/>
                                     </WrapPanel>
                                     <TextBlock Text="{Binding InteractionText.GenerationMessage}" TextWrapping="Wrap" Margin="0,6,0,6"/>
                                     <Image Source="{Binding ImageGallery.Preview}" MaxHeight="160" HorizontalAlignment="Left" AutomationProperties.Name="生成画像一覧で選択した参照画像"/>
                                     <TextBlock Text="{Binding InteractionText.QueuedImageDraftLabel}" TextWrapping="Wrap" Margin="0,8,0,4"/>
                                     <Button Content="このセルの画像生成指定を解除" Command="{Binding InteractionText.UnqueueImageDraft}" HorizontalAlignment="Left" Padding="6,4"/>
-                                    <ItemsControl ItemsSource="{Binding InteractionText.Current.TextDrafts}">
+                                    <ItemsControl ItemsSource="{Binding InteractionText.EmployeeCell.TextDrafts}">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate>
                                         </ItemsControl.ItemsPanel>
@@ -298,21 +289,13 @@
                                             <DataTemplate>
                                                 <Border BorderBrush="Gray" BorderThickness="1" Padding="8" Margin="0,8,6,0">
                                                     <StackPanel>
-                                                        <TextBlock Text="客のセリフ"/>
-                                                        <TextBox Text="{Binding CustomerDialogue, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="42"/>
-                                                        <TextBlock Text="プレイヤーのセリフ" Margin="0,4,0,0"/>
-                                                        <TextBox Text="{Binding PlayerDialogue, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="42"/>
-                                                        <TextBlock Text="セリフ直前の地の文" Margin="0,4,0,0"/>
-                                                        <TextBox Text="{Binding PreDialogueNarration, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="42"/>
                                                         <TextBlock Text="従業員のセリフ" Margin="0,4,0,0"/>
-                                                        <TextBox Text="{Binding EmployeeDialogue, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="42"/>
-                                                        <TextBlock Text="描写文" Margin="0,4,0,0"/>
-                                                        <TextBox Text="{Binding Narration, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="42"/>
+                                                        <TextBox AutomationProperties.Name="候補の従業員のセリフ" Text="{Binding EmployeeDialogue, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="42"/>
                                                         <TextBlock Text="画像用の単語タグ（手入力・任意）" Margin="0,4,0,0"/>
                                                         <TextBox Text="{Binding ImagePrompt, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="48" AutomationProperties.Name="文章候補の画像プロンプト"/>
                                                         <Button Content="画像生成にこの案を使う" Padding="6,4" Margin="0,8,0,0"
                                                                 Command="{Binding DataContext.InteractionText.QueueImageDraft, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
-                                                        <Button Content="この案を交流文章に反映" Padding="6,4" Margin="0,8,0,0"
+                                                        <Button Content="このセリフをパターンに反映" Padding="6,4" Margin="0,8,0,0"
                                                                 Command="{Binding DataContext.InteractionText.UseDraft, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
                                                     </StackPanel>
                                                 </Border>
@@ -321,34 +304,22 @@
                                     </ItemsControl>
                                 </StackPanel>
                             </GroupBox>
-                            <GroupBox Header="選択セルの文章プレビュー" Margin="0,0,0,16" Padding="10">
+                            <GroupBox Header="従業員のセリフのプレビュー" Margin="0,0,0,16" Padding="10">
                                 <StackPanel>
-                                    <CheckBox x:Name="PreviewAsPlayer" Content="相手役をプレイヤーにする" Margin="0,0,0,8"/>
                                     <TextBlock Text="表示する従業員のセリフ"/>
-                                    <ComboBox x:Name="PreviewEmployeeDialogue" ItemsSource="{Binding InteractionText.Current.Dialogues}"
+                                    <ComboBox x:Name="PreviewEmployeeDialogue" ItemsSource="{Binding InteractionText.EmployeeCell.Dialogues}"
                                               DisplayMemberPath="Text" IsSynchronizedWithCurrentItem="True" Margin="0,4,0,12"
                                               AutomationProperties.Name="プレビューに使う従業員のセリフ"/>
-                                    <TextBlock TextWrapping="Wrap" AutomationProperties.Name="相手役のセリフのプレビュー">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
-                                                <Setter Property="Text" Value="{Binding InteractionText.Current.CustomerDialogue}"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsChecked, ElementName=PreviewAsPlayer}" Value="True">
-                                                        <Setter Property="Text" Value="{Binding InteractionText.Current.PlayerDialogue}"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
-                                    <TextBlock Text="{Binding InteractionText.Current.PreDialogueNarration}" TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.Name="地の文のプレビュー"/>
                                     <TextBlock Text="{Binding SelectedItem.Text, ElementName=PreviewEmployeeDialogue}" TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.Name="従業員のセリフのプレビュー"/>
-                                    <TextBlock Text="{Binding InteractionText.Current.Narration}" TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.Name="描写文のプレビュー"/>
                                 </StackPanel>
                             </GroupBox>
                         </StackPanel>
                     </ScrollViewer>
                     <StackPanel Grid.Row="2">
-                        <Button Content="文章と設定を保存" Command="{Binding InteractionText.SaveTexts}" HorizontalAlignment="Right" Padding="24,8" Margin="0,12,0,8"/>
+                        <DockPanel Margin="0,12,0,8">
+                            <Button Content="生成を中断" Command="{Binding InteractionText.StopGeneration}" Padding="12,6"/>
+                            <Button Content="従業員のセリフと設定を保存" IsEnabled="{Binding InteractionText.CanEditEmployee}" Command="{Binding InteractionText.SaveTexts}" HorizontalAlignment="Right" Padding="24,8"/>
+                        </DockPanel>
                         <TextBlock Text="{Binding InteractionText.Message}" TextWrapping="Wrap"/>
                     </StackPanel>
                 </Grid>
@@ -395,7 +366,7 @@
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel DataContext="{Binding PartnerDialogue}">
                             <GroupBox DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}"
-                                      Header="ローカルLLM（交流文章と設定を共有）" Padding="8" Margin="0,0,0,10">
+                                      Header="ローカルLLM（「従業員のセリフ」と設定を共有）" Padding="8" Margin="0,0,0,10">
                                 <StackPanel>
                                     <WrapPanel VerticalAlignment="Center">
                                         <TextBlock Text="API URL" VerticalAlignment="Center"/>
@@ -414,7 +385,7 @@
                                 <Button Content="生成を中断" Command="{Binding StopGeneration}" Padding="12,5" Margin="8,0"/>
                                 <TextBlock Text="一括生成は開始時と1案ごとに自動保存します。" VerticalAlignment="Center"/>
                             </WrapPanel>
-                            <Expander x:Name="LegacyPartnerPanel" Header="従業員の交流文章からセリフをコピー" Margin="0,12,0,4">
+                            <Expander x:Name="LegacyPartnerPanel" Header="従業員の旧文章からセリフをコピー" Margin="0,12,0,4">
                                 <StackPanel Margin="12,8,0,0">
                                     <WrapPanel>
                                         <TextBlock Text="コピー元の従業員" VerticalAlignment="Center"/>
@@ -494,7 +465,7 @@
                         <ComboBox ItemsSource="{Binding Matrix.Cells}" SelectedItem="{Binding Matrix.SelectedCell}" DisplayMemberPath="Label"
                                   Width="240" Margin="8,0" AutomationProperties.Name="語りの行動と反応"/>
                     </WrapPanel>
-                    <GroupBox DockPanel.Dock="Top" Header="ローカルLLM（交流文章と設定を共有）" Padding="8" Margin="0,0,0,8">
+                    <GroupBox DockPanel.Dock="Top" Header="ローカルLLM（「従業員のセリフ」と設定を共有）" Padding="8" Margin="0,0,0,8">
                         <StackPanel DataContext="{Binding InteractionText}">
                             <WrapPanel>
                                 <TextBlock Text="API URL" VerticalAlignment="Center"/>
@@ -521,7 +492,7 @@
                         </StackPanel>
                     </GroupBox>
                     <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
-                        <Button DockPanel.Dock="Right" Content="交流文章と地の文・描写文を保存" Command="{Binding InteractionText.SaveTexts}" Padding="12,6"/>
+                        <Button DockPanel.Dock="Right" Content="従業員のセリフと地の文・描写文を保存" Command="{Binding InteractionText.SaveTexts}" Padding="12,6"/>
                         <TextBlock Text="{Binding InteractionText.Message}" VerticalAlignment="Center" TextWrapping="Wrap"/>
                     </DockPanel>
                     <TextBlock DockPanel.Dock="Top" Text="従業員と交流、行動・反応を選択してください。">
@@ -794,7 +765,7 @@
                                 <TextBox Text="{Binding ImageGallery.SelectedDialogue.Text, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="60" AutomationProperties.Name="選択中の採用セリフ"/>
                                 <TextBlock Text="採用する描写文（任意）" Margin="0,8,0,4"/>
                                 <TextBox Text="{Binding InteractionText.Current.Narration, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="60" AutomationProperties.Name="選択中の採用描写文"/>
-                                <TextBlock Text="画像と従業員のセリフ1案または異なる3案で採用できます。版1～3への出力には「交流文章」の描写文も必要です。" TextWrapping="Wrap" Margin="0,6,0,8"/>
+                                <TextBlock Text="画像と従業員のセリフ1案または異なる3案で採用できます。版1～3用の描写文は採用後に「データ出力」で編集できます。" TextWrapping="Wrap" Margin="0,6,0,8"/>
                                 <WrapPanel>
                                     <Button Content="選択画像と文章を採用" Command="{Binding ImageGallery.AdoptCandidate}" Padding="12,6" Margin="0,0,8,0"/>
                                     <Button Content="選択画像と文章3案を採用" Command="{Binding ImageGallery.AdoptThreeDrafts}" Padding="12,6" Margin="0,0,8,0"/>

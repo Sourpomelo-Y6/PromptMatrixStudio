@@ -5,7 +5,7 @@
     <DockPanel Margin="20">
         <StackPanel DockPanel.Dock="Top">
             <TextBlock x:Name="CellLabel" FontSize="17" TextWrapping="Wrap"/>
-            <TextBlock Text="版1は1案目、版2・3は全案に描写文が必要です。採用画像とセリフはそのまま、変更した描写文だけを再採用します。交流文章の入力欄・候補や独立した語りには反映しません。" TextWrapping="Wrap" Margin="0,8"/>
+            <TextBlock Text="版1は1案目、版2・3は全案に描写文が必要です。採用画像とセリフはそのまま、変更した描写文だけを再採用します。旧入力欄・候補や独立した語りには反映しません。" TextWrapping="Wrap" Margin="0,8"/>
         </StackPanel>
         <StackPanel DockPanel.Dock="Bottom">
             <TextBlock x:Name="Feedback" TextWrapping="Wrap" Margin="0,8"/>

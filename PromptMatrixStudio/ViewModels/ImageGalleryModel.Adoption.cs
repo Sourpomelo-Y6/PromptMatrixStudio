@@ -132,7 +132,7 @@ namespace PromptMatrixStudio.ViewModels
         {
             if (drafts == null ? !CanAdopt : !owner.InteractionText.CanEdit || SelectedCandidate == null || Preview == null)
             {
-                AdoptionMessage = "表示できる画像と、交流文章に登録した従業員のセリフを選んでください。";
+                AdoptionMessage = "表示できる画像と、「従業員のセリフ」で登録したパターンを選んでください。";
                 return false;
             }
             var candidate = SelectedCandidate.Candidate;
