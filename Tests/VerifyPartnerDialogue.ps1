@@ -68,7 +68,9 @@ try {
     Assert ($vm.InteractionText.TextModel -eq 'shared-model') 'Shared model selection'
     $generate = Find-Control $panel ([Windows.Controls.Button]) 'このセルの空欄を生成'
     Assert ($generate.Command -eq $model.Generate -and $generate.Command.CanExecute($null)) 'Generate binding'
-    $batch = Find-Control $panel ([Windows.Controls.Button]) 'この交流の空欄を一括生成・再開'
+    $previewButton = Find-Control $panel ([Windows.Controls.Button]) '参考文と対象を事前確認'
+    Assert ($previewButton.Tag -eq 'Partner') 'Reference batch entry'
+    $batch = Find-Control $panel ([Windows.Controls.Button]) '参考文なしで一括生成・再開（全空欄）'
     $stop = Find-Control $panel ([Windows.Controls.Button]) '生成を中断'
     Assert ($batch.Command -eq $model.GenerateBatch -and $stop.Command -eq $model.StopGeneration) 'Batch controls'
     $box = $window.FindName('PartnerBox')

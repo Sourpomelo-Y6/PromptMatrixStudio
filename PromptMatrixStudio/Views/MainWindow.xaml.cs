@@ -21,27 +21,29 @@ namespace PromptMatrixStudio.Views
     {
         private void PreviewBatchReferences(object sender, RoutedEventArgs e)
         {
-            var model = (ViewModels.MainWindowModel)DataContext;
-            var mode = ((Button)sender).Tag as string;
-            if (mode == "Employee")
+            switch (((Button)sender).Tag)
             {
-                ReviewEmployeeBatch();
-                return;
+                case "Employee": ReviewEmployeeBatch(); break;
+                case "Partner": ReviewPartnerBatch(); break;
+                case "Narration": ReviewNarrationBatch(); break;
             }
-            var previews = mode == "Partner" ? model.PartnerDialogue.PreviewBatchReferences()
-                : model.InteractionText.PreviewBatchReferences(true);
-            if (previews.Length > 0)
-                new BatchReferenceWindow(previews) { Owner = this }.ShowDialog();
         }
 
-        private async void ReviewEmployeeBatch()
+        private void ReviewEmployeeBatch() => ReviewBatch("Employee");
+        private void ReviewPartnerBatch() => ReviewBatch("Partner");
+        private void ReviewNarrationBatch() => ReviewBatch("Narration");
+
+        private async void ReviewBatch(string mode)
         {
-            var editor = ((ViewModels.MainWindowModel)DataContext).InteractionText;
-            var previews = editor.PreviewBatchReferences(false);
+            var model = (ViewModels.MainWindowModel)DataContext;
+            var previews = mode == "Partner" ? model.PartnerDialogue.PreviewBatchReferences()
+                : model.InteractionText.PreviewBatchReferences(mode == "Narration");
             if (previews.Length == 0) return;
             var window = new BatchReferenceWindow(previews) { Owner = this };
-            if (window.ShowDialog() == true)
-                await editor.GenerateReferenceBatchAsync(previews[0]);
+            if (window.ShowDialog() != true) return;
+            if (mode == "Partner") await model.PartnerDialogue.GenerateReferenceBatchAsync(previews[0]);
+            else if (mode == "Narration") await model.InteractionText.GenerateNarrationReferenceBatchAsync(previews);
+            else await model.InteractionText.GenerateReferenceBatchAsync(previews[0]);
         }
 
         private void CopyResponseDetails(object sender, RoutedEventArgs e)
@@ -61,7 +63,14 @@ namespace PromptMatrixStudio.Views
             InitializeComponent();
             DataContext = model;
             model.InteractionText.ReviewEmployeeBatch += ReviewEmployeeBatch;
-            Closed += (_, _) => model.InteractionText.ReviewEmployeeBatch -= ReviewEmployeeBatch;
+            model.InteractionText.ReviewNarrationBatch += ReviewNarrationBatch;
+            model.PartnerDialogue.ReviewPartnerBatch += ReviewPartnerBatch;
+            Closed += (_, _) =>
+            {
+                model.InteractionText.ReviewEmployeeBatch -= ReviewEmployeeBatch;
+                model.InteractionText.ReviewNarrationBatch -= ReviewNarrationBatch;
+                model.PartnerDialogue.ReviewPartnerBatch -= ReviewPartnerBatch;
+            };
         }
 
         private ViewModels.ResponseHistoryModel History => ((ViewModels.MainWindowModel)DataContext).ResponseHistory;

@@ -1,4 +1,5 @@
 using PromptMatrixStudio.ViewModels;
+using System.Linq;
 using System.Windows;
 
 namespace PromptMatrixStudio.Views
@@ -9,12 +10,21 @@ namespace PromptMatrixStudio.Views
         {
             InitializeComponent();
             DataContext = previews;
-            if (previews.Length == 1 && previews[0].SettingsPath != null)
+            void Refresh()
             {
-                Guidance.Text = "従業員のセリフの空欄だけを生成します。開始時に参考文設定を保存し、生成した候補は1案ごとに保存します。";
-                StartBatch.Visibility = Visibility.Visible;
-                if (previews[0].NeedsConfirmation) ConfirmChanges.Visibility = Visibility.Visible;
+                StartBatch.IsEnabled = BatchReferencePreview.CanRun(previews);
+                var pending = previews.FirstOrDefault(p => !p.Ready);
+                BatchNotice.Text = pending != null ? pending.Title + " の設定を確認してください。"
+                    : previews.Length > 1 ? "両タブの生成予定　" + string.Join(" ／ ", previews.Select(p =>
+                        (p.BeforeSpeech == true ? "地の文 " : "描写文 ") + p.Rows.Where(r => !r.Held).Sum(r => r.Missing) + "案"))
+                    : "";
             }
+            foreach (var preview in previews)
+                preview.PropertyChanged += (_, args) =>
+                {
+                    if (args.PropertyName == nameof(preview.CanStart)) Refresh();
+                };
+            Refresh();
         }
 
         private void StartGeneration(object sender, RoutedEventArgs e)

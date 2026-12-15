@@ -1,5 +1,6 @@
 using PromptMatrixStudio.Common;
 using System;
+using System.IO;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -9,8 +10,8 @@ namespace PromptMatrixStudio.ViewModels
     {
         public string Label { get; }
         internal string Key { get; }
-        internal string Fingerprint => shared != null ? EmployeeBatchSettings.Hash(shared.Text) :
-            adopted == null ? null : EmployeeBatchSettings.Hash(adopted.Values.OrderBy(l => l.ActionId).ThenBy(l => l.ReactionId)
+        internal string Fingerprint => shared != null ? BatchReferenceSettings.Hash(shared.Text) :
+            adopted == null ? null : BatchReferenceSettings.Hash(adopted.Values.OrderBy(l => l.ActionId).ThenBy(l => l.ReactionId)
                 .Select(l => new { l.ActionId, l.ReactionId, l.Text }));
         private readonly ReferenceLine shared;
         private readonly Dictionary<(string, string), ReferenceLine> adopted;
@@ -21,12 +22,12 @@ namespace PromptMatrixStudio.ViewModels
             shared = sample;
             adopted = lines?.ToDictionary(l => (l.ActionId, l.ReactionId));
             if (sample != null)
-                Key = EmployeeBatchSettings.Hash(new { sample.PersonId, sample.InteractionId, sample.ActionId,
+                Key = BatchReferenceSettings.Hash(new { sample.PersonId, sample.InteractionId, sample.ActionId,
                     sample.ReactionId, sample.SourceKind, sample.SourceNumber });
             else if (adopted != null)
             {
                 var first = adopted.Values.First();
-                Key = EmployeeBatchSettings.Hash(new { first.PersonId, first.InteractionId, first.AdoptedNumber });
+                Key = BatchReferenceSettings.Hash(new { first.PersonId, first.InteractionId, first.AdoptedNumber });
             }
         }
 
@@ -86,7 +87,18 @@ namespace PromptMatrixStudio.ViewModels
         internal BatchReferencePreview(string title, IDialogueReferences editor, IEnumerable<MatrixCell> cells,
             Func<MatrixCell, int> count)
         {
-            targetEmployee = editor is InteractionTextModel;
+            if (editor is NarrationEditor narration)
+            {
+                BeforeSpeech = narration.BeforeSpeech;
+                guidance = DialogueReference.NarrationGuidance;
+                output = DialogueReference.NarrationOutput(narration.BeforeSpeech);
+            }
+            else
+            {
+                var speaker = editor is PartnerDialogueModel partner ? partner.Speaker : "従業員";
+                guidance = DialogueReference.DialogueGuidance;
+                output = $"生成するのは対象{speaker}のセリフのみです。";
+            }
             Title = title;
             targets = cells.Select(c => (cell: c, missing: count(c))).Where(t => t.missing > 0).ToArray();
             Slots = editor.References.Select(slot => new BatchReferenceSlot(editor, slot)).ToArray();
@@ -117,10 +129,10 @@ namespace PromptMatrixStudio.ViewModels
                 bool held = missing && !AllowMissing;
                 bool use = requested.Length > 0 && !missing;
                 if (use) matched++;
-                if (!held && targetEmployee)
+                if (!held)
                     Prompts.Add((target.cell.Action.Id, target.cell.Reaction.Id), !use ? "" :
                         DialogueReference.FormatPrompt(requested.Select(s => (s.Reference, s.Selected.Resolve(target.cell))),
-                            DialogueReference.DialogueGuidance, "生成するのは対象従業員のセリフのみです。"));
+                            guidance, output));
                 return new BatchPreviewRow(target.cell.Label, target.missing,
                     held ? "保留" : use ? "参考あり" : "参考なし",
                     details.Count == 0 ? "参考文の指定なし" : string.Join("\n\n", details), held);
@@ -150,19 +162,30 @@ namespace PromptMatrixStudio.ViewModels
                 return new[] { preview };
             }
             return NarrationEditors.Where(e => NarrationMode != (e.BeforeSpeech ? "after" : "before"))
-                .Select(e => new BatchReferencePreview(prefix + (e.BeforeSpeech ? "地の文" : "描写文"),
-                    e, owner.Matrix.Cells, cell => Missing(e.BeforeSpeech ? Find(cell)?.BeforeSpeech : Find(cell)?.AfterSpeech)))
+                .Select(e =>
+                {
+                    var preview = new BatchReferencePreview(prefix + (e.BeforeSpeech ? "地の文" : "描写文"),
+                        e, owner.Matrix.Cells, cell => Missing(e.BeforeSpeech ? Find(cell)?.BeforeSpeech : Find(cell)?.AfterSpeech));
+                    preview.Restore(EmployeeSettingsPath(e.BeforeSpeech ? "before" : "after"));
+                    return preview;
+                })
                 .ToArray();
         }
     }
 
     public partial class PartnerDialogueModel
     {
+        internal string Speaker => SelectedPartner.PartnerRole == Models.Character.PlayerRole ? "プレイヤー" : "お客";
+
         public BatchReferencePreview[] PreviewBatchReferences()
         {
             if (Current == null || generation != null) return Array.Empty<BatchReferencePreview>();
             var title = $"{SelectedPartner.Name} ／ {owner.InteractionList.SelectedInteraction.Name} ／ 相手のセリフ";
-            return new[] { new BatchReferencePreview(title, this, owner.Matrix.Cells, MissingForCell) };
+            var preview = new BatchReferencePreview(title, this, owner.Matrix.Cells, MissingForCell);
+            var key = BatchReferenceSettings.Hash(new { Current.PartnerId, Current.InteractionId, SelectedPartner.PartnerRole });
+            preview.Restore(StudioStorage.ResolveDataFile(Path.Combine(Path.GetDirectoryName(path),
+                "partner-batch-references", key + ".json")));
+            return new[] { preview };
         }
     }
 }

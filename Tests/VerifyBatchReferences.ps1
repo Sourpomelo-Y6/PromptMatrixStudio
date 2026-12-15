@@ -85,7 +85,10 @@ try {
     Assert ($p.Rows[0].Detail -notmatch 'REF-VOICE') 'UI updates shared sample'
 } finally { $window.Close() }
 $otherWindow = [PromptMatrixStudio.Views.BatchReferenceWindow]::new($both)
-Assert ($otherWindow.FindName('StartBatch').Visibility -eq 'Collapsed') 'Narration preview only'
+Assert ($otherWindow.FindName('StartBatch').IsEnabled) 'Narration batch enabled'
+$otherWindow.Close()
+$otherWindow = [PromptMatrixStudio.Views.BatchReferenceWindow]::new([PromptMatrixStudio.ViewModels.BatchReferencePreview[]]@($partner))
+Assert ($otherWindow.FindName('StartBatch').IsEnabled) 'Partner batch enabled'
 $otherWindow.Close()
 Assert ($voice.Selected -eq $line -and $model.Current.TextDrafts[0].EmployeeDialogue -eq 'PRIVATE1' -and $model.Current.BeforeSpeech.Adopted[0] -eq 'REF-BEFORE' -and $vm.ResponseHistory.Items.Count -eq 0) 'Preview is read-only'
 $vm.InteractionList.AddInteraction.Execute($null)

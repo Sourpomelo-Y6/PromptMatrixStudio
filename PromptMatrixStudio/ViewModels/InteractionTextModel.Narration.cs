@@ -1,3 +1,4 @@
+using PromptMatrixStudio.Common;
 using PromptMatrixStudio.Models;
 using PromptMatrixStudio.Services;
 using System;
@@ -69,7 +70,7 @@ namespace PromptMatrixStudio.ViewModels
         public Task GenerateNarrationBatchAsync() => GenerateNarrationBatch.CanExecute(null)
             ? RunNarrationAsync(null) : Task.CompletedTask;
 
-        private async Task RunNarrationAsync(NarrationEditor editor)
+        private async Task RunNarrationAsync(NarrationEditor editor, BatchReferencePreview[] previews = null)
         {
             bool batch = editor == null;
             void Report(string text)
@@ -94,18 +95,36 @@ namespace PromptMatrixStudio.ViewModels
             }
             if (batch && !TrySave()) { Report("一括生成を開始できません。" + Message); return; }
 
+            if (previews != null)
+            {
+                try { foreach (var preview in previews) preview.Save(); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Report("参考文設定を保存できません。" + ex.Message);
+                    return;
+                }
+            }
+
             var employee = owner.SelectedCharacter;
             var interaction = owner.InteractionList.SelectedInteraction;
             var cells = batch ? owner.Matrix.Cells.ToArray() : new[] { owner.Matrix.SelectedCell };
-            var targets = new List<(string label, string scene, bool before, NarrationSet set, CellText row)>();
+            var targets = new List<(string label, string scene, bool before, NarrationSet set, CellText row, bool hasReference)>();
+            var beforePlan = previews?.SingleOrDefault(p => p.BeforeSpeech == true);
+            var afterPlan = previews?.SingleOrDefault(p => p.BeforeSpeech == false);
             foreach (var cell in cells)
             {
-                var row = GetOrCreateEntry(employee.Id, interaction.Id, cell);
-                var scene = DescribeScene(employee, interaction, cell, row) + referencePrompt;
-                if (batch ? NarrationMode != "after" : editor.BeforeSpeech)
-                    targets.Add((cell.Label + " 地の文", scene, true, row.BeforeSpeech, row));
-                if (batch ? NarrationMode != "before" : !editor.BeforeSpeech)
-                    targets.Add((cell.Label + " 描写文", scene, false, row.AfterSpeech, row));
+                void AddTarget(bool before, BatchReferencePreview plan)
+                {
+                    var prompt = referencePrompt;
+                    if (previews != null && (plan == null || !plan.Prompts.TryGetValue((cell.Action.Id, cell.Reaction.Id), out prompt)))
+                        return;
+                    var row = GetOrCreateEntry(employee.Id, interaction.Id, cell);
+                    var scene = DescribeScene(employee, interaction, cell, row) + prompt;
+                    targets.Add((cell.Label + (before ? " 地の文" : " 描写文"), scene, before,
+                        before ? row.BeforeSpeech : row.AfterSpeech, row, prompt.Length > 0));
+                }
+                if (batch ? NarrationMode != "after" : editor.BeforeSpeech) AddTarget(true, beforePlan);
+                if (batch ? NarrationMode != "before" : !editor.BeforeSpeech) AddTarget(false, afterPlan);
             }
 
             bool StillSelected() => batch
@@ -114,9 +133,13 @@ namespace PromptMatrixStudio.ViewModels
                 : NarrationEditors.Contains(editor);
 
             var mode = NarrationMode;
+            ICommand retry = previews == null ? GenerateNarrationBatch
+                : new RelayCommand(() => ReviewNarrationBatch?.Invoke(),
+                    () => ReviewNarrationBatch != null && GenerateNarrationBatch.CanExecute(null));
             using var run = batch
                 ? NarrationBatchReport.Start(true, () => CanEditEmployee && owner.SelectedCharacter == employee
-                    && owner.InteractionList.SelectedInteraction == interaction && NarrationMode == mode, GenerateNarrationBatch)
+                    && owner.InteractionList.SelectedInteraction == interaction && NarrationMode == mode, retry,
+                    retryLabel: previews == null ? null : "参考文と残りの対象を再確認")
                 : editor.Report.Start(false, () => NarrationEditors.Contains(editor), GenerateNarration, editor);
             using var cancellation = new CancellationTokenSource();
             generationCancellation = cancellation;
@@ -126,7 +149,7 @@ namespace PromptMatrixStudio.ViewModels
             var scope = batch ? $"{employee.Name} / {interaction.Name}　" : "";
             try
             {
-                foreach (var (label, scene, before, set, row) in targets)
+                foreach (var (label, scene, before, set, row, hasReference) in targets)
                 {
                     string[] Existing() => set.Drafts.Select(d => d.Text).Concat(set.Adopted)
                         .Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).Distinct().ToArray();
@@ -143,7 +166,7 @@ namespace PromptMatrixStudio.ViewModels
                         string line;
                         try
                         {
-                            var prior = referencePrompt.Length == 0 ? Existing() : Array.Empty<string>();
+                            var prior = !hasReference ? Existing() : Array.Empty<string>();
                             line = await textClient.GenerateNarrationAsync(endpoint, model, scene, prior,
                                 before, cancellation.Token, record);
                             cancellation.Token.ThrowIfCancellationRequested();
@@ -200,7 +223,8 @@ namespace PromptMatrixStudio.ViewModels
             }
             if (!StillSelected()) return;
             var hint = batch ? "生成した案を保存しました。" : "候補を保存してください。";
-            Report($"{scope}追加 {added} 案。" + error + (added > 0 ? hint : ""));
+            Report($"{scope}追加 {added} 案。" + error + (added > 0 ? hint : "")
+                + (previews == null ? "" : BatchReferencePreview.HeldSummary(previews)));
         }
     }
 }

@@ -195,7 +195,7 @@ namespace PromptMatrixStudio.ViewModels
         public Task GenerateAsync() => RunGenerationAsync(false);
         public Task GenerateBatchAsync() => RunGenerationAsync(true);
 
-        private async Task RunGenerationAsync(bool batch)
+        private async Task RunGenerationAsync(bool batch, BatchReferencePreview preview = null)
         {
             if (!(batch ? GenerateBatch : Generate).CanExecute(null)) return;
             var model = owner.InteractionText.TextModel?.Trim();
@@ -210,9 +210,18 @@ namespace PromptMatrixStudio.ViewModels
             catch (ArgumentException ex) { Message = ex.Message; return; }
 
             if (batch && !TrySave()) return;
+            if (preview != null)
+            {
+                try { preview.Save(); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Message = "参考文設定を保存できません。" + ex.Message;
+                    return;
+                }
+            }
             var partner = SelectedPartner;
             var role = partner.PartnerRole;
-            var speaker = role == Character.PlayerRole ? "プレイヤー" : "お客";
+            var speaker = Speaker;
             var referencePrompt = "";
             if (!batch && !DialogueReference.TryBuildPrompt(this, speaker, out referencePrompt, out var referenceError))
             {
@@ -221,14 +230,16 @@ namespace PromptMatrixStudio.ViewModels
             }
             var interaction = owner.InteractionList.SelectedInteraction;
             var cells = batch ? owner.Matrix.Cells.ToArray() : new[] { owner.Matrix.SelectedCell };
-            var targets = cells.Select(cell =>
+            var selected = cells.Where(c => preview == null || preview.Prompts.ContainsKey((c.Action.Id, c.Reaction.Id)));
+            var targets = selected.Select(cell =>
             {
+                var prompt = preview?.Prompts[(cell.Action.Id, cell.Reaction.Id)] ?? referencePrompt;
                 var scene = $"{speaker}：{partner.Name}\n口調：{partner.Voice}\n人物の説明・性格：{partner.Description}"
                     + $"\n交流：{interaction.Name} {interaction.Description}"
                     + $"\n行動：{cell.Action.Label} {cell.Action.Prompt}"
                     + $"\n反応：{cell.Reaction.Label} {cell.Reaction.Prompt}"
-                    + "\n従業員の反応より前に発するセリフです。反応を先取りせず、特定の従業員の名前を使わないでください。" + referencePrompt;
-                return (cell, scene, row: GetEntry(partner.Id, interaction.Id, cell));
+                    + "\n従業員の反応より前に発するセリフです。反応を先取りせず、特定の従業員の名前を使わないでください。" + prompt;
+                return (cell, scene, hasReference: prompt.Length > 0, row: GetEntry(partner.Id, interaction.Id, cell));
             }).ToArray();
             bool StillSelected() => partner == SelectedPartner && role == partner.PartnerRole &&
                 interaction == owner.InteractionList.SelectedInteraction &&
@@ -236,9 +247,12 @@ namespace PromptMatrixStudio.ViewModels
                     owner.Matrix.Cells.Select(c => (c.Action.Id, c.Reaction.Id))) : Current == targets[0].row);
 
             var target = Current;
+            ICommand retry = preview == null ? (batch ? GenerateBatch : Generate)
+                : new RelayCommand(() => ReviewPartnerBatch?.Invoke(),
+                    () => ReviewPartnerBatch != null && GenerateBatch.CanExecute(null));
             using var run = Report.Start(batch, () => SelectedPartner == partner && partner.PartnerRole == role &&
                 Current != null && (batch ? Current.InteractionId == interaction.Id : Current == target),
-                batch ? GenerateBatch : Generate);
+                retry, retryLabel: preview == null ? null : "参考文と残りの対象を再確認");
             var added = 0;
             var error = "";
             using var cancellation = new CancellationTokenSource();
@@ -246,7 +260,7 @@ namespace PromptMatrixStudio.ViewModels
             CommandManager.InvalidateRequerySuggested();
             try
             {
-                foreach (var (cell, scene, row) in targets)
+                foreach (var (cell, scene, hasReference, row) in targets)
                 {
                     int attempt = 0;
                     foreach (var slot in row.Drafts)
@@ -261,7 +275,7 @@ namespace PromptMatrixStudio.ViewModels
                         string line;
                         try
                         {
-                            var prior = referencePrompt.Length == 0 ? ExistingLines(row) : Array.Empty<string>();
+                            var prior = !hasReference ? ExistingLines(row) : Array.Empty<string>();
                             line = await client.GeneratePartnerAsync(endpoint, model, scene, prior, speaker, cancellation.Token, record);
                             cancellation.Token.ThrowIfCancellationRequested();
                             if (!StillSelected())
@@ -319,7 +333,8 @@ namespace PromptMatrixStudio.ViewModels
             if (!StillSelected()) return;
             var saveHint = batch ? "生成した案を保存しました。" : "候補を保存してください。";
             Message = $"追加 {added} 案。" + error + (added > 0 ? saveHint : "")
-                + (error.Length > 0 ? "空欄は再生成できます。" : "");
+                + (preview != null ? BatchReferencePreview.HeldSummary(new[] { preview })
+                    : error.Length > 0 ? "空欄は再生成できます。" : "");
         }
 
         private void Adopt(string[] lines)

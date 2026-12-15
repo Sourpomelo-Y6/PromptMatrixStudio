@@ -45,9 +45,13 @@ namespace PromptMatrixStudio.ViewModels
             TryBuildPrompt(editor, DialogueGuidance,
                 $"生成するのは対象{speaker}のセリフのみです。", out prompt, out error);
 
+        internal const string NarrationGuidance = "場面の順序は相手の発言、地の文、従業員の発言、描写文です。固有名や発言の引用は避けてください。";
+        internal static string NarrationOutput(bool before) =>
+            before ? "生成するのは従業員の発言直前の地の文のみです。" : "生成するのは従業員の発言直後の描写文のみです。";
+
         internal static bool TryBuildNarrationPrompt(NarrationEditor editor, out string prompt, out string error) =>
-            TryBuildPrompt(editor, "場面の順序は相手の発言、地の文、従業員の発言、描写文です。固有名や発言の引用は避けてください。",
-                editor.BeforeSpeech ? "生成するのは従業員の発言直前の地の文のみです。" : "生成するのは従業員の発言直後の描写文のみです。",
+            TryBuildPrompt(editor, NarrationGuidance,
+                NarrationOutput(editor.BeforeSpeech),
                 out prompt, out error);
 
         private static bool TryBuildPrompt(IDialogueReferences editor, string guidance, string output, out string prompt, out string error)

@@ -64,7 +64,9 @@ try {
     $models.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,0)
     Assert ($model.TextModel -eq 'mock') 'Shared model binding'
     $mode = Find-Control $panel ([Windows.Controls.ComboBox]) '語りの一括生成対象'
-    $batch = Find-Control $panel ([Windows.Controls.Button]) 'この交流の空欄を一括生成・再開'
+    $previewButton = Find-Control $panel ([Windows.Controls.Button]) '参考文と対象を事前確認'
+    Assert ($previewButton.Tag -eq 'Narration') 'Reference batch entry'
+    $batch = Find-Control $panel ([Windows.Controls.Button]) '参考文なしで一括生成・再開（全空欄）'
     Assert ($mode.SelectedValue -eq 'both' -and $batch.Command -eq $model.GenerateNarrationBatch -and $model.NarrationScope -match '残り 288 案') 'Batch controls'
     $mode.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,0)
     Assert ($model.NarrationMode -eq 'before' -and $model.NarrationScope -match '残り 144 案') 'Before scope'
