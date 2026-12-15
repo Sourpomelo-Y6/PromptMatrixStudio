@@ -134,8 +134,28 @@ namespace PromptMatrixStudio.Services
             record?.Capture("LLM応答原文", body);
             if (string.IsNullOrWhiteSpace(body))
                 throw new TextGenerationException("空欄", "LLM応答の本文が空です。");
-            return JsonSerializer.Deserialize<TextResponse>(body,
+            return JsonSerializer.Deserialize<TextResponse>(UnwrapJsonBlock(body),
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        }
+
+        private static string UnwrapJsonBlock(string body)
+        {
+            const string fence = "```";
+            var text = body.Trim();
+            if (text.Length < 2 * fence.Length || !text.StartsWith(fence, StringComparison.Ordinal)
+                || !text.EndsWith(fence, StringComparison.Ordinal)) return body;
+
+            // Keep the original line numbers in JSON errors. Never extract a fragment from prose.
+            int start = body.Length - body.TrimStart().Length;
+            int end = start + text.Length - fence.Length;
+            int tagStart = start + fence.Length;
+            while (tagStart < end && char.IsWhiteSpace(body[tagStart])) tagStart++;
+            int prefixEnd = body.AsSpan(tagStart, end - tagStart).StartsWith("json", StringComparison.OrdinalIgnoreCase)
+                ? tagStart + 4 : start + fence.Length;
+            var chars = body.ToCharArray();
+            for (int i = start; i < prefixEnd; i++)
+                if (!char.IsWhiteSpace(chars[i])) chars[i] = ' ';
+            return new string(chars, 0, end);
         }
 
         private sealed class TextResponse

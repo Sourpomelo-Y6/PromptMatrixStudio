@@ -833,6 +833,55 @@ try {
         Assert (!$editor.ReferenceOptions($slots[0]).Count -and $model.NarrationEditors[$side].ReferenceSummary -match '参考なし') 'Reset on cell switch'
     }
     'Narration reference checks passed'
+
+    function Send-RawMessage($content) {
+        $context = Wait-ResponseTask ($listener.GetContextAsync())
+        $envelope = @{choices=@(@{message=@{content=$content}})} | ConvertTo-Json -Depth 5
+        $context.Response.Close([Text.Encoding]::UTF8.GetBytes($envelope), $false)
+    }
+    $vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new((Join-Path $dir 'markdown/characters.json'))
+    foreach ($role in 'employee','customer') {
+        $vm.AddCharacter.Execute($null)
+        $vm.SelectedCharacter.Name = $role
+        $vm.SelectedCharacter.StudioRole = $role
+    }
+    $vm.SelectedCharacter = $vm.Characters[0]
+    $vm.InteractionList.AddInteraction.Execute($null)
+    $vm.InteractionList.SelectedInteraction.Name = 'Markdown'
+    $model = $vm.InteractionText
+    $model.TextServer = $url
+    $model.TextModel = 'mock'
+    $fence = '```'
+    $json = '{"EmployeeDialogue":"ありがとうございます。"}'
+    $wrapped = "  ${fence}json`r`n$json`r`n$fence  "
+    $task = $model.GenerateDraftsAsync()
+    Send-RawMessage $wrapped
+    Send-RawMessage ('```JSON {"EmployeeDialogue":"inline"} ```')
+    Send-RawMessage ('```{"EmployeeDialogue":"inside ``` text"}```')
+    Wait-ResponseTask $task
+    Assert (($model.Current.TextDrafts.EmployeeDialogue -join ',') -ceq 'ありがとうございます。,inline,inside ``` text') 'Parse JSON fences without changing text'
+    Assert ($vm.ResponseHistory.Items.GetItemAt(2).Raw -ceq $wrapped) 'Keep untouched Markdown in history'
+    $model.ClearDrafts.Execute($null)
+    $task = $model.GenerateDraftsAsync()
+    Send-RawMessage ("intro $wrapped")
+    Send-RawMessage ("$wrapped`n$wrapped")
+    Send-RawMessage ("${fence}json`n{bad}`n$fence")
+    Wait-ResponseTask $task
+    Assert ($model.EmployeeReport.Summary -match '失敗 3件' -and $model.EmployeeReport.Rows[2].Description -match '行 2' -and $model.DraftSummary -match '0/3案') 'Reject prose, multiple blocks and invalid JSON with original line numbers'
+    $task = $vm.PartnerDialogue.GenerateAsync()
+    Send-RawMessage '```json {"PartnerDialogue":"hello"} ```'
+    Send-RawMessage '```json {"PartnerDialogue":"hello"} ```'
+    Send-RawMessage '```json {"EmployeeDialogue":"wrong"} ```'
+    Wait-ResponseTask $task
+    Assert ($vm.PartnerDialogue.Current.Drafts[0].Text -eq 'hello' -and $vm.PartnerDialogue.Report.Rows[1].Description -match '重複' -and $vm.PartnerDialogue.Report.Rows[2].Description -match '必要項目なし') 'Keep partner field and duplicate checks'
+    $task = $model.GenerateNarrationBatchAsync()
+    Send-RawMessage '```json {"Narration":"うなずいた。"} ```'
+    $pending = Wait-ResponseTask ($listener.GetContextAsync())
+    $model.StopGeneration.Execute($null)
+    Wait-ResponseTask $task
+    $pending.Response.Abort()
+    Assert ($model.Current.BeforeSpeech.Drafts[0].Text -eq 'うなずいた。') 'Accept fenced narration in batch'
+    'Markdown JSON checks passed'
 } finally {
     $listener.Close()
 }
