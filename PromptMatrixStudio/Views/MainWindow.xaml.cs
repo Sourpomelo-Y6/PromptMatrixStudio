@@ -19,6 +19,16 @@ namespace PromptMatrixStudio.Views
     /// </summary>
     public partial class MainWindow : Window
     {
+        private void PreviewBatchReferences(object sender, RoutedEventArgs e)
+        {
+            var model = (ViewModels.MainWindowModel)DataContext;
+            var mode = ((Button)sender).Tag as string;
+            var previews = mode == "Partner" ? model.PartnerDialogue.PreviewBatchReferences()
+                : model.InteractionText.PreviewBatchReferences(mode == "Narration");
+            if (previews.Length > 0)
+                new BatchReferenceWindow(previews) { Owner = this }.ShowDialog();
+        }
+
         private void CopyResponseDetails(object sender, RoutedEventArgs e)
         {
             if (ResponseRows.SelectedItem is not Models.ResponseRecord record) return;

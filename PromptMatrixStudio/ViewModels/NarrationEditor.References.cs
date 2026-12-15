@@ -7,8 +7,8 @@ namespace PromptMatrixStudio.ViewModels
     {
         private readonly InteractionTextModel owner;
         private DialogueReference employeeLine;
-        private readonly DialogueReference beforeStyle = new("地の文の文体", "文の長さや語彙、視点だけを参考にし、人物や出来事を引き継がない。");
-        private readonly DialogueReference afterStyle = new("描写文の文体", "描写の調子やリズムだけを参考にし、人物や出来事を引き継がない。");
+        private readonly DialogueReference beforeStyle = new("地の文の文体", "文の長さや語彙、視点だけを参考にし、人物や出来事を引き継がない。", sharedSample: true);
+        private readonly DialogueReference afterStyle = new("描写文の文体", "描写の調子やリズムだけを参考にし、人物や出来事を引き継がない。", sharedSample: true);
         private readonly DialogueReference partnerLine = new("相手の発言", "従業員が発言する前の会話の流れを踏まえ、相手を特定しない。");
         public DialogueReference[] References { get; private set; }
         public string ReferenceHeading => "文体の見本";

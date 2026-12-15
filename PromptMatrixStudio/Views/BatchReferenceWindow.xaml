@@ -1,0 +1,63 @@
+<Window x:Class="PromptMatrixStudio.Views.BatchReferenceWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="一括生成の参考文と対象を確認" Width="1040" Height="760" MinWidth="720" MinHeight="550"
+        WindowStartupLocation="CenterOwner">
+    <DockPanel Margin="16">
+        <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,10"
+                   Text="事前確認専用です。ここでの設定は閉じると解除され、現在の一括生成には適用されません。"/>
+        <Button DockPanel.Dock="Bottom" Content="閉じる" IsCancel="True" HorizontalAlignment="Right" Padding="22,6" Margin="0,10,0,0"/>
+        <TabControl ItemsSource="{Binding}" SelectedIndex="0">
+            <TabControl.ItemTemplate>
+                <DataTemplate><TextBlock Text="{Binding Title}"/></DataTemplate>
+            </TabControl.ItemTemplate>
+            <TabControl.ContentTemplate>
+                <DataTemplate>
+                    <Grid Margin="12">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <StackPanel>
+                            <TextBlock TextWrapping="Wrap" Text="共通の見本は全セルで使います。セル別の参考文は人物・交流・採用案を選び、同じ行動と反応で照合します。"/>
+                            <ItemsControl ItemsSource="{Binding Slots}" Margin="0,8">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,2">
+                                            <TextBlock Width="190" VerticalAlignment="Center" Text="{Binding Label}"/>
+                                            <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+                                                      DisplayMemberPath="Label" AutomationProperties.Name="{Binding Label}"
+                                                      ToolTip="{Binding Selected.Label}" MaxDropDownHeight="280"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <CheckBox Content="指定した参考文が不足するセルも参考なしで生成する（オフなら保留）"
+                                      IsChecked="{Binding AllowMissing}" Margin="0,4"/>
+                            <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" Margin="0,8" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <Grid Grid.Row="1">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="5*"/>
+                                <ColumnDefinition Width="6*"/>
+                            </Grid.ColumnDefinitions>
+                            <DataGrid x:Name="Rows" ItemsSource="{Binding Rows}" AutoGenerateColumns="False"
+                                      IsReadOnly="True" SelectionMode="Single" CanUserSortColumns="False"
+                                      IsSynchronizedWithCurrentItem="True" AutomationProperties.Name="不足セル">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="行動 × 反応" Binding="{Binding Cell}" Width="*"/>
+                                    <DataGridTextColumn Header="不足案" Binding="{Binding Missing}" Width="65"/>
+                                    <DataGridTextColumn Header="判定" Binding="{Binding Status}" Width="95"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <GroupBox Grid.Column="1" Header="選択セルの参考文・不足理由" Margin="10,0,0,0">
+                                <TextBox Text="{Binding SelectedItem.Detail, ElementName=Rows, Mode=OneWay}" IsReadOnly="True"
+                                         VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" Padding="8"/>
+                            </GroupBox>
+                        </Grid>
+                    </Grid>
+                </DataTemplate>
+            </TabControl.ContentTemplate>
+        </TabControl>
+    </DockPanel>
+</Window>

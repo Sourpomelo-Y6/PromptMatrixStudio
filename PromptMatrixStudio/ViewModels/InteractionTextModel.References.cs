@@ -9,7 +9,11 @@ using System.Windows.Input;
 namespace PromptMatrixStudio.ViewModels
 {
     public sealed record ReferenceLine(string PersonId, string InteractionId, string ActionId,
-        string ReactionId, string Source, string Text, bool SameScene);
+        string ReactionId, string Source, string Text, bool SameScene)
+    {
+        internal string AdoptedSource { get; init; }
+        internal int AdoptedNumber { get; init; }
+    }
 
     public sealed class DialogueReference : ObservableObject
     {
@@ -18,10 +22,13 @@ namespace PromptMatrixStudio.ViewModels
         public ReferenceLine Selected { get; private set; }
         public ICommand Clear { get; }
 
-        internal DialogueReference(string label, string instruction)
+        internal bool SharedSample { get; }
+
+        internal DialogueReference(string label, string instruction, bool sharedSample = false)
         {
             Label = label;
             Instruction = instruction;
+            SharedSample = sharedSample;
             Clear = new RelayCommand(() => Select(null), () => Selected != null);
         }
 
@@ -81,7 +88,7 @@ namespace PromptMatrixStudio.ViewModels
     {
         public string ReferenceHeading => "話し方と発言内容";
         private CellText referenceTarget;
-        private readonly DialogueReference voice = new("口調の見本", "本人の一人称・語尾・敬語だけを参考にし、出来事は引き継がない。");
+        private readonly DialogueReference voice = new("口調の見本", "本人の一人称・語尾・敬語だけを参考にし、出来事は引き継がない。", sharedSample: true);
         private readonly DialogueReference response = new("応じ方の見本", "別の従業員の応じ方を本人の性格・口調で言い換える。");
         private readonly DialogueReference partner = new("相手の発言", "相手の発言に自然に応じる。");
         private readonly DialogueReference before = new("地の文", "発言直前の仕草や感情に合わせる。");
@@ -120,7 +127,7 @@ namespace PromptMatrixStudio.ViewModels
             {
                 bool same = interaction == owner.InteractionList.SelectedInteraction && cell.Action.Id == target.Action.Id
                     && cell.Reaction.Id == target.Reaction.Id;
-                void Add(string kind, IEnumerable<string> values)
+                void Add(string kind, IEnumerable<string> values, bool adopted = false)
                 {
                     int number = 0;
                     foreach (var text in values)
@@ -131,7 +138,11 @@ namespace PromptMatrixStudio.ViewModels
                             person.PartnerRole == Character.PlayerRole ? "プレイヤー" : "従業員";
                         var source = $"{role}・{person.Name} ／ {interaction.Name} ／ {cell.Label} ／ {kind} {number}案目";
                         lines.Add(new ReferenceLine(person.Id, interaction.Id, cell.Action.Id, cell.Reaction.Id,
-                            source, text.Trim(), same));
+                            source, text.Trim(), same)
+                        {
+                            AdoptedSource = adopted ? $"{role}・{person.Name} ／ {interaction.Name}" : null,
+                            AdoptedNumber = adopted ? number : 0
+                        });
                     }
                 }
 
@@ -139,7 +150,7 @@ namespace PromptMatrixStudio.ViewModels
                 {
                     var row = owner.PartnerDialogue.FindReferenceSource(person.Id, interaction.Id, cell);
                     if (row == null) continue;
-                    Add("採用済み", row.Adopted);
+                    Add("採用済み", row.Adopted, adopted: true);
                     Add("候補", row.Drafts.Select(d => d.Text));
                     continue;
                 }
@@ -147,13 +158,13 @@ namespace PromptMatrixStudio.ViewModels
                 if (kind == ReferenceKind.Before || kind == ReferenceKind.After)
                 {
                     var narration = kind == ReferenceKind.Before ? entry.BeforeSpeech : entry.AfterSpeech;
-                    Add("採用済み", narration.Adopted);
+                    Add("採用済み", narration.Adopted, adopted: true);
                     Add("候補", narration.Drafts.Select(d => d.Text));
                     continue;
                 }
                 if (entry.Adoption is AdoptedScene scene)
                     Add("採用済み", new[] { scene.Dialogue }.Concat(
-                        (scene.AdditionalText ?? Array.Empty<SceneTextDraft>()).Select(d => d.EmployeeDialogue)));
+                        (scene.AdditionalText ?? Array.Empty<SceneTextDraft>()).Select(d => d.EmployeeDialogue)), adopted: true);
                 Add("パターン", entry.Dialogues.Select(d => d.Text));
                 Add("候補", entry.TextDrafts.Select(d => d.EmployeeDialogue));
             }

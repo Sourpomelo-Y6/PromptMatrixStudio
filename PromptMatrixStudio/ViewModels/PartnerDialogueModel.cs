@@ -50,9 +50,11 @@ namespace PromptMatrixStudio.ViewModels
         public string BatchScope => Current == null ? "" :
             $"{SelectedPartner.Name} / {owner.InteractionList.SelectedInteraction.Name}　対象 {owner.Matrix.Cells.Count} セル・残り {MissingCount()} 案";
 
-        private int MissingCount() => owner.Matrix.Cells.Sum(cell =>
+        private int MissingCount() => owner.Matrix.Cells.Sum(MissingForCell);
+
+        private int MissingForCell(MatrixCell cell) =>
             entries.TryGetValue((Current.PartnerId, Current.InteractionId, cell.Action.Id, cell.Reaction.Id), out var row)
-                ? row.Drafts.Count(d => string.IsNullOrWhiteSpace(d.Text)) : 3);
+                ? row.Drafts.Count(d => string.IsNullOrWhiteSpace(d.Text)) : 3;
 
         public PartnerDialogueModel(MainWindowModel owner, string path)
         {
