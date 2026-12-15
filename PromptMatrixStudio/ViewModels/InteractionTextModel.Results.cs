@@ -7,13 +7,13 @@ using System.Windows.Input;
 
 namespace PromptMatrixStudio.ViewModels
 {
-    public sealed class EmployeeAttempt
+    public sealed class GenerationAttempt
     {
         public Guid SessionId { get; }
         public bool Failed { get; }
         public string Description { get; }
 
-        internal EmployeeAttempt(ResponseRecord record, int attempt, int slot)
+        internal GenerationAttempt(ResponseRecord record, int attempt, int slot)
         {
             SessionId = record.SessionId;
             Failed = record.Failed;
@@ -23,44 +23,89 @@ namespace PromptMatrixStudio.ViewModels
         }
     }
 
-    public partial class InteractionTextModel
+    public sealed class GenerationReport : ObservableObject
     {
-        private CellText resultTarget;
-        private bool resultBatch;
-        private EmployeeAttempt[] results = Array.Empty<EmployeeAttempt>();
-        private bool SameTarget => EmployeeCell != null && resultTarget != null &&
-            (resultBatch ? EmployeeCell.CharacterId == resultTarget.CharacterId &&
-                EmployeeCell.InteractionId == resultTarget.InteractionId : EmployeeCell == resultTarget);
+        private GenerationAttempt[] rows = Array.Empty<GenerationAttempt>();
+        private Func<bool> matches;
+        private ICommand retry;
+        private object parameter;
 
-        public EmployeeAttempt[] GenerationResults => SameTarget ? results : Array.Empty<EmployeeAttempt>();
-        public string ResultSummary { get; private set; }
-        public string RetryLabel => resultBatch ? "この交流の不足分を一括生成" : "不足分を再生成";
-        public ICommand RetryGeneration { get; private set; }
+        public GenerationAttempt[] Rows => matches?.Invoke() == true ? rows : Array.Empty<GenerationAttempt>();
+        public string Summary { get; private set; }
+        public string RetryLabel { get; private set; }
+        public ICommand Retry { get; }
 
-        private void InitializeResults()
+        public GenerationReport()
         {
-            RetryGeneration = new RelayCommand(async () =>
+            Retry = new RelayCommand(() =>
             {
-                if (RetryGeneration.CanExecute(null)) await GenerateAsync(resultBatch);
-            }, () => SameTarget && results.Length > 0 &&
-                (resultBatch ? GenerateBatch : GenerateDrafts).CanExecute(null));
+                if (CanRetry()) retry.Execute(parameter);
+            }, CanRetry);
         }
 
-        private void ShowResults(CellText target, bool batch, List<(ResponseRecord record, int attempt, int slot)> attempts)
+        private bool CanRetry() => Rows.Length > 0 && retry.CanExecute(parameter);
+
+        internal void Refresh()
         {
-            resultTarget = target;
-            resultBatch = batch;
-            results = attempts.Select(a => new EmployeeAttempt(a.record, a.attempt, a.slot)).ToArray();
-            if (batch) results = results.OrderByDescending(a => a.Failed).ToArray();
-            var successes = attempts.Count(a => a.slot > 0);
-            var failures = results.Count(a => a.Failed);
-            var stopped = results.Length - successes - failures;
-            ResultSummary = $"直近の{(batch ? "一括" : "単一セル")}生成　成功 {successes}案・失敗 {failures}件"
-                + (stopped > 0 ? $"・中断 {stopped}件" : "");
-            OnPropertyChanged(nameof(ResultSummary));
-            OnPropertyChanged(nameof(RetryLabel));
-            OnPropertyChanged(nameof(GenerationResults));
+            OnPropertyChanged(nameof(Rows));
             CommandManager.InvalidateRequerySuggested();
+        }
+
+        internal Run Start(bool batch, Func<bool> sameTarget, ICommand command, object argument = null)
+        {
+            matches = sameTarget;
+            retry = command;
+            parameter = argument;
+            rows = Array.Empty<GenerationAttempt>();
+            Refresh();
+            return new Run(this, batch);
+        }
+
+        // ResponseRecord finalizes cancellation and transport errors on disposal.
+        // Read the results after all requests have finished, including early exits.
+        internal sealed class Run : IDisposable
+        {
+            private readonly GenerationReport report;
+            private readonly bool batch;
+            private readonly List<(ResponseRecord record, int attempt, int slot)> attempts = new();
+
+            internal Run(GenerationReport report, bool batch)
+            {
+                this.report = report;
+                this.batch = batch;
+            }
+
+            internal void Track(ResponseRecord record, int attempt, int slot = 0) =>
+                attempts.Add((record, attempt, slot));
+
+            internal void SetAddedSlot(int slot)
+            {
+                var last = attempts[^1];
+                attempts[^1] = (last.record, last.attempt, slot);
+            }
+
+            public void Dispose()
+            {
+                var results = attempts.Select(a => new GenerationAttempt(a.record, a.attempt,
+                    a.record.Result == "候補追加成功" ? a.slot : 0)).ToArray();
+                report.rows = batch ? results.OrderByDescending(a => a.Failed).ToArray() : results;
+                var failures = results.Count(a => a.Failed);
+                var stopped = attempts.Count(a => a.record.Result == "中断");
+                var successes = results.Length - failures - stopped;
+                report.Summary = $"直近の{(batch ? "一括" : "単一セル")}生成　成功 {successes}案・失敗 {failures}件"
+                    + (stopped > 0 ? $"・中断 {stopped}件" : "");
+                report.RetryLabel = batch ? "この交流の不足分を一括生成" : "不足分を再生成";
+                report.OnPropertyChanged(nameof(Summary));
+                report.OnPropertyChanged(nameof(RetryLabel));
+                report.Refresh();
+            }
+        }
+
+        internal static string CountLabel(DialoguePattern[] drafts)
+        {
+            if (drafts == null) return "";
+            int filled = drafts.Count(d => !string.IsNullOrWhiteSpace(d.Text));
+            return $"入力済み {filled}/{drafts.Length}案・残り{drafts.Length - filled}案";
         }
     }
 }

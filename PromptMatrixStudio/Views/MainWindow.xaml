@@ -46,6 +46,64 @@
                 </StackPanel>
             </Expander>
         </DataTemplate>
+        <DataTemplate x:Key="GenerationReportTemplate">
+            <StackPanel>
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Rows.Length}" Value="0">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <WrapPanel Margin="0,2,0,6">
+                    <TextBlock Text="{Binding Summary}" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                    <Button Content="{Binding RetryLabel}" Command="{Binding Retry}" Padding="10,4" Margin="12,0,0,0"/>
+                </WrapPanel>
+                <ListBox AutomationProperties.Name="生成結果一覧" ItemsSource="{Binding Rows}" MaxHeight="180"
+                         HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel Margin="4,2">
+                                <Button DockPanel.Dock="Right" Content="失敗した応答を確認" Click="OpenGenerationFailure" Padding="10,4" Margin="8,0,0,0">
+                                    <Button.Style>
+                                        <Style TargetType="Button">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Failed}" Value="False">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                                <TextBlock Text="{Binding Description}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate x:Key="DraftLabel">
+            <StackPanel Width="76" VerticalAlignment="Center">
+                <TextBlock FontWeight="SemiBold">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Text" Value="第1案"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding (ItemsControl.AlternationIndex), RelativeSource={RelativeSource AncestorType=ContentPresenter, AncestorLevel=2}}" Value="1">
+                                    <Setter Property="Text" Value="第2案"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding (ItemsControl.AlternationIndex), RelativeSource={RelativeSource AncestorType=ContentPresenter, AncestorLevel=2}}" Value="2">
+                                    <Setter Property="Text" Value="第3案"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <TextBlock Text="{Binding Status}"/>
+            </StackPanel>
+        </DataTemplate>
     </Window.Resources>
     <DockPanel Background="{DynamicResource WindowBrush}">
         <Menu DockPanel.Dock="Top">
@@ -316,42 +374,7 @@
                                         <Button Content="この交流の従業員セリフを一括生成・再開" Command="{Binding InteractionText.GenerateBatch}" Padding="12,6"/>
                                     </WrapPanel>
                                     <TextBlock Text="{Binding InteractionText.GenerationMessage}" TextWrapping="Wrap" Margin="0,6,0,6"/>
-                                    <StackPanel>
-                                        <StackPanel.Style>
-                                            <Style TargetType="StackPanel">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding InteractionText.GenerationResults.Length}" Value="0">
-                                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </StackPanel.Style>
-                                        <WrapPanel Margin="0,2,0,6">
-                                            <TextBlock Text="{Binding InteractionText.ResultSummary}" VerticalAlignment="Center" FontWeight="SemiBold"/>
-                                            <Button Content="{Binding InteractionText.RetryLabel}" Command="{Binding InteractionText.RetryGeneration}" Padding="10,4" Margin="12,0,0,0"/>
-                                        </WrapPanel>
-                                        <ListBox x:Name="EmployeeResults" ItemsSource="{Binding InteractionText.GenerationResults}" MaxHeight="180"
-                                                 HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                                            <ListBox.ItemTemplate>
-                                                <DataTemplate>
-                                                    <DockPanel Margin="4,2">
-                                                        <Button DockPanel.Dock="Right" Content="失敗した応答を確認" Click="OpenEmployeeFailure" Padding="10,4" Margin="8,0,0,0">
-                                                            <Button.Style>
-                                                                <Style TargetType="Button">
-                                                                    <Style.Triggers>
-                                                                        <DataTrigger Binding="{Binding Failed}" Value="False">
-                                                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                                                        </DataTrigger>
-                                                                    </Style.Triggers>
-                                                                </Style>
-                                                            </Button.Style>
-                                                        </Button>
-                                                        <TextBlock Text="{Binding Description}" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                                                    </DockPanel>
-                                                </DataTemplate>
-                                            </ListBox.ItemTemplate>
-                                        </ListBox>
-                                    </StackPanel>
+                                    <ContentControl Content="{Binding InteractionText.EmployeeReport}" ContentTemplate="{StaticResource GenerationReportTemplate}"/>
                                     <Image Source="{Binding ImageGallery.Preview}" MaxHeight="160" HorizontalAlignment="Left" AutomationProperties.Name="生成画像一覧で選択した参照画像"/>
                                     <TextBlock Text="{Binding InteractionText.QueuedImageDraftLabel}" TextWrapping="Wrap" Margin="0,8,0,4"/>
                                     <Button Content="このセルの画像生成指定を解除" Command="{Binding InteractionText.UnqueueImageDraft}" HorizontalAlignment="Left" Padding="6,4"/>
@@ -490,11 +513,13 @@
                                     </ItemsControl>
                                 </StackPanel>
                             </Expander>
-                            <TextBlock Text="候補（最大3案）" FontSize="16" Margin="0,8"/>
-                            <ItemsControl ItemsSource="{Binding Current.Drafts}">
+                            <ContentControl Content="{Binding Report}" ContentTemplate="{StaticResource GenerationReportTemplate}"/>
+                            <TextBlock Text="{Binding DraftSummary}" FontSize="16" Margin="0,8"/>
+                            <ItemsControl AlternationCount="3" ItemsSource="{Binding Current.Drafts}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <DockPanel Margin="0,0,0,10">
+                                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource DraftLabel}"/>
                                             <Button DockPanel.Dock="Right" Content="この1案を採用" Padding="12,6" Margin="12,0,0,0" VerticalAlignment="Center"
                                                     Command="{Binding DataContext.AdoptOne, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"/>
                                             <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="72" Padding="6" AutomationProperties.Name="相手のセリフ候補"/>
@@ -588,76 +613,82 @@
                         </TextBlock.Style>
                     </TextBlock>
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
-                        <ItemsControl ItemsSource="{Binding InteractionText.NarrationEditors}">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <GroupBox Header="{Binding Title}" Padding="12" Margin="4">
-                                        <StackPanel>
-                                            <Expander Header="このセルの旧文章からコピー" Margin="0,0,0,10" AutomationProperties.Name="語りのコピー元"
-                                                      IsEnabled="{Binding DataContext.InteractionText.CanSelectNarrationMode, RelativeSource={RelativeSource AncestorType=Window}}">
-                                                <ItemsControl ItemsSource="{Binding LegacyLines}">
-                                                    <ItemsControl.Style>
-                                                        <Style TargetType="ItemsControl">
-                                                            <Style.Triggers>
-                                                                <Trigger Property="HasItems" Value="False">
-                                                                    <Setter Property="Template">
-                                                                        <Setter.Value>
-                                                                            <ControlTemplate TargetType="ItemsControl">
-                                                                                <TextBlock Text="コピーできる文章はありません。" Margin="0,6"/>
-                                                                            </ControlTemplate>
-                                                                        </Setter.Value>
-                                                                    </Setter>
-                                                                </Trigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </ItemsControl.Style>
+                        <StackPanel>
+                            <ContentControl Content="{Binding InteractionText.NarrationBatchReport}" ContentTemplate="{StaticResource GenerationReportTemplate}"/>
+                            <ItemsControl ItemsSource="{Binding InteractionText.NarrationEditors}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <GroupBox Header="{Binding Title}" Padding="12" Margin="4">
+                                            <StackPanel>
+                                                <Expander Header="このセルの旧文章からコピー" Margin="0,0,0,10" AutomationProperties.Name="語りのコピー元"
+                                                          IsEnabled="{Binding DataContext.InteractionText.CanSelectNarrationMode, RelativeSource={RelativeSource AncestorType=Window}}">
+                                                    <ItemsControl ItemsSource="{Binding LegacyLines}">
+                                                        <ItemsControl.Style>
+                                                            <Style TargetType="ItemsControl">
+                                                                <Style.Triggers>
+                                                                    <Trigger Property="HasItems" Value="False">
+                                                                        <Setter Property="Template">
+                                                                            <Setter.Value>
+                                                                                <ControlTemplate TargetType="ItemsControl">
+                                                                                    <TextBlock Text="コピーできる文章はありません。" Margin="0,6"/>
+                                                                                </ControlTemplate>
+                                                                            </Setter.Value>
+                                                                        </Setter>
+                                                                    </Trigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </ItemsControl.Style>
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <DockPanel Margin="0,6">
+                                                                    <TextBlock Text="{Binding Source}" Width="86" VerticalAlignment="Center"/>
+                                                                    <Button DockPanel.Dock="Right" Content="候補にコピー" Padding="8,4" Margin="8,0,0,0"
+                                                                            Command="{Binding DataContext.CopyLegacy, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                                            CommandParameter="{Binding}"/>
+                                                                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                                                </DockPanel>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </Expander>
+                                                <Button Content="この欄の空欄を生成" HorizontalAlignment="Left" Padding="10,5" Margin="0,0,0,8"
+                                                        Command="{Binding DataContext.InteractionText.GenerateNarration, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="{Binding}"/>
+                                                <ContentControl Content="{Binding Report}" ContentTemplate="{StaticResource GenerationReportTemplate}"/>
+                                                <TextBlock Text="{Binding DraftSummary}" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                                <ItemsControl AlternationCount="3" ItemsSource="{Binding Drafts}">
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate>
-                                                            <DockPanel Margin="0,6">
-                                                                <TextBlock Text="{Binding Source}" Width="86" VerticalAlignment="Center"/>
-                                                                <Button DockPanel.Dock="Right" Content="候補にコピー" Padding="8,4" Margin="8,0,0,0"
-                                                                        Command="{Binding DataContext.CopyLegacy, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                                                        CommandParameter="{Binding}"/>
-                                                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                                            <DockPanel Margin="0,0,0,10">
+                                                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource DraftLabel}"/>
+                                                                <Button DockPanel.Dock="Right" Content="この1案を採用" VerticalAlignment="Center" Padding="8,5" Margin="8,0,0,0"
+                                                                        Command="{Binding DataContext.AdoptOne, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"/>
+                                                                <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True"
+                                                                         MinHeight="88" Padding="6" AutomationProperties.Name="語りの候補"/>
                                                             </DockPanel>
                                                         </DataTemplate>
                                                     </ItemsControl.ItemTemplate>
                                                 </ItemsControl>
-                                            </Expander>
-                                            <Button Content="この欄の空欄を生成" HorizontalAlignment="Left" Padding="10,5" Margin="0,0,0,8"
-                                                    Command="{Binding DataContext.InteractionText.GenerateNarration, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                    CommandParameter="{Binding}"/>
-                                            <ItemsControl ItemsSource="{Binding Drafts}">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <DockPanel Margin="0,0,0,10">
-                                                            <Button DockPanel.Dock="Right" Content="この1案を採用" VerticalAlignment="Center" Padding="8,5" Margin="8,0,0,0"
-                                                                    Command="{Binding DataContext.AdoptOne, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"/>
-                                                            <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True"
-                                                                     MinHeight="88" Padding="6" AutomationProperties.Name="語りの候補"/>
-                                                        </DockPanel>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                            <WrapPanel>
-                                                <Button Content="3案まとめて採用" Command="{Binding AdoptThree}" Padding="10,5"/>
-                                                <Button Content="採用を解除" Command="{Binding ClearAdoption}" Margin="8,0" Padding="10,5"/>
-                                            </WrapPanel>
-                                            <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Margin="0,6"/>
-                                            <TextBlock Text="{Binding Adopted.Length, StringFormat=採用済み {0} 案}" FontSize="16"/>
-                                            <ItemsControl ItemsSource="{Binding Adopted}">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,8,0,0"/></DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </StackPanel>
-                                    </GroupBox>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                                                <WrapPanel>
+                                                    <Button Content="3案まとめて採用" Command="{Binding AdoptThree}" Padding="10,5"/>
+                                                    <Button Content="採用を解除" Command="{Binding ClearAdoption}" Margin="8,0" Padding="10,5"/>
+                                                </WrapPanel>
+                                                <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Margin="0,6"/>
+                                                <TextBlock Text="{Binding Adopted.Length, StringFormat=採用済み {0} 案}" FontSize="16"/>
+                                                <ItemsControl ItemsSource="{Binding Adopted}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,8,0,0"/></DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
+                                        </GroupBox>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
                     </ScrollViewer>
                 </DockPanel>
             </TabItem>

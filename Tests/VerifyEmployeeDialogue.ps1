@@ -16,11 +16,53 @@ function Wait-ResponseTask($task) {
     }
     $task.GetAwaiter().GetResult()
 }
+function Find-ReportList($root,$report) {
+    if ($root -is [Windows.Controls.ListBox] -and $root.DataContext -eq $report) { return $root }
+    for ($i=0; $i -lt [Windows.Media.VisualTreeHelper]::GetChildrenCount($root); $i++) {
+        $found = Find-ReportList ([Windows.Media.VisualTreeHelper]::GetChild($root,$i)) $report
+        if ($found) { return $found }
+    }
+}
 function Find-FailureButton($root) {
     if ($root -is [Windows.Controls.Button] -and $root.Content -eq '失敗した応答を確認') { return $root }
     for ($i=0; $i -lt [Windows.Media.VisualTreeHelper]::GetChildrenCount($root); $i++) {
         $found = Find-FailureButton ([Windows.Media.VisualTreeHelper]::GetChild($root,$i))
         if ($found) { return $found }
+    }
+}
+function Find-TextLabel($root,$label) {
+    if ($root -is [Windows.Controls.TextBlock] -and $root.Text -eq $label) { return $true }
+    for ($i=0; $i -lt [Windows.Media.VisualTreeHelper]::GetChildrenCount($root); $i++) {
+        if (Find-TextLabel ([Windows.Media.VisualTreeHelper]::GetChild($root,$i)) $label) { return $true }
+    }
+    return $false
+}
+function Test-ReportLink($tab,$report,$index,$summary) {
+    $window = [PromptMatrixStudio.Views.MainWindow]::new($vm)
+    try {
+        $panel = $window.Content
+        $window.FindName($tab).IsSelected = $true
+        $panel.Measure([Windows.Size]::new(1450,1100))
+        $panel.Arrange([Windows.Rect]::new(0,0,1450,1100))
+        $panel.UpdateLayout()
+        $dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::ApplicationIdle)
+        Assert (Find-TextLabel $panel $summary) "Live count in $tab"
+        foreach ($label in '第1案','第2案','第3案','入力済み','未生成') {
+            Assert (Find-TextLabel $panel $label) "$tab shows $label"
+        }
+        $list = Find-ReportList $panel $report
+        $button = Find-FailureButton ($list.ItemContainerGenerator.ContainerFromIndex($index))
+        $button.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+        $dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::ApplicationIdle)
+        $selected = $vm.ResponseHistory.Selected
+        Assert ($window.FindName('HistoryTab').IsSelected -and $selected.SessionId -eq $report.Rows[$index].SessionId -and $window.FindName('ResponseRaw').Text -ceq $selected.Raw) "$tab opens exact failure"
+    } finally { $window.Close() }
+}
+function Wait-Report($report) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while (!$report.Rows.Count) {
+        $dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::Background)
+        Assert ($timer.Elapsed.TotalSeconds -lt 8) 'Retry timeout'
     }
 }
 function Send-Dialogue($line, $expected) {
@@ -92,7 +134,7 @@ try {
     $history = $vm.ResponseHistory
     Assert ($history.Items.Count -eq 2 -and $history.Items.GetItemAt(0).Raw -eq 'bad envelope' -and $history.Items.GetItemAt(0).Source -eq 'API応答本文') 'Envelope'
     Assert ($history.Items.GetItemAt(1).Raw -ceq $broken -and $history.Items.GetItemAt(1).Result -eq 'JSON解析失敗' -and $history.Items.GetItemAt(1).Reason) 'Broken JSON'
-    Assert ($model.ResultSummary -match '成功 0案・失敗 2件' -and $model.GenerationResults[0].Description -match '1回目.*JSON解析失敗') 'Show both failures'
+    Assert ($model.EmployeeReport.Summary -match '成功 0案・失敗 2件' -and $model.EmployeeReport.Rows[0].Description -match '1回目.*JSON解析失敗') 'Show both failures'
     $window = [PromptMatrixStudio.Views.MainWindow]::new($vm)
     try {
         $panel = $window.Content
@@ -103,9 +145,9 @@ try {
             $panel.Arrange([Windows.Rect]::new(0,0,1450,1100))
             $panel.UpdateLayout()
             $dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::ApplicationIdle)
-            $results = $window.FindName('EmployeeResults')
+            $results = Find-ReportList $panel $model.EmployeeReport
             $button = Find-FailureButton ($results.ItemContainerGenerator.ContainerFromIndex($i))
-            Assert ($button.DataContext -eq $model.GenerationResults[$i]) 'Failure button binding'
+            Assert ($button.DataContext -eq $model.EmployeeReport.Rows[$i]) 'Failure button binding'
             $button.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
             $panel.UpdateLayout()
             $dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::ApplicationIdle)
@@ -113,19 +155,19 @@ try {
             Assert ($window.FindName('ResponseRaw').Text -ceq @($broken,'bad envelope')[$i] -and $history.FailuresOnly) 'Raw response and filter'
         }
     } finally { $window.Close(); $history.FailuresOnly = $false }
-    Assert ($model.RetryGeneration.CanExecute($null)) 'Retry available after parse failure'
+    Assert ($model.EmployeeReport.Retry.CanExecute($null)) 'Retry available after parse failure'
     $task = $model.GenerateDraftsAsync()
     Send-Dialogue ' first ' 'first'
     Send-Dialogue ' ' 'first'
     Wait-ResponseTask $task
-    Assert ($model.GenerationResults[0].Description -match '重複' -and $model.GenerationResults[1].Description -match '空欄') 'Separate duplicate and blank'
+    Assert ($model.EmployeeReport.Rows[0].Description -match '重複' -and $model.EmployeeReport.Rows[1].Description -match '空欄') 'Separate duplicate and blank'
     Assert (!$cell.TextDrafts[1].EmployeeDialogue -and $cell.TextDrafts.Count -eq 2) 'Duplicate and blank'
     $task = $model.GenerateDraftsAsync()
     Send-Dialogue 'second' 'first'
     Send-Dialogue 'third' 'second'
     Wait-ResponseTask $task
     Assert ($cell.TextDrafts.Count -eq 3 -and $cell.TextDrafts[1].Id -eq $blank.Id -and $cell.TextDrafts[1].Narration -eq 'PRIVATE' -and $cell.TextDrafts[1].ImagePrompt -eq 'tag') 'Fill existing slot'
-    Assert ($model.GenerationResults[0].Description -match '第2案に追加' -and $model.GenerationResults[1].Description -match '第3案に追加' -and !$model.RetryGeneration.CanExecute($null)) 'Show actual slots and stop retry when full'
+    Assert ($model.EmployeeReport.Rows[0].Description -match '第2案に追加' -and $model.EmployeeReport.Rows[1].Description -match '第3案に追加' -and !$model.EmployeeReport.Retry.CanExecute($null)) 'Show actual slots and stop retry when full'
     Assert ($history.Items.Count -eq 6 -and $history.Items.GetItemAt(0).Result -eq '候補追加成功' -and $history.Items.GetItemAt(0).Model -eq 'mock') 'History results'
     $window = [PromptMatrixStudio.Views.MainWindow]::new($vm)
     try {
@@ -169,7 +211,7 @@ try {
     Wait-ResponseTask $task
     $pending.Response.Abort()
     Assert ($model.GenerationMessage -match '中断') 'Stop batch'
-    Assert ($model.ResultSummary -match '一括生成.*成功 1案・失敗 1件・中断 1件' -and $model.GenerationResults[0].Description -match '重複' -and $model.RetryLabel -match '一括') 'Separate failed batch attempts and cancellations'
+    Assert ($model.EmployeeReport.Summary -match '一括生成.*成功 1案・失敗 1件・中断 1件' -and $model.EmployeeReport.Rows[0].Description -match '重複' -and $model.EmployeeReport.RetryLabel -match '一括') 'Separate failed batch attempts and cancellations'
     $vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
     $model = $vm.InteractionText
     $model.TextServer = $url
@@ -223,10 +265,13 @@ try {
     Send-Narration '発言直前' 'manual' 'adopted-before'
     Wait-ResponseTask $task
     Assert (!$before.Drafts[1].Text -and !$before.Drafts[2].Text) 'Reject adopted and draft duplicates'
-    $task = $model.GenerateNarrationAsync($before)
+    Assert ($before.Report.Summary -match '失敗 2件' -and $before.Report.Rows[0].Description -match '重複' -and !$after.Report.Rows.Count) 'Independent narration reports'
+    Test-ReportLink 'NarrationTab' $before.Report 0 '入力済み 1/3案・残り2案'
+    $before.Report.Retry.Execute($null)
     Send-Narration '発言直前' 'before2' 'manual'
     Send-Narration '発言直前' 'before3' 'before2'
-    Wait-ResponseTask $task
+    Wait-Report $before.Report
+    Assert (!$before.Report.Retry.CanExecute($null) -and $before.DraftSummary -match '3/3案') 'Retry only before speech'
     Assert ($vm.ResponseHistory.Items.GetItemAt(0).Kind -eq '地の文') 'Before history'
     Assert (($before.Drafts.Text -join ',') -eq 'manual,before2,before3' -and $before.Adopted[0] -eq 'adopted-before') 'Preserve before adoption'
     Assert (!$model.GenerateNarration.CanExecute($before) -and !$after.Drafts[0].Text) 'Other side untouched'
@@ -235,6 +280,8 @@ try {
     Send-Narration '発言直後' ' ' '交流'
     Send-Narration '発言直後' 'after3' '交流'
     Wait-ResponseTask $task
+    Assert ($after.Report.Rows[0].Description -match '引用符による除外' -and $after.Report.Rows[1].Description -match '空欄' -and $after.Report.Rows[2].Description -match '第3案に追加' -and $before.Report.Summary -match '成功 2案') 'After report retains separate before result'
+    Test-ReportLink 'NarrationTab' $after.Report 1 '入力済み 1/3案・残り2案'
     Assert ($vm.ResponseHistory.Items.GetItemAt(0).Kind -eq '描写文' -and $vm.ResponseHistory.Items.GetItemAt(2).Reason -match '引用符') 'After history'
     Assert (!$after.Drafts[0].Text -and !$after.Drafts[1].Text -and $after.Drafts[2].Text -eq 'after3') 'Exclude quoted and empty responses'
     $task = $model.GenerateNarrationAsync($after)
@@ -274,15 +321,19 @@ try {
     Send-PartnerLine 'お客' 'manual' 'adopted'
     Wait-ResponseTask $task
     Assert (!$row.Drafts[1].Text -and !$row.Drafts[2].Text) 'Reject duplicate adopted and manual lines'
-    $task = $partners.GenerateAsync()
+    Assert ($partners.Report.Summary -match '失敗 2件' -and $partners.Report.Rows[1].Description -match '重複') 'Customer duplicate report'
+    Test-ReportLink 'PartnerTab' $partners.Report 1 '入力済み 1/3案・残り2案'
+    $partners.Report.Retry.Execute($null)
     Send-PartnerLine 'お客' 'second' 'manual'
     Send-PartnerLine 'お客' 'third' 'second'
-    Wait-ResponseTask $task
+    Wait-Report $partners.Report
+    Assert ($partners.DraftSummary -match '3/3案' -and !$partners.Report.Retry.CanExecute($null)) 'Retry empty customer lines only'
     Assert ($vm.ResponseHistory.Items.GetItemAt(0).Kind -eq 'お客のセリフ') 'Customer history'
     Assert (($row.Drafts.Text -join ',') -eq 'manual,second,third' -and $row.Adopted[0] -eq 'adopted') 'Fill only empty partner slots'
     Assert (!$partners.Generate.CanExecute($null)) 'Full partner cell'
     $partner = $partners.Partners[1]
     $partners.SelectedPartner = $partner
+    Assert (!$partners.Report.Rows.Count -and !$partners.Report.Retry.CanExecute($null)) 'Hide customer report for player'
     $playerRow = $partners.Current
     $task = $partners.GenerateAsync()
     Send-PartnerLine 'プレイヤー' 'player1' '交流'
@@ -290,6 +341,7 @@ try {
     Send-PartnerLine 'プレイヤー' 'player1' 'player1'
     Wait-ResponseTask $task
     Assert ($vm.ResponseHistory.Items.GetItemAt(0).Kind -eq 'プレイヤーのセリフ' -and $vm.ResponseHistory.Items.GetItemAt(0).Reason -match '重複') 'Player history'
+    Assert ($partners.Report.Summary -match '成功 1案・失敗 2件' -and $partners.Report.Rows[1].Description -match '空欄') 'Player result summary'
     Assert ($playerRow.Drafts[0].Text -eq 'player1' -and !$playerRow.Drafts[1].Text -and !$playerRow.Drafts[2].Text) 'Reject blank and repeated player response'
     $task = $partners.GenerateAsync()
     $pending = Wait-ResponseTask ($listener.GetContextAsync())
@@ -313,6 +365,7 @@ try {
     $partners.StopGeneration.Execute($null)
     Wait-ResponseTask $task
     $pending.Response.Abort()
+    Assert ($partners.Report.Summary -match '一括生成.*中断 1件' -and $partners.Report.Retry.CanExecute($null)) 'Batch retry after interruption'
     Assert ($partners.Message -match '中断' -and $partners.BatchScope -match '残り 14 案') 'Partner stop'
     $vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
     $vm.InteractionText.TextServer = $url
@@ -352,6 +405,7 @@ try {
     New-Item -ItemType Directory (Join-Path $dir 'partner-dialogues.json.tmp') | Out-Null
     Send-Content $pending @{PartnerDialogue='unsaved'}
     Wait-ResponseTask $task
+    Assert ($partners.Report.Rows[0].Description -match '候補保存失敗' -and $partners.Report.Rows[0].SessionId -eq $vm.ResponseHistory.Items.GetItemAt(0).SessionId) 'Partner rollback report'
     Assert ($partners.Message -match '保存できない' -and !$partners.Current.Drafts[1].Text -and $partners.BatchScope -match '残り 16 案') 'Rollback failed save'
     Assert ($vm.ResponseHistory.Items.GetItemAt(0).Result -eq '候補保存失敗' -and $vm.ResponseHistory.Items.GetItemAt(0).Batch) 'Partner rollback history'
     Assert (![IO.File]::ReadAllText($logPath).Contains('profile-test')) 'No prompt in history'
@@ -393,6 +447,10 @@ try {
         $model.StopGeneration.Execute($null)
         Wait-ResponseTask $task
         $pending.Response.Abort()
+        Assert ($model.NarrationBatchReport.Summary -match '一括生成.*中断 1件' -and $model.NarrationBatchReport.Retry.CanExecute($null)) 'Narration batch report'
+        $model.NarrationMode = 'both'
+        Assert (!$model.NarrationBatchReport.Rows.Count -and !$model.NarrationBatchReport.Retry.CanExecute($null)) 'No stale batch retry'
+        $model.NarrationMode = $mode
         Assert ($model.NarrationStatus -match '中断' -and $model.NarrationScope -match '残り 5 案') 'Stop and checkpoint'
     }
     $vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
@@ -419,6 +477,7 @@ try {
     New-Item -ItemType Directory (Join-Path $dir 'narration/cell-texts.json.tmp') | Out-Null
     Send-Content $pending @{Narration='unsaved'}
     Wait-ResponseTask $task
+    Assert ($model.NarrationBatchReport.Rows[0].Description -match '地の文.*候補保存失敗' -and $model.NarrationBatchReport.Rows[0].SessionId -eq $vm.ResponseHistory.Items.GetItemAt(0).SessionId) 'Narration rollback report'
     Assert ($model.NarrationStatus -match '保存できない' -and $model.NarrationScope -match '残り 1 案') 'Failed save rollback'
     Assert ($vm.ResponseHistory.Items.GetItemAt(0).Result -eq '候補保存失敗' -and $vm.ResponseHistory.Items.GetItemAt(0).Raw.Contains('unsaved')) 'Rollback history'
     'Narration batch checks passed'
@@ -442,7 +501,7 @@ try {
     $model.DraftSlots[2].ImagePrompt = 'tag-before-retry'
     $model.QueueImageDraft.Execute($model.DraftSlots[2].Draft)
     $queued = $model.Current.QueuedImageDraftId
-    $model.RetryGeneration.Execute($null)
+    $model.EmployeeReport.Retry.Execute($null)
     Send-Dialogue 'generated-three' 'manual-two'
     $timer = [Diagnostics.Stopwatch]::StartNew()
     while ($model.StopGeneration.CanExecute($null)) {
@@ -637,18 +696,43 @@ try {
     $pending.Response.StatusCode = 503
     $pending.Response.Close([Text.Encoding]::UTF8.GetBytes('unavailable'), $false)
     Wait-ResponseTask $task
-    Assert ($model.ResultSummary -match '成功 1案・失敗 2件' -and $model.GenerationResults[0].Description -match '必要項目なし' -and $model.GenerationResults[1].Description -match '2回目.*第1案に追加' -and $model.GenerationResults[2].Description -match '通信失敗') 'Separate missing field, actual slot and HTTP failure'
+    Assert ($model.EmployeeReport.Summary -match '成功 1案・失敗 2件' -and $model.EmployeeReport.Rows[0].Description -match '必要項目なし' -and $model.EmployeeReport.Rows[1].Description -match '2回目.*第1案に追加' -and $model.EmployeeReport.Rows[2].Description -match '通信失敗') 'Separate missing field, actual slot and HTTP failure'
     $vm.Matrix.SelectedCell = $vm.Matrix.Cells[1]
-    Assert (!$model.GenerationResults.Count -and !$model.RetryGeneration.CanExecute($null)) 'No stale retry on other cells'
+    Assert (!$model.EmployeeReport.Rows.Count -and !$model.EmployeeReport.Retry.CanExecute($null)) 'No stale retry on other cells'
     $vm.Matrix.SelectedCell = $vm.Matrix.Cells[0]
     $task = $model.GenerateBatchAsync()
     $pending = Wait-ResponseTask ($listener.GetContextAsync())
     New-Item -ItemType Directory (Join-Path $dir 'outcomes/cell-texts.json.tmp') | Out-Null
     Send-Content $pending @{EmployeeDialogue='cannot-save'}
     Wait-ResponseTask $task
-    Assert ($model.ResultSummary -match '成功 0案・失敗 1件' -and $model.GenerationResults[0].Description -match '候補保存失敗' -and $model.Current.TextDrafts.Count -eq 1) 'Report save failure after rollback'
-    Assert ($model.GenerationResults[0].SessionId -eq $vm.ResponseHistory.Items.GetItemAt(0).SessionId) 'Link batch failure to original response'
+    Assert ($model.EmployeeReport.Summary -match '成功 0案・失敗 1件' -and $model.EmployeeReport.Rows[0].Description -match '候補保存失敗' -and $model.Current.TextDrafts.Count -eq 1) 'Report save failure after rollback'
+    Assert ($model.EmployeeReport.Rows[0].SessionId -eq $vm.ResponseHistory.Items.GetItemAt(0).SessionId) 'Link batch failure to original response'
     'Employee generation result checks passed'
+
+    $vm.AddCharacter.Execute($null)
+    $vm.SelectedCharacter.Name = 'Test Customer'
+    $vm.SelectedCharacter.StudioRole = 'customer'
+    $vm.SelectedCharacter = $vm.Characters[0]
+    $partners = $vm.PartnerDialogue
+    $before = $model.NarrationEditors[0]
+    foreach ($kind in 'partner','before') {
+        if ($kind -eq 'partner') {
+            $report = $partners.Report
+            $task = $partners.GenerateAsync()
+        } else {
+            $report = $before.Report
+            $task = $model.GenerateNarrationAsync($before)
+        }
+        Send-Content (Wait-ResponseTask ($listener.GetContextAsync())) @{WrongKey='missing'}
+        $pending = Wait-ResponseTask ($listener.GetContextAsync())
+        $pending.Response.Close([Text.Encoding]::UTF8.GetBytes('bad envelope'), $false)
+        $pending = Wait-ResponseTask ($listener.GetContextAsync())
+        $pending.Response.StatusCode = 503
+        $pending.Response.Close([Text.Encoding]::UTF8.GetBytes('unavailable'), $false)
+        Wait-ResponseTask $task
+        Assert ($report.Summary -match '失敗 3件' -and $report.Rows[0].Description -match '必要項目なし' -and $report.Rows[1].Description -match 'JSON解析失敗' -and $report.Rows[2].Description -match '通信失敗') "Failure categories for $kind"
+    }
+    'Shared generation report checks passed'
 } finally {
     $listener.Close()
 }

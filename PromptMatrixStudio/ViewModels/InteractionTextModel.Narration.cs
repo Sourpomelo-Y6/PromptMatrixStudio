@@ -1,4 +1,5 @@
 using PromptMatrixStudio.Models;
+using PromptMatrixStudio.Services;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -13,6 +14,7 @@ namespace PromptMatrixStudio.ViewModels
 {
     public partial class InteractionTextModel
     {
+        public GenerationReport NarrationBatchReport { get; } = new();
         private string narrationMode = "both";
         private string narrationStatus;
         public ICommand GenerateNarrationBatch { get; private set; }
@@ -28,6 +30,7 @@ namespace PromptMatrixStudio.ViewModels
             {
                 if (value == narrationMode || value is not ("before" or "after" or "both")) return;
                 narrationMode = value;
+                NarrationBatchReport.Refresh();
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(NarrationScope));
                 CommandManager.InvalidateRequerySuggested();
@@ -53,8 +56,12 @@ namespace PromptMatrixStudio.ViewModels
         public string NarrationScope => NarrationEditors.Length == 0 ? "" :
             $"対象 {owner.Matrix.Cells.Count} セル・残り {MissingNarration()} 案";
 
-        private void NarrationDraftChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e) =>
+        private void NarrationDraftChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            foreach (var editor in NarrationEditors) editor.RefreshCount();
             OnPropertyChanged(nameof(NarrationScope));
+            CommandManager.InvalidateRequerySuggested();
+        }
 
         public Task GenerateNarrationAsync(NarrationEditor editor) => GenerateNarration.CanExecute(editor)
             ? RunNarrationAsync(editor) : Task.CompletedTask;
@@ -100,6 +107,11 @@ namespace PromptMatrixStudio.ViewModels
                     && interaction == owner.InteractionList.SelectedInteraction && cells.SequenceEqual(owner.Matrix.Cells)
                 : NarrationEditors.Contains(editor);
 
+            var mode = NarrationMode;
+            using var run = batch
+                ? NarrationBatchReport.Start(true, () => CanEditEmployee && owner.SelectedCharacter == employee
+                    && owner.InteractionList.SelectedInteraction == interaction && NarrationMode == mode, GenerateNarrationBatch)
+                : editor.Report.Start(false, () => NarrationEditors.Contains(editor), GenerateNarration, editor);
             using var cancellation = new CancellationTokenSource();
             generationCancellation = cancellation;
             NotifyGenerationScope();
@@ -112,6 +124,7 @@ namespace PromptMatrixStudio.ViewModels
                 {
                     string[] Existing() => set.Drafts.Select(d => d.Text).Concat(set.Adopted)
                         .Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).Distinct().ToArray();
+                    int attempt = 0;
                     foreach (var slot in set.Drafts)
                     {
                         cancellation.Token.ThrowIfCancellationRequested();
@@ -120,6 +133,7 @@ namespace PromptMatrixStudio.ViewModels
                         using var record = owner.ResponseHistory.Begin(
                             model, before ? "地の文" : "描写文", employee.Name, $"{interaction.Name} / {label}", batch,
                             row.CharacterId, row.InteractionId, row.ActionId, row.ReactionId, cancellation.Token);
+                        run.Track(record, ++attempt, Array.IndexOf(set.Drafts, slot) + 1);
                         string line;
                         try
                         {
@@ -137,11 +151,11 @@ namespace PromptMatrixStudio.ViewModels
                                 continue;
                             }
                             if (Existing().Contains(line))
-                                throw new InvalidDataException("候補または採用済みの文章と重複しました。");
+                                throw new TextGenerationException("重複", "候補または採用済みの文章と重複しました。");
                         }
-                        catch (Exception ex) when (ex is JsonException or InvalidDataException)
+                        catch (Exception ex) when (ex is JsonException or InvalidDataException or TextGenerationException)
                         {
-                            record.Reject(ex);
+                            record.Reject(ex, (ex as TextGenerationException)?.Category ?? "取り込み失敗");
                             if (!StillSelected()) return;
                             error = label + "：" + (ex is JsonException ? "応答のJSON形式が不正です。" : ex.Message);
                             continue;

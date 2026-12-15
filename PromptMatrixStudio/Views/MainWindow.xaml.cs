@@ -35,9 +35,9 @@ namespace PromptMatrixStudio.Views
                 History.RefreshDestination();
         }
 
-        private void OpenEmployeeFailure(object sender, RoutedEventArgs e)
+        private void OpenGenerationFailure(object sender, RoutedEventArgs e)
         {
-            if (sender is not Button { DataContext: ViewModels.EmployeeAttempt attempt }) return;
+            if (sender is not Button { DataContext: ViewModels.GenerationAttempt attempt }) return;
             if (!History.SelectFailure(attempt.SessionId))
             {
                 MessageBox.Show(this, "該当する応答履歴は削除されています。");

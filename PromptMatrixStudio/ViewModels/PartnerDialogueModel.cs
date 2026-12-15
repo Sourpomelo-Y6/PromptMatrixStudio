@@ -153,7 +153,15 @@ namespace PromptMatrixStudio.ViewModels
             return row;
         }
 
-        private void DraftChanged(object sender, PropertyChangedEventArgs e) => OnPropertyChanged(nameof(BatchScope));
+        public GenerationReport Report { get; } = new();
+        public string DraftSummary => GenerationReport.CountLabel(Current?.Drafts);
+
+        private void DraftChanged(object sender, PropertyChangedEventArgs e)
+        {
+            OnPropertyChanged(nameof(DraftSummary));
+            OnPropertyChanged(nameof(BatchScope));
+            CommandManager.InvalidateRequerySuggested();
+        }
 
         private void SelectCell()
         {
@@ -166,6 +174,8 @@ namespace PromptMatrixStudio.ViewModels
             Current = SelectedPartner != null && interaction != null && cell != null
                 ? GetEntry(SelectedPartner.Id, interaction.Id, cell) : null;
             ResetReferencesIfTargetChanged(previous);
+            Report.Refresh();
+            OnPropertyChanged(nameof(DraftSummary));
             if (Current != null)
                 foreach (var draft in Current.Drafts) draft.PropertyChanged += DraftChanged;
             OnPropertyChanged(nameof(BatchScope));
@@ -223,6 +233,10 @@ namespace PromptMatrixStudio.ViewModels
                 (batch ? cells.Select(c => (c.Action.Id, c.Reaction.Id)).SequenceEqual(
                     owner.Matrix.Cells.Select(c => (c.Action.Id, c.Reaction.Id))) : Current == targets[0].row);
 
+            var target = Current;
+            using var run = Report.Start(batch, () => SelectedPartner == partner && partner.PartnerRole == role &&
+                Current != null && (batch ? Current.InteractionId == interaction.Id : Current == target),
+                batch ? GenerateBatch : Generate);
             var added = 0;
             var error = "";
             using var cancellation = new CancellationTokenSource();
@@ -232,6 +246,7 @@ namespace PromptMatrixStudio.ViewModels
             {
                 foreach (var (cell, scene, row) in targets)
                 {
+                    int attempt = 0;
                     foreach (var slot in row.Drafts)
                     {
                         cancellation.Token.ThrowIfCancellationRequested();
@@ -240,6 +255,7 @@ namespace PromptMatrixStudio.ViewModels
                         using var record = owner.ResponseHistory.Begin(
                             model, speaker + "のセリフ", partner.Name, $"{interaction.Name} / {cell.Label}", batch,
                             row.PartnerId, row.InteractionId, row.ActionId, row.ReactionId, cancellation.Token);
+                        run.Track(record, ++attempt, Array.IndexOf(row.Drafts, slot) + 1);
                         string line;
                         try
                         {
@@ -257,11 +273,11 @@ namespace PromptMatrixStudio.ViewModels
                                 continue;
                             }
                             if (ExistingLines(row).Contains(line))
-                                throw new InvalidDataException("候補または採用済みのセリフと重複しました。");
+                                throw new TextGenerationException("重複", "候補または採用済みのセリフと重複しました。");
                         }
-                        catch (Exception ex) when (ex is JsonException or InvalidDataException)
+                        catch (Exception ex) when (ex is JsonException or InvalidDataException or TextGenerationException)
                         {
-                            record.Reject(ex);
+                            record.Reject(ex, (ex as TextGenerationException)?.Category ?? "取り込み失敗");
                             if (!StillSelected()) return;
                             error = cell.Label + "：" + (ex is JsonException ? "応答のJSON形式が不正です。" : ex.Message);
                             continue;

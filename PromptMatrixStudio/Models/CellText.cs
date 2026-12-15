@@ -7,7 +7,9 @@ namespace PromptMatrixStudio.Models
     public class DialoguePattern : ObservableObject
     {
         private string text = "";
-        public string Text { get => text; set { text = value; OnPropertyChanged(); } }
+        public string Text { get => text; set { text = value; OnPropertyChanged(); OnPropertyChanged(nameof(Status)); } }
+        [JsonIgnore]
+        public string Status => string.IsNullOrWhiteSpace(Text) ? "未生成" : "入力済み";
     }
 
     public class CellText : ObservableObject

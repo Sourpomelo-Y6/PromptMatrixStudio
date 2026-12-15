@@ -10,10 +10,10 @@ using System.Threading.Tasks;
 
 namespace PromptMatrixStudio.Services
 {
-    internal sealed class EmployeeDialogueException : Exception
+    internal sealed class TextGenerationException : Exception
     {
         public string Category { get; }
-        public EmployeeDialogueException(string category, string message) : base(message) => Category = category;
+        public TextGenerationException(string category, string message) : base(message) => Category = category;
     }
 
     internal sealed class LocalTextClient
@@ -61,11 +61,11 @@ namespace PromptMatrixStudio.Services
                 DialogueInstruction("従業員"), "EmployeeDialogue", cancellationToken, record);
             var dialogue = text?.EmployeeDialogue?.Trim();
             if (dialogue == null)
-                throw new EmployeeDialogueException("必要項目なし", "応答に EmployeeDialogue の文字列がありません。");
+                throw new TextGenerationException("必要項目なし", "応答に EmployeeDialogue の文字列がありません。");
             if (dialogue.Length == 0)
-                throw new EmployeeDialogueException("空欄", "従業員のセリフが空です。");
+                throw new TextGenerationException("空欄", "従業員のセリフが空です。");
             if (existingText.Contains(dialogue))
-                throw new EmployeeDialogueException("重複", "既存の候補と同じセリフです。");
+                throw new TextGenerationException("重複", "既存の候補と同じセリフです。");
             return new SceneTextDraft { EmployeeDialogue = dialogue };
         }
 
@@ -74,8 +74,8 @@ namespace PromptMatrixStudio.Services
         {
             var text = await RequestAsync(endpoint, model, scene, existing, DialogueInstruction(role), "PartnerDialogue", cancellationToken, record);
             var dialogue = text?.PartnerDialogue?.Trim();
-            if (string.IsNullOrWhiteSpace(dialogue))
-                throw new InvalidDataException("LLM応答に相手のセリフがありません。");
+            if (dialogue == null) throw new TextGenerationException("必要項目なし", "応答に PartnerDialogue の文字列がありません。");
+            if (dialogue.Length == 0) throw new TextGenerationException("空欄", "相手のセリフが空です。");
             return dialogue;
         }
 
@@ -95,10 +95,10 @@ namespace PromptMatrixStudio.Services
                 + "セリフ、引用、話者名、解説、Markdownは含めないでください。";
             var response = await RequestAsync(endpoint, model, scene, existing, instruction, "Narration", cancellationToken, record);
             var line = response?.Narration?.Trim();
-            if (string.IsNullOrWhiteSpace(line))
-                throw new InvalidDataException("LLM応答に語りの本文がありません。");
+            if (line == null) throw new TextGenerationException("必要項目なし", "応答に Narration の文字列がありません。");
+            if (line.Length == 0) throw new TextGenerationException("空欄", "語りの本文が空です。");
             if (line.IndexOfAny(new[] { '「', '」', '『', '』', '“', '”', '"' }) >= 0)
-                throw new InvalidDataException("引用符を含む応答を除外しました。");
+                throw new TextGenerationException("引用符による除外", "引用符を含む応答を除外しました。");
             return line;
         }
 
@@ -128,12 +128,12 @@ namespace PromptMatrixStudio.Services
                 || !choices[0].TryGetProperty("message", out var message)
                 || message.ValueKind != JsonValueKind.Object
                 || !message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.String)
-                throw new InvalidDataException("LLM応答に文章がありません。");
+                throw new TextGenerationException("必要項目なし", "LLM応答に文章がありません。");
 
             var body = content.GetString();
             record?.Capture("LLM応答原文", body);
-            if (key == "EmployeeDialogue" && string.IsNullOrWhiteSpace(body))
-                throw new EmployeeDialogueException("空欄", "LLM応答の本文が空です。");
+            if (string.IsNullOrWhiteSpace(body))
+                throw new TextGenerationException("空欄", "LLM応答の本文が空です。");
             return JsonSerializer.Deserialize<TextResponse>(body,
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
         }

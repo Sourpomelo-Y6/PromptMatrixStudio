@@ -19,6 +19,9 @@ namespace PromptMatrixStudio.ViewModels
         public bool BeforeSpeech { get; }
         public string Title => BeforeSpeech ? "地の文（従業員の発言前）" : "描写文（従業員の発言後）";
         public DialoguePattern[] Drafts => set.Drafts;
+        public GenerationReport Report { get; } = new();
+        public string DraftSummary => GenerationReport.CountLabel(Drafts);
+        internal void RefreshCount() => OnPropertyChanged(nameof(DraftSummary));
         public string[] Adopted => set.Adopted;
         public string Message { get => message; internal set { message = value; OnPropertyChanged(); } }
         public ICommand AdoptOne { get; }

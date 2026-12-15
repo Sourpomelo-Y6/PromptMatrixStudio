@@ -17,6 +17,7 @@ namespace PromptMatrixStudio.ViewModels
 {
     public partial class InteractionTextModel
     {
+        public GenerationReport EmployeeReport { get; } = new();
         private const int DraftCount = 3;
         private readonly LocalTextClient textClient = new LocalTextClient();
         private CancellationTokenSource generationCancellation;
@@ -100,7 +101,6 @@ namespace PromptMatrixStudio.ViewModels
                 () => CanEditEmployee && !IsGenerating && MissingDrafts(Current) > 0);
             GenerateBatch = new RelayCommand(async () => await GenerateBatchAsync(),
                 () => CanEditEmployee && !IsGenerating && CountMissingDrafts().drafts > 0);
-            InitializeResults();
             StopGeneration = new RelayCommand(() => generationCancellation?.Cancel(),
                 () => IsGenerating && !generationCancellation.IsCancellationRequested);
             ClearDrafts = new RelayCommand(() =>
@@ -244,8 +244,10 @@ namespace PromptMatrixStudio.ViewModels
             }).Where(target => MissingDrafts(target.entry) > 0).ToArray();
 
             var targetCell = Current;
-            var attempts = new List<(ResponseRecord record, int attempt, int slot)>();
-            ShowResults(targetCell, batch, attempts);
+            using var run = EmployeeReport.Start(batch, () => EmployeeCell != null &&
+                (batch ? EmployeeCell.CharacterId == targetCell.CharacterId &&
+                    EmployeeCell.InteractionId == targetCell.InteractionId : EmployeeCell == targetCell),
+                batch ? GenerateBatch : GenerateDrafts);
             var generated = 0;
             var fatalError = "";
             using var cancellation = new CancellationTokenSource();
@@ -268,7 +270,7 @@ namespace PromptMatrixStudio.ViewModels
                         using var record = owner.ResponseHistory.Begin(
                             model, "従業員のセリフ", character.Name, $"{interaction.Name} / {label}", batch,
                             entry.CharacterId, entry.InteractionId, entry.ActionId, entry.ReactionId, cancellation.Token);
-                        attempts.Add((record, attempt + 1, 0));
+                        run.Track(record, attempt + 1);
                         SceneTextDraft draft;
                         try
                         {
@@ -276,7 +278,7 @@ namespace PromptMatrixStudio.ViewModels
                             draft = await textClient.GenerateAsync(endpoint, model, scene, existing, cancellation.Token, record,
                                 includeExistingInPrompt: referencePrompt.Length == 0);
                         }
-                        catch (EmployeeDialogueException ex)
+                        catch (TextGenerationException ex)
                         {
                             record.Reject(ex, ex.Category);
                             continue;
@@ -318,7 +320,7 @@ namespace PromptMatrixStudio.ViewModels
                             }
                         }
                         record.Added();
-                        attempts[^1] = (record, attempt + 1, blank == null ? entry.TextDrafts.Count : index + 1);
+                        run.SetAddedSlot(blank == null ? entry.TextDrafts.Count : index + 1);
                         generated++;
                         NotifyGenerationScope();
                     }
@@ -335,7 +337,6 @@ namespace PromptMatrixStudio.ViewModels
 
             var remaining = targets.Sum(target => MissingDrafts(target.entry));
             var state = cancellation.IsCancellationRequested ? "中断しました。" : fatalError.Length > 0 ? "停止しました。" : "処理が完了しました。";
-            ShowResults(targetCell, batch, attempts);
             GenerationMessage = $"{scope}　{state} 追加 {generated} 案・残り {remaining} 案"
                 + (batch && generated > 0 ? "。生成した案を保存しました。" : "。")
                 + (remaining > 0 ? "生成ボタンで不足分を再開できます。" : "")
