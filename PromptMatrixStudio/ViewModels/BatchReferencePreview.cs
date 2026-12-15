@@ -72,7 +72,7 @@ namespace PromptMatrixStudio.ViewModels
 
     public sealed partial class BatchReferencePreview : ObservableObject
     {
-        private readonly (MatrixCell cell, int missing)[] targets;
+        private readonly MatrixCell[] targets;
         public string Title { get; }
         public BatchReferenceSlot[] Slots { get; }
         public BatchPreviewRow[] Rows { get; private set; }
@@ -85,7 +85,7 @@ namespace PromptMatrixStudio.ViewModels
         }
 
         internal BatchReferencePreview(string title, IDialogueReferences editor, IEnumerable<MatrixCell> cells,
-            Func<MatrixCell, int> count)
+            Func<MatrixCell, int, string> read)
         {
             if (editor is NarrationEditor narration)
             {
@@ -100,7 +100,10 @@ namespace PromptMatrixStudio.ViewModels
                 output = $"生成するのは対象{speaker}のセリフのみです。";
             }
             Title = title;
-            targets = cells.Select(c => (cell: c, missing: count(c))).Where(t => t.missing > 0).ToArray();
+            targets = cells.ToArray();
+            foreach (var cell in targets)
+                original.Add((cell.Action.Id, cell.Reaction.Id),
+                    Enumerable.Range(0, 3).Select(i => read(cell, i) ?? "").ToArray());
             Slots = editor.References.Select(slot => new BatchReferenceSlot(editor, slot)).ToArray();
             foreach (var slot in Slots) slot.PropertyChanged += (_, _) => Refresh();
             Refresh();
@@ -111,13 +114,24 @@ namespace PromptMatrixStudio.ViewModels
             Prompts.Clear();
             var requested = Slots.Where(s => s.Selected != s.Options[0]).ToArray();
             int matched = 0;
+            ReplacementCount = 0;
             Rows = targets.Select(target =>
             {
+                var key = (action: target.Action.Id, reaction: target.Reaction.Id);
+                var indices = Positions(key.action, key.reaction);
+                if (indices.Length == 0) return null;
                 var details = new List<string>();
+                if (Replacing)
+                {
+                    details.Add("現在の候補\n" + string.Join("\n", indices.Select(i => $"第{i + 1}案　{original[key][i]}")));
+                    if (previous.TryGetValue(key, out var saved))
+                        details.Add("前回の全セル再生成前の候補\n" + string.Join("\n",
+                            saved.Select((line, i) => $"第{i + 1}案　{line}")));
+                }
                 bool missing = false;
                 foreach (var slot in requested)
                 {
-                    var line = slot.Selected.Resolve(target.cell);
+                    var line = slot.Selected.Resolve(target);
                     if (line == null)
                     {
                         missing = true;
@@ -129,17 +143,20 @@ namespace PromptMatrixStudio.ViewModels
                 bool held = missing && !AllowMissing;
                 bool use = requested.Length > 0 && !missing;
                 if (use) matched++;
+                if (!held) ReplacementCount += indices.Count(i => !string.IsNullOrWhiteSpace(original[key][i]));
                 if (!held)
-                    Prompts.Add((target.cell.Action.Id, target.cell.Reaction.Id), !use ? "" :
-                        DialogueReference.FormatPrompt(requested.Select(s => (s.Reference, s.Selected.Resolve(target.cell))),
+                    Prompts.Add(key, !use ? "" :
+                        DialogueReference.FormatPrompt(requested.Select(s => (s.Reference, s.Selected.Resolve(target))),
                             guidance, output));
-                return new BatchPreviewRow(target.cell.Label, target.missing,
+                return new BatchPreviewRow(target.Label, indices.Length,
                     held ? "保留" : use ? "参考あり" : "参考なし",
                     details.Count == 0 ? "参考文の指定なし" : string.Join("\n\n", details), held);
-            }).ToArray();
+            }).Where(row => row != null).ToArray();
             var active = Rows.Where(r => !r.Held).ToArray();
-            Summary = $"不足 {Rows.Length}セル ／ 生成予定 {active.Length}セル・{active.Sum(r => r.Missing)}案"
+            Summary = (Replacing ? $"入力済み {ReplacementCount}案を更新 ／ 対象 " : "不足 ") + $"{Rows.Length}セル ／ 生成予定 {active.Length}セル・{active.Sum(r => r.Missing)}案"
                 + $"（参考あり {matched}・参考なし {active.Length - matched}）／ 保留 {Rows.Length - active.Length}セル";
+            if (Mode == TextBatchMode.Resume && Rows.Length == 0)
+                Summary = backupError ?? (lastBackup == null ? "再開できる全セル再生成はありません。" : "前回の再生成で未更新の候補はありません。");
             OnPropertyChanged(nameof(CanStart));
             OnPropertyChanged(nameof(Rows));
             OnPropertyChanged(nameof(Summary));
@@ -157,7 +174,7 @@ namespace PromptMatrixStudio.ViewModels
             if (!narration)
             {
                 var preview = new BatchReferencePreview(prefix + "従業員のセリフ", this, owner.Matrix.Cells,
-                    cell => MissingDrafts(Find(cell)));
+                    (cell, i) => Find(cell)?.TextDrafts.ElementAtOrDefault(i)?.EmployeeDialogue);
                 preview.Restore(EmployeeSettingsPath());
                 return new[] { preview };
             }
@@ -165,7 +182,7 @@ namespace PromptMatrixStudio.ViewModels
                 .Select(e =>
                 {
                     var preview = new BatchReferencePreview(prefix + (e.BeforeSpeech ? "地の文" : "描写文"),
-                        e, owner.Matrix.Cells, cell => Missing(e.BeforeSpeech ? Find(cell)?.BeforeSpeech : Find(cell)?.AfterSpeech));
+                        e, owner.Matrix.Cells, (cell, i) => (e.BeforeSpeech ? Find(cell)?.BeforeSpeech : Find(cell)?.AfterSpeech)?.Drafts[i].Text);
                     preview.Restore(EmployeeSettingsPath(e.BeforeSpeech ? "before" : "after"));
                     return preview;
                 })
@@ -181,7 +198,8 @@ namespace PromptMatrixStudio.ViewModels
         {
             if (Current == null || generation != null) return Array.Empty<BatchReferencePreview>();
             var title = $"{SelectedPartner.Name} ／ {owner.InteractionList.SelectedInteraction.Name} ／ 相手のセリフ";
-            var preview = new BatchReferencePreview(title, this, owner.Matrix.Cells, MissingForCell);
+            var preview = new BatchReferencePreview(title, this, owner.Matrix.Cells,
+                (cell, i) => FindReferenceSource(Current.PartnerId, Current.InteractionId, cell)?.Drafts[i].Text);
             var key = BatchReferenceSettings.Hash(new { Current.PartnerId, Current.InteractionId, SelectedPartner.PartnerRole });
             preview.Restore(StudioStorage.ResolveDataFile(Path.Combine(Path.GetDirectoryName(path),
                 "partner-batch-references", key + ".json")));

@@ -19,26 +19,27 @@ namespace PromptMatrixStudio.Views
     /// </summary>
     public partial class MainWindow : Window
     {
-        private void PreviewBatchReferences(object sender, RoutedEventArgs e)
-        {
-            switch (((Button)sender).Tag)
-            {
-                case "Employee": ReviewEmployeeBatch(); break;
-                case "Partner": ReviewPartnerBatch(); break;
-                case "Narration": ReviewNarrationBatch(); break;
-            }
-        }
+        private void PreviewBatchReferences(object sender, RoutedEventArgs e) =>
+            ReviewBatch((string)((Button)sender).Tag, ViewModels.TextBatchMode.Missing);
 
-        private void ReviewEmployeeBatch() => ReviewBatch("Employee");
-        private void ReviewPartnerBatch() => ReviewBatch("Partner");
-        private void ReviewNarrationBatch() => ReviewBatch("Narration");
+        private void ReviewRegeneration(object sender, RoutedEventArgs e) =>
+            ReviewBatch((string)((Button)sender).Tag, ViewModels.TextBatchMode.Regenerate);
 
-        private async void ReviewBatch(string mode)
+        private void ReviewEmployeeBatch(ViewModels.TextBatchMode mode) => ReviewBatch("Employee", mode);
+        private void ReviewPartnerBatch(ViewModels.TextBatchMode mode) => ReviewBatch("Partner", mode);
+        private void ReviewNarrationBatch(ViewModels.TextBatchMode mode) => ReviewBatch("Narration", mode);
+
+        private async void ReviewBatch(string mode, ViewModels.TextBatchMode generationMode)
         {
             var model = (ViewModels.MainWindowModel)DataContext;
             var previews = mode == "Partner" ? model.PartnerDialogue.PreviewBatchReferences()
                 : model.InteractionText.PreviewBatchReferences(mode == "Narration");
-            if (previews.Length == 0) return;
+            if (previews.Length == 0)
+            {
+                MessageBox.Show(this, "生成中の処理が終了してから、対象の人物と交流を選択してください。");
+                return;
+            }
+            foreach (var preview in previews) preview.Mode = generationMode;
             var window = new BatchReferenceWindow(previews) { Owner = this };
             if (window.ShowDialog() != true) return;
             if (mode == "Partner") await model.PartnerDialogue.GenerateReferenceBatchAsync(previews[0]);

@@ -372,6 +372,7 @@
                                     <TextBlock Text="{Binding InteractionText.BatchScope}" TextWrapping="Wrap" Margin="0,8,0,4"/>
                                     <WrapPanel>
                                         <Button Content="参考文と対象を事前確認" Tag="Employee" Click="PreviewBatchReferences" IsEnabled="{Binding IsEnabled, ElementName=EmployeeBatchButton}" Padding="10,5" Margin="0,0,8,0"/>
+                                        <Button Content="全セル再生成・再開" Tag="Employee" Click="ReviewRegeneration" Padding="10,5" Margin="0,0,8,0"/>
                                         <Button Content="参考文なしで一括生成・再開（全空欄）" x:Name="EmployeeBatchButton" Command="{Binding InteractionText.GenerateBatch}" Padding="12,6"/>
                                     </WrapPanel>
                                     <TextBlock Text="{Binding InteractionText.GenerationMessage}" TextWrapping="Wrap" Margin="0,6,0,6"/>
@@ -486,6 +487,7 @@
                             <TextBlock Text="{Binding BatchScope}" TextWrapping="Wrap" Margin="0,4"/>
                             <WrapPanel>
                                 <Button Content="参考文と対象を事前確認" Tag="Partner" Click="PreviewBatchReferences" IsEnabled="{Binding IsEnabled, ElementName=PartnerBatchButton}" Padding="10,5" Margin="0,0,8,0"/>
+                                <Button Content="全セル再生成・再開" Tag="Partner" Click="ReviewRegeneration" Padding="10,5" Margin="0,0,8,0"/>
                                 <Button Content="参考文なしで一括生成・再開（全空欄）" x:Name="PartnerBatchButton" Command="{Binding GenerateBatch}" Padding="12,5"/>
                                 <Button Content="生成を中断" Command="{Binding StopGeneration}" Padding="12,5" Margin="8,0"/>
                                 <TextBlock Text="一括生成は開始時と1案ごとに自動保存します。" VerticalAlignment="Center"/>
@@ -592,6 +594,7 @@
                                     <ComboBoxItem Tag="both">地の文と描写文の両方</ComboBoxItem>
                                 </ComboBox>
                                 <Button Content="参考文と対象を事前確認" Tag="Narration" Click="PreviewBatchReferences" IsEnabled="{Binding IsEnabled, ElementName=NarrationBatchButton}" Padding="10,5" Margin="0,0,8,0"/>
+                                <Button Content="全セル再生成・再開" Tag="Narration" Click="ReviewRegeneration" Padding="10,5" Margin="0,0,8,0"/>
                                 <Button Content="参考文なしで一括生成・再開（全空欄）" x:Name="NarrationBatchButton" Command="{Binding GenerateNarrationBatch}" Padding="10,4"/>
                                 <TextBlock Text="{Binding NarrationScope}" VerticalAlignment="Center" Margin="12,0,0,0"/>
                             </WrapPanel>

@@ -22,7 +22,7 @@ namespace PromptMatrixStudio.ViewModels
         private readonly string guidance;
         private readonly string output;
         internal bool? BeforeSpeech { get; }
-        internal bool Ready => !loadFailed && (!NeedsConfirmation || Confirmed);
+        internal bool Ready => ResumeError == null && !loadFailed && (!NeedsConfirmation || Confirmed);
         internal static bool CanRun(BatchReferencePreview[] previews) =>
             previews.All(p => p != null && p.Ready) && previews.Any(p => p.CanStart);
         internal static bool Validate(BatchReferencePreview[] previews, BatchReferencePreview[] current) =>
@@ -72,6 +72,7 @@ namespace PromptMatrixStudio.ViewModels
         internal void Restore(string path)
         {
             SettingsPath = path;
+            LoadPrevious();
             if (!File.Exists(path)) return;
             try
             {
@@ -85,9 +86,10 @@ namespace PromptMatrixStudio.ViewModels
         }
 
         internal bool Matches(BatchReferencePreview current) =>
-            Ready && SettingsPath == current.SettingsPath && !current.loadFailed && current.Apply(Capture())
-            && targets.Select(t => (t.cell.Action.Id, t.cell.Reaction.Id, t.missing))
-                .SequenceEqual(current.targets.Select(t => (t.cell.Action.Id, t.cell.Reaction.Id, t.missing)))
+            Ready && SettingsPath == current.SettingsPath && !current.loadFailed
+            && SameInputs(current) && current.ResumeError == null && current.Apply(Capture())
+            && targets.Select(t => (t.Action.Id, t.Reaction.Id))
+                .SequenceEqual(current.targets.Select(t => (t.Action.Id, t.Reaction.Id)))
             && Rows.SequenceEqual(current.Rows);
 
         internal void Save()
@@ -96,16 +98,17 @@ namespace PromptMatrixStudio.ViewModels
             var temp = StudioStorage.ResolveDataFile(SettingsPath + ".tmp");
             File.WriteAllText(temp, JsonSerializer.Serialize(Capture()));
             File.Move(temp, SettingsPath, true);
+            if (Mode == TextBatchMode.Regenerate) SaveOriginals();
         }
     }
 
     public partial class PartnerDialogueModel
     {
-        internal event Action ReviewPartnerBatch;
+        internal event Action<TextBatchMode> ReviewPartnerBatch;
 
         public Task GenerateReferenceBatchAsync(BatchReferencePreview preview)
         {
-            if (!GenerateBatch.CanExecute(null)) return Task.CompletedTask;
+            if (generation != null || Current == null || loadFailed) return Task.CompletedTask;
             if (preview == null || !preview.CanStart || !preview.Matches(PreviewBatchReferences().Single()))
             {
                 Message = "対象または参考文を再確認してください。生成は開始していません。";
@@ -117,12 +120,12 @@ namespace PromptMatrixStudio.ViewModels
 
     public partial class InteractionTextModel
     {
-        internal event Action ReviewEmployeeBatch;
-        internal event Action ReviewNarrationBatch;
+        internal event Action<TextBatchMode> ReviewEmployeeBatch;
+        internal event Action<TextBatchMode> ReviewNarrationBatch;
 
         public Task GenerateNarrationReferenceBatchAsync(BatchReferencePreview[] previews)
         {
-            if (!GenerateNarrationBatch.CanExecute(null)) return Task.CompletedTask;
+            if (!CanEditEmployee || IsGenerating || NarrationEditors.Length == 0) return Task.CompletedTask;
             if (!BatchReferencePreview.Validate(previews, PreviewBatchReferences(true)))
             {
                 NarrationStatus = "対象または参考文を再確認してください。生成は開始していません。";
@@ -140,7 +143,7 @@ namespace PromptMatrixStudio.ViewModels
 
         public Task GenerateReferenceBatchAsync(BatchReferencePreview preview)
         {
-            if (preview == null || !GenerateBatch.CanExecute(null)) return Task.CompletedTask;
+            if (preview == null || !CanEditEmployee || IsGenerating) return Task.CompletedTask;
             if (!preview.CanStart || !preview.Matches(PreviewBatchReferences(false).Single()))
             {
                 GenerationMessage = "対象または参考文を再確認してください。生成は開始していません。";

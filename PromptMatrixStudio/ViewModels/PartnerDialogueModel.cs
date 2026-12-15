@@ -197,7 +197,7 @@ namespace PromptMatrixStudio.ViewModels
 
         private async Task RunGenerationAsync(bool batch, BatchReferencePreview preview = null)
         {
-            if (!(batch ? GenerateBatch : Generate).CanExecute(null)) return;
+            if (preview == null && !(batch ? GenerateBatch : Generate).CanExecute(null)) return;
             var model = owner.InteractionText.TextModel?.Trim();
             if (string.IsNullOrWhiteSpace(model))
             {
@@ -215,7 +215,7 @@ namespace PromptMatrixStudio.ViewModels
                 try { preview.Save(); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    Message = "参考文設定を保存できません。" + ex.Message;
+                    Message = "参考文設定または元の候補を保存できません。" + ex.Message;
                     return;
                 }
             }
@@ -248,8 +248,8 @@ namespace PromptMatrixStudio.ViewModels
 
             var target = Current;
             ICommand retry = preview == null ? (batch ? GenerateBatch : Generate)
-                : new RelayCommand(() => ReviewPartnerBatch?.Invoke(),
-                    () => ReviewPartnerBatch != null && GenerateBatch.CanExecute(null));
+                : new RelayCommand(() => ReviewPartnerBatch?.Invoke(preview.Replacing ? TextBatchMode.Resume : TextBatchMode.Missing),
+                    () => ReviewPartnerBatch != null && generation == null && (preview.Replacing || GenerateBatch.CanExecute(null)));
             using var run = Report.Start(batch, () => SelectedPartner == partner && partner.PartnerRole == role &&
                 Current != null && (batch ? Current.InteractionId == interaction.Id : Current == target),
                 retry, retryLabel: preview == null ? null : "参考文と残りの対象を再確認");
@@ -263,15 +263,17 @@ namespace PromptMatrixStudio.ViewModels
                 foreach (var (cell, scene, hasReference, row) in targets)
                 {
                     int attempt = 0;
+                    var positions = preview?.Replacing == true ? preview.Positions(row.ActionId, row.ReactionId) : null;
                     foreach (var slot in row.Drafts)
                     {
                         cancellation.Token.ThrowIfCancellationRequested();
-                        if (!string.IsNullOrWhiteSpace(slot.Text)) continue;
+                        var index = Array.IndexOf(row.Drafts, slot);
+                        if (positions == null ? !string.IsNullOrWhiteSpace(slot.Text) : !positions.Contains(index)) continue;
                         Message = $"{partner.Name} / {cell.Label} のセリフを生成中（追加 {added} 案）";
                         using var record = owner.ResponseHistory.Begin(
                             model, speaker + "のセリフ", partner.Name, $"{interaction.Name} / {cell.Label}", batch,
                             row.PartnerId, row.InteractionId, row.ActionId, row.ReactionId, cancellation.Token);
-                        run.Track(record, ++attempt, Array.IndexOf(row.Drafts, slot) + 1);
+                        run.Track(record, ++attempt, index + 1);
                         string line;
                         try
                         {
@@ -283,7 +285,8 @@ namespace PromptMatrixStudio.ViewModels
                                 record.Reject(new InvalidDataException("生成対象が変更されました。"));
                                 return;
                             }
-                            if (!string.IsNullOrWhiteSpace(slot.Text))
+                            if (positions == null ? !string.IsNullOrWhiteSpace(slot.Text)
+                                : !preview.Unchanged(row.ActionId, row.ReactionId, index, slot.Text))
                             {
                                 record.Reject(new InvalidDataException("生成中に候補欄が入力されました。"));
                                 continue;

@@ -4,8 +4,17 @@
         Title="一括生成の参考文と対象を確認" Width="1040" Height="760" MinWidth="720" MinHeight="550"
         WindowStartupLocation="CenterOwner">
     <DockPanel Margin="16">
-        <TextBlock x:Name="Guidance" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,10"
-                   Text="開始時に参考文設定を保存し、空欄だけを生成します。生成した候補は1案ごとに保存します。"/>
+        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+            <WrapPanel>
+                <TextBlock Text="生成範囲" VerticalAlignment="Center"/>
+                <ComboBox x:Name="Scope" Width="245" Margin="10,0" AutomationProperties.Name="生成範囲">
+                    <ComboBoxItem Content="空欄のみ"/>
+                    <ComboBoxItem Content="全セルを再生成（各3案）"/>
+                    <ComboBoxItem Content="全セル再生成の続き"/>
+                </ComboBox>
+            </WrapPanel>
+            <TextBlock x:Name="Guidance" TextWrapping="Wrap" Margin="0,6,0,0"/>
+        </StackPanel>
         <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0" DataContext="{Binding [0]}">
             <Button DockPanel.Dock="Right" Content="閉じる" IsCancel="True" Padding="22,6" Margin="8,0,0,0"/>
             <Button x:Name="StartBatch" DockPanel.Dock="Right" Content="この設定で一括生成・再開" Padding="14,6"
@@ -61,14 +70,14 @@
                             </Grid.ColumnDefinitions>
                             <DataGrid x:Name="Rows" ItemsSource="{Binding Rows}" AutoGenerateColumns="False"
                                       IsReadOnly="True" SelectionMode="Single" CanUserSortColumns="False"
-                                      IsSynchronizedWithCurrentItem="True" AutomationProperties.Name="不足セル">
+                                      IsSynchronizedWithCurrentItem="True" AutomationProperties.Name="対象セル">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="行動 × 反応" Binding="{Binding Cell}" Width="*"/>
-                                    <DataGridTextColumn Header="不足案" Binding="{Binding Missing}" Width="65"/>
+                                    <DataGridTextColumn Header="予定案" Binding="{Binding Missing}" Width="65"/>
                                     <DataGridTextColumn Header="判定" Binding="{Binding Status}" Width="95"/>
                                 </DataGrid.Columns>
                             </DataGrid>
-                            <GroupBox Grid.Column="1" Header="選択セルの参考文・不足理由" Margin="10,0,0,0">
+                            <GroupBox Grid.Column="1" Header="候補・参考文・保留理由" Margin="10,0,0,0">
                                 <TextBox Text="{Binding SelectedItem.Detail, ElementName=Rows, Mode=OneWay}" IsReadOnly="True"
                                          VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" Padding="8"/>
                             </GroupBox>

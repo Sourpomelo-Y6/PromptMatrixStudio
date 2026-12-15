@@ -100,7 +100,7 @@ namespace PromptMatrixStudio.ViewModels
                 try { foreach (var preview in previews) preview.Save(); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    Report("参考文設定を保存できません。" + ex.Message);
+                    Report("参考文設定または元の候補を保存できません。" + ex.Message);
                     return;
                 }
             }
@@ -108,7 +108,7 @@ namespace PromptMatrixStudio.ViewModels
             var employee = owner.SelectedCharacter;
             var interaction = owner.InteractionList.SelectedInteraction;
             var cells = batch ? owner.Matrix.Cells.ToArray() : new[] { owner.Matrix.SelectedCell };
-            var targets = new List<(string label, string scene, bool before, NarrationSet set, CellText row, bool hasReference)>();
+            var targets = new List<(string label, string scene, bool before, NarrationSet set, CellText row, bool hasReference, BatchReferencePreview plan)>();
             var beforePlan = previews?.SingleOrDefault(p => p.BeforeSpeech == true);
             var afterPlan = previews?.SingleOrDefault(p => p.BeforeSpeech == false);
             foreach (var cell in cells)
@@ -121,7 +121,7 @@ namespace PromptMatrixStudio.ViewModels
                     var row = GetOrCreateEntry(employee.Id, interaction.Id, cell);
                     var scene = DescribeScene(employee, interaction, cell, row) + prompt;
                     targets.Add((cell.Label + (before ? " 地の文" : " 描写文"), scene, before,
-                        before ? row.BeforeSpeech : row.AfterSpeech, row, prompt.Length > 0));
+                        before ? row.BeforeSpeech : row.AfterSpeech, row, prompt.Length > 0, plan));
                 }
                 if (batch ? NarrationMode != "after" : editor.BeforeSpeech) AddTarget(true, beforePlan);
                 if (batch ? NarrationMode != "before" : !editor.BeforeSpeech) AddTarget(false, afterPlan);
@@ -134,8 +134,8 @@ namespace PromptMatrixStudio.ViewModels
 
             var mode = NarrationMode;
             ICommand retry = previews == null ? GenerateNarrationBatch
-                : new RelayCommand(() => ReviewNarrationBatch?.Invoke(),
-                    () => ReviewNarrationBatch != null && GenerateNarrationBatch.CanExecute(null));
+                : new RelayCommand(() => ReviewNarrationBatch?.Invoke(previews.Any(p => p.Replacing) ? TextBatchMode.Resume : TextBatchMode.Missing),
+                    () => ReviewNarrationBatch != null && !IsGenerating && (previews.Any(p => p.Replacing) || GenerateNarrationBatch.CanExecute(null)));
             using var run = batch
                 ? NarrationBatchReport.Start(true, () => CanEditEmployee && owner.SelectedCharacter == employee
                     && owner.InteractionList.SelectedInteraction == interaction && NarrationMode == mode, retry,
@@ -149,20 +149,22 @@ namespace PromptMatrixStudio.ViewModels
             var scope = batch ? $"{employee.Name} / {interaction.Name}　" : "";
             try
             {
-                foreach (var (label, scene, before, set, row, hasReference) in targets)
+                foreach (var (label, scene, before, set, row, hasReference, plan) in targets)
                 {
                     string[] Existing() => set.Drafts.Select(d => d.Text).Concat(set.Adopted)
                         .Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).Distinct().ToArray();
                     int attempt = 0;
+                    var positions = plan?.Replacing == true ? plan.Positions(row.ActionId, row.ReactionId) : null;
                     foreach (var slot in set.Drafts)
                     {
                         cancellation.Token.ThrowIfCancellationRequested();
-                        if (!string.IsNullOrWhiteSpace(slot.Text)) continue;
+                        var index = Array.IndexOf(set.Drafts, slot);
+                        if (positions == null ? !string.IsNullOrWhiteSpace(slot.Text) : !positions.Contains(index)) continue;
                         Report($"{scope}{label} 生成中（追加 {added} 案）");
                         using var record = owner.ResponseHistory.Begin(
                             model, before ? "地の文" : "描写文", employee.Name, $"{interaction.Name} / {label}", batch,
                             row.CharacterId, row.InteractionId, row.ActionId, row.ReactionId, cancellation.Token);
-                        run.Track(record, ++attempt, Array.IndexOf(set.Drafts, slot) + 1);
+                        run.Track(record, ++attempt, index + 1);
                         string line;
                         try
                         {
@@ -175,7 +177,8 @@ namespace PromptMatrixStudio.ViewModels
                                 record.Reject(new InvalidDataException("生成対象が変更されました。"));
                                 return;
                             }
-                            if (!string.IsNullOrWhiteSpace(slot.Text))
+                            if (positions == null ? !string.IsNullOrWhiteSpace(slot.Text)
+                                : !plan.Unchanged(row.ActionId, row.ReactionId, index, slot.Text))
                             {
                                 record.Reject(new InvalidDataException("生成中に候補欄が入力されました。"));
                                 continue;
