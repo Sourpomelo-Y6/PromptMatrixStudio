@@ -31,8 +31,9 @@ namespace PromptMatrixStudio.ViewModels
             && !loadFailed && !generationLoadFailed && !batchLoadFailed;
         public bool CanRunBatch => HasOpenBatch && !IsGenerating && !batchLoadFailed && !generationLoadFailed;
         public string BatchMessage { get => batchMessage; private set { batchMessage = value; OnPropertyChanged(); } }
-        public string BatchSummary => batchPlan == null ? "対象を確認すると、未生成セルの一覧と件数を表示します。"
-            : batchPlan.CharacterName + " / " + batchPlan.InteractionName + " / 固定seed " + batchPlan.Seed
+        public string BatchSummary => batchPlan == null ? "対象を確認すると、対象セルの一覧と件数を表示します。"
+            : (batchPlan.RegenerateAll ? "全セルを再生成 / " : "")
+                + batchPlan.CharacterName + " / " + batchPlan.InteractionName + " / 固定seed " + batchPlan.Seed
                 + " / 完了 " + batchPlan.Items.Count(item => item.Status == "Completed") + "/" + batchPlan.Items.Count
                 + "件 / 生成済み " + batchPlan.SkippedGeneratedCount + "件・結果待ち "
                 + batchPlan.SkippedPendingCount + "件を対象外";
@@ -40,6 +41,7 @@ namespace PromptMatrixStudio.ViewModels
             string.Join(Environment.NewLine, batchPlan.Items.Select(item => item.CellLabel
                 + (item.SourceTextDraftId == null ? "" : " ／ 文章候補：" + item.SourceEmployeeDialogue)));
         public ICommand PrepareBatch { get; private set; }
+        public ICommand PrepareAllCellsBatch { get; private set; }
         public ICommand PrepareTextImageBatch { get; private set; }
         public ICommand GenerateBatch { get; private set; }
         public ICommand StopBatch { get; private set; }
@@ -49,6 +51,7 @@ namespace PromptMatrixStudio.ViewModels
         {
             batchStorage = new BatchPlanStorage(Path.Combine(Path.GetDirectoryName(storagePath), "batch-generation.json"));
             PrepareBatch = new RelayCommand(() => PrepareBatchPlan(), () => CanPrepareBatch);
+            PrepareAllCellsBatch = new RelayCommand(() => PrepareBatchPlan(regenerateAll: true), () => CanPrepareBatch);
             PrepareTextImageBatch = new RelayCommand(() => PrepareBatchPlan(fromTextDrafts: true), () => CanPrepareBatch);
             GenerateBatch = new RelayCommand(async () => await RunBatchAsync(), () => CanRunBatch);
             StopBatch = new RelayCommand(() => generationCancellation?.Cancel(), () => IsBatchRunning && IsGenerating);
@@ -100,9 +103,9 @@ namespace PromptMatrixStudio.ViewModels
                 plan.State = "Completed";
         }
 
-        public bool PrepareBatchPlan(bool fromTextDrafts = false)
+        public bool PrepareBatchPlan(bool fromTextDrafts = false, bool regenerateAll = false)
         {
-            if (!CanPrepareBatch) return false;
+            if (!CanPrepareBatch || (fromTextDrafts && regenerateAll)) return false;
             try
             {
                 using var planLock = batchStorage.AcquireLock();
@@ -129,6 +132,7 @@ namespace PromptMatrixStudio.ViewModels
                 {
                     CharacterId = targets[0].CharacterId, CharacterName = targets[0].CharacterName,
                     InteractionId = targets[0].InteractionId, InteractionName = targets[0].InteractionName,
+                    RegenerateAll = regenerateAll,
                     Seed = fixedSeed
                 };
                 var workflow = File.ReadAllText(StudioStorage.ResolveDataFile(Comfy.WorkflowPath));
@@ -144,7 +148,7 @@ namespace PromptMatrixStudio.ViewModels
                         && item.ReactionId == target.ReactionId).ToArray();
                     if (fromTextDrafts)
                         previous = previous.Where(item => item.SourceTextDraftId == target.SourceTextDraftId).ToArray();
-                    if (previous.Any(item => item.Status == "Completed" && File.Exists(candidates.ImagePath(item))
+                    if (!regenerateAll && previous.Any(item => item.Status == "Completed" && File.Exists(candidates.ImagePath(item))
                         && (!fromTextDrafts || item.SourceImagePrompt == target.SourceImagePrompt)))
                     {
                         plan.SkippedGeneratedCount++;
@@ -171,7 +175,7 @@ namespace PromptMatrixStudio.ViewModels
                 if (plan.Items.Count == 0) plan.State = "Completed";
                 batchStorage.Save(plan);
                 batchPlan = plan;
-                BatchMessage = plan.Items.Count == 0 ? "新しく送信する未生成セルはありません。"
+                BatchMessage = plan.Items.Count == 0 ? "新しく送信できるセルはありません。"
                     : "対象と生成条件を保存しました。内容を確認して「一括絵生成・再開」を押してください。";
                 NotifyBatch();
                 return true;

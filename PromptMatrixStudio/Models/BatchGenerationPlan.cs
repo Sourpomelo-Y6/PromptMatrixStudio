@@ -12,6 +12,7 @@ namespace PromptMatrixStudio.Models
         public string InteractionId { get; set; }
         public string InteractionName { get; set; }
         public ulong Seed { get; set; }
+        public bool RegenerateAll { get; set; }
         public int SkippedGeneratedCount { get; set; }
         public int SkippedPendingCount { get; set; }
         public string State { get; set; } = "Ready";

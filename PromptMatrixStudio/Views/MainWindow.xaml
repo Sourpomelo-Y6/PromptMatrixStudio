@@ -786,12 +786,14 @@
                     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
                         <StackPanel>
                             <StackPanel Margin="0,0,0,20">
-                                <TextBlock Text="一括絵生成（未生成セル・固定seed）" FontSize="18"/>
+                                <TextBlock Text="一括絵生成（固定seed）" FontSize="18"/>
+                                <TextBlock Text="「全セルを再生成」では選択中のキャラクター・交流の各セルに1枚ずつ追加します。既存画像と採用内容は保持し、送信中・結果待ち・送信結果不明のセルは除きます。" TextWrapping="Wrap" Margin="0,6,0,0"/>
                                 <TextBlock Text="{Binding ImageGeneration.BatchSummary}" TextWrapping="Wrap" Margin="0,8,0,8"/>
                                 <TextBox Text="{Binding ImageGeneration.BatchTargets, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
                                          MaxHeight="110" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="一括生成の対象セル"/>
                                 <WrapPanel Margin="0,8,0,0">
-                                    <Button Content="一括対象を確認" Command="{Binding ImageGeneration.PrepareBatch}" Padding="12,6" Margin="0,0,8,0"/>
+                                    <Button Content="未生成セルを確認" Command="{Binding ImageGeneration.PrepareBatch}" Padding="12,6" Margin="0,0,8,0"/>
+                                    <Button Content="全セルを再生成（対象を確認）" Command="{Binding ImageGeneration.PrepareAllCellsBatch}" Padding="12,6" Margin="0,0,8,0"/>
                                     <Button Content="文章候補の一括対象を確認" Command="{Binding ImageGeneration.PrepareTextImageBatch}" Padding="12,6" Margin="0,0,8,0"/>
                                     <Button Content="一括絵生成・再開" Command="{Binding ImageGeneration.GenerateBatch}" Padding="12,6" Margin="0,0,8,0"/>
                                     <Button Content="一括停止" Command="{Binding ImageGeneration.StopBatch}" Padding="12,6" Margin="0,0,8,0"/>
