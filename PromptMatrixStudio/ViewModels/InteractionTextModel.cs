@@ -133,8 +133,8 @@ namespace PromptMatrixStudio.ViewModels
             NarrationEditors = Current != null && narrationCharacter?.CharacterType == Character.EmployeeType
                 ? new[]
                 {
-                    new NarrationEditor(true, Current),
-                    new NarrationEditor(false, Current)
+                    new NarrationEditor(this, true, Current),
+                    new NarrationEditor(this, false, Current)
                 }
                 : Array.Empty<NarrationEditor>();
             foreach (var draft in NarrationEditors.SelectMany(editor => editor.Drafts))

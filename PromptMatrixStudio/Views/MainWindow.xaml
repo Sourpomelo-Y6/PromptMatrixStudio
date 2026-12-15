@@ -13,7 +13,7 @@
             <Expander Header="{Binding ReferenceSummary}" Margin="0,4,0,12" AutomationProperties.Name="参考にする文章">
                 <StackPanel Margin="12,6,0,0">
                     <TextBlock Text="単一セル生成のみ。各用途に1件ずつ選べます。対象人物・セルの変更で解除されます。" TextWrapping="Wrap"/>
-                    <TextBlock Text="話し方と発言内容" FontWeight="SemiBold" Margin="0,10,0,2"/>
+                    <TextBlock Text="{Binding ReferenceHeading}" FontWeight="SemiBold" Margin="0,10,0,2"/>
                     <ItemsControl AlternationCount="5" ItemsSource="{Binding References}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
@@ -654,6 +654,8 @@
                                                         </ItemsControl.ItemTemplate>
                                                     </ItemsControl>
                                                 </Expander>
+                                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReferencePanel}"
+                                                                IsEnabled="{Binding DataContext.InteractionText.CanSelectNarrationMode, RelativeSource={RelativeSource AncestorType=Window}}"/>
                                                 <Button Content="この欄の空欄を生成" HorizontalAlignment="Left" Padding="10,5" Margin="0,0,0,8"
                                                         Command="{Binding DataContext.InteractionText.GenerateNarration, RelativeSource={RelativeSource AncestorType=Window}}"
                                                         CommandParameter="{Binding}"/>

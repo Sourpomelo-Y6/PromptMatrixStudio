@@ -9,7 +9,7 @@ namespace PromptMatrixStudio.ViewModels
 {
     public record LegacyNarration(string Source, string Text);
 
-    public class NarrationEditor : ObservableObject
+    public partial class NarrationEditor : ObservableObject
     {
         private readonly CellText cell;
         private readonly NarrationSet set;
@@ -28,11 +28,13 @@ namespace PromptMatrixStudio.ViewModels
         public ICommand AdoptThree { get; }
         public ICommand ClearAdoption { get; }
 
-        public NarrationEditor(bool beforeSpeech, CellText cell)
+        internal NarrationEditor(InteractionTextModel owner, bool beforeSpeech, CellText cell)
         {
             BeforeSpeech = beforeSpeech;
             this.cell = cell;
             set = beforeSpeech ? cell.BeforeSpeech : cell.AfterSpeech;
+            this.owner = owner;
+            InitializeReferences();
             RefreshLegacyLines();
             CopyLegacy = new RelayCommand<LegacyNarration>(CopyLine, line => line != null);
             AdoptOne = new RelayCommand<DialoguePattern>(draft => Adopt(new[] { draft.Text.Trim() }),

@@ -733,6 +733,106 @@ try {
         Assert ($report.Summary -match '失敗 3件' -and $report.Rows[0].Description -match '必要項目なし' -and $report.Rows[1].Description -match 'JSON解析失敗' -and $report.Rows[2].Description -match '通信失敗') "Failure categories for $kind"
     }
     'Shared generation report checks passed'
+
+    $path = Join-Path $dir 'narration-references/characters.json'
+    $vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
+    foreach ($role in 'employee','employee','customer','player') {
+        $vm.AddCharacter.Execute($null)
+        $vm.SelectedCharacter.Name = "Narrator-$($vm.Characters.Count)"
+        $vm.SelectedCharacter.StudioRole = $role
+    }
+    $vm.InteractionList.AddInteraction.Execute($null)
+    $vm.InteractionList.SelectedInteraction.Name = 'Reference test'
+    $model = $vm.InteractionText
+    $vm.SelectedCharacter = $vm.Characters[1]
+    $vm.Matrix.SelectedCell = $vm.Matrix.Cells[1]
+    $model.Current.BeforeSpeech.Drafts[1].Text = 'STYLE-B'
+    $model.Current.AfterSpeech.Adopted = @('STYLE-A')
+    $model.Current.Dialogues[0].Text = 'PRIVATE-OTHER'
+    $vm.SelectedCharacter = $vm.Characters[0]
+    $vm.Matrix.SelectedCell = $vm.Matrix.Cells[0]
+    $model.Current.BeforeSpeech.Adopted = @('SCENE-B')
+    $model.Current.AfterSpeech.Adopted = @('SCENE-A')
+    $model.Current.Dialogues[0].Text = 'SCENE-EMP'
+    $model.Current.Narration = 'PRIVATE-LEGACY'
+    foreach ($editor in $model.NarrationEditors) {
+        $editor.Drafts[0].Text = 'PRIVATE-1'
+        $editor.Drafts[1].Text = 'PRIVATE-2'
+    }
+    $vm.PartnerDialogue.SelectedPartner = $vm.Characters[2]
+    $vm.PartnerDialogue.Current.Drafts[0].Text = 'SCENE-CUSTOMER'
+    $vm.PartnerDialogue.SelectedPartner = $vm.Characters[3]
+    $vm.PartnerDialogue.Current.Adopted = @('SCENE-PLAYER')
+    Assert ($model.TrySave() -and $vm.PartnerDialogue.TrySave()) 'Save narration reference fixture'
+    foreach ($side in 0,1) {
+        $vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
+        $model = $vm.InteractionText
+        $model.TextServer = $url
+        $model.TextModel = 'mock'
+        $editor = $model.NarrationEditors[$side]
+        $opposite = $model.NarrationEditors[1-$side]
+        $target = @('発言直前の地の文','発言直後の描写文')[$side]
+        $otherText = @('SCENE-A','SCENE-B')[$side]
+        $slots = $editor.References
+        Assert ($editor.ReferenceSummary -match '参考なし' -and $slots.Count -eq 5) 'No saved reference state'
+        $labels = 'STYLE-B','STYLE-A','SCENE-EMP','SCENE-CUSTOMER','SCENE-PLAYER',$otherText
+        $indexes = 0,1,2,3,3,4
+        $sources = foreach ($i in 0..5) {
+            $editor.ReferenceOptions($slots[$indexes[$i]]) | Where-Object Text -eq $labels[$i]
+        }
+        Assert ($sources.Count -eq 6 -and !$sources[0].SameScene -and $sources[5].SameScene -and $editor.ReferenceOptions($slots[0])[0].SameScene) 'Style and scene sources sorted'
+        Assert ($editor.ReferenceOptions($slots[2]).Count -eq 1 -and $editor.ReferenceOptions($slots[4]).Text -notcontains 'PRIVATE-LEGACY') 'Only target employee and independent narration'
+        foreach ($case in '0','1','2','3','4','5','0235','01245') {
+            foreach ($slot in $slots) { $slot.Clear.Execute($null) }
+            foreach ($i in 0..5) {
+                if ($case.Contains("$i")) { Assert ($editor.SelectReference($slots[$indexes[$i]],$sources[$i])) "Select $side / $i" }
+            }
+            $task = $model.GenerateNarrationAsync($editor)
+            $pending = Wait-ResponseTask ($listener.GetContextAsync())
+            $body = [IO.StreamReader]::new($pending.Request.InputStream).ReadToEnd() | ConvertFrom-Json
+            $prompt = $body.messages.content -join ' '
+            Assert ($prompt.Contains($target) -and $prompt.Contains('Narration') -and $prompt -notmatch 'PRIVATE|Narrator-[234]|EmployeeDialogue|PartnerDialogue|セリフのみです') "Narration prompt $side / $case"
+            foreach ($i in 0..5) {
+                Assert ($prompt.Contains($labels[$i]) -eq $case.Contains("$i")) "Include only selected source $i / $case"
+            }
+            Send-Content $pending @{Narration='new text'; EmployeeDialogue='ignored'}
+            Wait-ResponseTask $task
+            Assert ($editor.Drafts[2].Text -eq 'new text' -and !$opposite.Drafts[2].Text -and $opposite.ReferenceSummary -match '参考なし') 'Independent target'
+            $editor.Drafts[2].Text = ''
+        }
+        $task = $model.GenerateNarrationAsync($editor)
+        Send-Content (Wait-ResponseTask ($listener.GetContextAsync())) @{Narration='PRIVATE-1'}
+        Wait-ResponseTask $task
+        Assert ($editor.Report.Rows[0].Description -match '重複' -and !$editor.Drafts[2].Text) 'Local duplicate check'
+        $model.Current.Dialogues[0].Text = 'changed'
+        Assert ($model.GenerateNarrationAsync($editor).IsCompleted -and $editor.Message -match '選び直す') 'Reject stale reference'
+        $model.Current.Dialogues[0].Text = 'SCENE-EMP'
+        $editor.Report.Retry.Execute($null)
+        $pending = Wait-ResponseTask ($listener.GetContextAsync())
+        $body = [IO.StreamReader]::new($pending.Request.InputStream).ReadToEnd() | ConvertFrom-Json
+        Assert ($body.messages[1].content.Contains($otherText) -and $body.messages[1].content.Contains('SCENE-PLAYER')) 'Retry includes references'
+        Send-Content $pending @{Narration='retry result'}
+        Wait-Report $editor.Report
+        Assert ($editor.Drafts[2].Text -eq 'retry result' -and $model.TrySave()) 'Save generated narration'
+        $loaded = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
+        $loadedEditor = $loaded.InteractionText.NarrationEditors[$side]
+        Assert ($loadedEditor.Drafts[2].Text -eq 'retry result' -and $loadedEditor.ReferenceSummary -match '参考なし') 'Reload without selection'
+        foreach ($i in 0..5) {
+            Assert ($loadedEditor.ReferenceOptions($loadedEditor.References[$indexes[$i]]).Contains($sources[$i])) "Reference preserved $i"
+        }
+        $editor.Drafts[2].Text = ''
+        $model.NarrationMode = @('before','after')[$side]
+        $task = $model.GenerateNarrationBatchAsync()
+        $pending = Wait-ResponseTask ($listener.GetContextAsync())
+        $body = [IO.StreamReader]::new($pending.Request.InputStream).ReadToEnd() | ConvertFrom-Json
+        Assert ($body.messages[1].content -match 'PRIVATE-1' -and $body.messages[1].content -notmatch 'STYLE-|SCENE-EMP|SCENE-PLAYER|参考文') 'Batch ignores single-cell reference choices'
+        $model.StopGeneration.Execute($null)
+        Wait-ResponseTask $task
+        $pending.Response.Abort()
+        $vm.Matrix.SelectedCell = $vm.Matrix.Cells[1]
+        Assert (!$editor.ReferenceOptions($slots[0]).Count -and $model.NarrationEditors[$side].ReferenceSummary -match '参考なし') 'Reset on cell switch'
+    }
+    'Narration reference checks passed'
 } finally {
     $listener.Close()
 }

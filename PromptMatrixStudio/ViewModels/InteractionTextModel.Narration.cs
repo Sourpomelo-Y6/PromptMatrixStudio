@@ -86,6 +86,12 @@ namespace PromptMatrixStudio.ViewModels
             Uri endpoint;
             try { endpoint = Services.LocalTextClient.ResolveEndpoint(TextServer); }
             catch (ArgumentException ex) { Report(ex.Message); return; }
+            var referencePrompt = "";
+            if (!batch && !DialogueReference.TryBuildNarrationPrompt(editor, out referencePrompt, out var referenceError))
+            {
+                Report(referenceError);
+                return;
+            }
             if (batch && !TrySave()) { Report("一括生成を開始できません。" + Message); return; }
 
             var employee = owner.SelectedCharacter;
@@ -95,7 +101,7 @@ namespace PromptMatrixStudio.ViewModels
             foreach (var cell in cells)
             {
                 var row = GetOrCreateEntry(employee.Id, interaction.Id, cell);
-                var scene = DescribeScene(employee, interaction, cell, row);
+                var scene = DescribeScene(employee, interaction, cell, row) + referencePrompt;
                 if (batch ? NarrationMode != "after" : editor.BeforeSpeech)
                     targets.Add((cell.Label + " 地の文", scene, true, row.BeforeSpeech, row));
                 if (batch ? NarrationMode != "before" : !editor.BeforeSpeech)
@@ -137,7 +143,8 @@ namespace PromptMatrixStudio.ViewModels
                         string line;
                         try
                         {
-                            line = await textClient.GenerateNarrationAsync(endpoint, model, scene, Existing(),
+                            var prior = referencePrompt.Length == 0 ? Existing() : Array.Empty<string>();
+                            line = await textClient.GenerateNarrationAsync(endpoint, model, scene, prior,
                                 before, cancellation.Token, record);
                             cancellation.Token.ThrowIfCancellationRequested();
                             if (!StillSelected())

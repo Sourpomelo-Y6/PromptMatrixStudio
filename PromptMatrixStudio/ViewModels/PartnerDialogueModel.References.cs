@@ -14,6 +14,7 @@ namespace PromptMatrixStudio.ViewModels
         private string referenceRole;
 
         public DialogueReference[] References => new[] { voiceSample, intentSample, employeeLine, beforeLine, afterLine };
+        public string ReferenceHeading => "話し方と発言内容";
         public string ReferenceSummary => DialogueReference.Summary(References);
 
         private void ResetReferencesIfTargetChanged(PartnerDialogue previous)

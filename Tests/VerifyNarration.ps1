@@ -79,6 +79,20 @@ try {
     $button.Command.Execute($button.CommandParameter)
     $inputBox.SetCurrentValue([Windows.Controls.TextBox]::TextProperty,'edited')
     Assert ($before.Adopted[0] -eq 'before' -and !$after.Adopted.Count) 'Independent snapshot'
+    $refPanel = Find-Control $panel ([Windows.Controls.Expander]) '参考にする文章'
+    Assert ($refPanel.DataContext -eq $before -and $refPanel.Header -match '参考なし') 'Before speech reference panel'
+    $refPanel.IsExpanded = $true
+    $panel.UpdateLayout()
+    $chooseBefore = Find-Control $refPanel ([Windows.Controls.Button]) '地の文の文体'
+    $refSlot = $chooseBefore.DataContext
+    Assert ($chooseBefore.Tag -eq $before -and $refSlot -eq $before.References[0]) 'Picker targets narration editor'
+    $options = $before.ReferenceOptions($refSlot)
+    Assert ($options[0].Source -match '採用済み' -and $options[1].Source -match '候補' -and $options[1].Text -eq 'edited') 'Independent narration sources'
+    Assert ($before.SelectReference($refSlot,$options[0]) -and $refPanel.Header -match '1件選択中' -and $after.ReferenceSummary -match '参考なし') 'Select on left only'
+    Assert (!$after.SelectReference($refSlot,$options[0])) 'Reject slot from another panel'
+    $refSlot.Clear.Execute($null)
+    Assert ($refPanel.Header -match '参考なし') 'Clear narration reference'
+    $refPanel.IsExpanded = $false
     Assert ($before.LegacyLines.Count -eq 6 -and $after.LegacyLines.Count -eq 5) 'All legacy sources except blanks'
     $panelCopy = Find-Control $panel ([Windows.Controls.Expander]) '語りのコピー元'
     $panelCopy.IsExpanded = $true
