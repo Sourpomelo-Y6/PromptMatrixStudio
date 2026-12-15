@@ -882,6 +882,57 @@ try {
     $pending.Response.Abort()
     Assert ($model.Current.BeforeSpeech.Drafts[0].Text -eq 'うなずいた。') 'Accept fenced narration in batch'
     'Markdown JSON checks passed'
+
+    $entry = $vm.ResponseHistory.Items.GetItemAt(0)
+    Assert ($entry.Result -eq '中断' -and !$entry.Failed -and $entry.TimeoutSeconds -eq 120) 'Manual stop is not a timeout'
+    $settings = $vm.Settings
+    foreach ($bad in '0','86401','abc','1.5') {
+        $settings.TimeoutInput = $bad
+        $settings.SaveTimeout.Execute($null)
+        Assert ($settings.TimeoutSeconds -eq 120) 'Reject invalid timeout'
+    }
+    $settings.TimeoutInput = '1'
+    $settings.SaveTimeout.Execute($null)
+    $model.TextServer = $url + 'secret-path/'
+    $model.TextModel = 'mock'
+    $task = $model.GenerateDraftsAsync()
+    $pending = Wait-ResponseTask ($listener.GetContextAsync())
+    $settings.TimeoutInput = '300'
+    $settings.SaveTimeout.Execute($null)
+    Wait-ResponseTask $task
+    $pending.Response.Abort()
+    $entry = $vm.ResponseHistory.Items.GetItemAt(0)
+    Assert ($entry.Failed -and $entry.TimeoutSeconds -eq 1 -and $entry.ElapsedMilliseconds -ge 900 -and $entry.Reason -match 'タイムアウト') 'Timeout uses snapshot'
+    Assert ($entry.Details -notmatch 'secret-path' -and $entry.Details -match '127.0.0.1' -and $model.EmployeeReport.Rows[0].Description -match 'タイムアウト') 'Safe timeout diagnostics'
+    foreach ($code in 400,404,500,503) {
+        $task = $model.GenerateDraftsAsync()
+        $pending = Wait-ResponseTask ($listener.GetContextAsync())
+        $pending.Response.StatusCode = $code
+        $pending.Response.StatusDescription = 'private-phrase'
+        $body = if ($code -eq 500) { '' } else { 'private-body' }
+        $pending.Response.Close([Text.Encoding]::UTF8.GetBytes($body),$false)
+        Wait-ResponseTask $task
+        $entry = $vm.ResponseHistory.Items.GetItemAt(0)
+        Assert ($entry.HttpStatus -eq $code -and $entry.Raw -ceq $body -and $entry.TimeoutSeconds -eq 300 -and $entry.Reason -match "HTTP $code") "HTTP $code"
+        Assert ($entry.Details -match 'HttpRequestException' -and $entry.Details -notmatch 'private|secret-path|EmployeeDialogue') 'Exclude server text and prompt from copy'
+    }
+    $reload = [PromptMatrixStudio.ViewModels.MainWindowModel]::new((Join-Path $dir 'markdown/characters.json'))
+    Assert ($reload.Settings.TimeoutInput -eq '300' -and $reload.ResponseHistory.Items.GetItemAt(0).Details -ceq $entry.Details) 'Reload timeout and diagnostics'
+    $probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
+    $probe.Start()
+    $model.TextServer = "http://127.0.0.1:$($probe.LocalEndpoint.Port)/"
+    $probe.Stop()
+    $model.TextModel = 'mock'
+    Wait-ResponseTask ($model.GenerateDraftsAsync())
+    Assert ($vm.ResponseHistory.Items.GetItemAt(0).Reason -match '接続拒否') 'Connection refused'
+    $old = New-Item -ItemType Directory (Join-Path $dir 'old-history')
+    Set-Content (Join-Path $old 'settings.json') '{"Theme":"Dark"}'
+    Set-Content (Join-Path $old 'llm-responses.jsonl') '{"Result":"通信失敗","Failed":true,"Raw":"original"}'
+    $legacy = [PromptMatrixStudio.ViewModels.MainWindowModel]::new((Join-Path $old 'characters.json'))
+    Assert ($legacy.Settings.SelectedTheme -eq 'Dark' -and $legacy.Settings.TimeoutSeconds -eq 120) 'Legacy settings'
+    $entry = $legacy.ResponseHistory.Items.GetItemAt(0)
+    Assert ($entry.Details -match '上限 未記録' -and $entry.Raw -eq 'original') 'Legacy history'
+    'Communication checks passed'
 } finally {
     $listener.Close()
 }

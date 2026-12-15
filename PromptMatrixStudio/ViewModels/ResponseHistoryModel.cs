@@ -83,7 +83,8 @@ namespace PromptMatrixStudio.ViewModels
 
         internal ResponseRecord Begin(string model, string kind, string person, string scene, bool batch,
             string personId, string interactionId, string actionId, string reactionId, CancellationToken token)
-            => new(model, kind, person, scene, batch, personId, interactionId, actionId, reactionId, token, Add);
+            => new(model, kind, person, scene, batch, personId, interactionId, actionId, reactionId, token, Add)
+            { TimeoutSeconds = owner.Settings.TimeoutSeconds };
 
         internal bool SelectFailure(Guid sessionId)
         {

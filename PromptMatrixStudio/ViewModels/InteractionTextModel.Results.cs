@@ -19,7 +19,7 @@ namespace PromptMatrixStudio.ViewModels
             Failed = record.Failed;
             var outcome = slot > 0 ? $"第{slot}案に追加" : record.Result;
             var prefix = record.Batch ? record.Scene + "　" : "";
-            Description = $"{prefix}{attempt}回目　{outcome}" + (Failed ? "　" + record.Reason : "");
+            Description = $"{prefix}{attempt}回目　{outcome}（{record.Duration}）" + (Failed ? "　" + record.Reason : "");
         }
     }
 

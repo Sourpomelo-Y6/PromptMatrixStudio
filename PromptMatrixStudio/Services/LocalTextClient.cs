@@ -1,6 +1,8 @@
 using PromptMatrixStudio.Models;
 using System;
+using System.Diagnostics;
 using System.IO;
+using System.Net.Sockets;
 using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Json;
@@ -20,7 +22,7 @@ namespace PromptMatrixStudio.Services
     {
         private static readonly HttpClient Client = new HttpClient(
             new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
-            { Timeout = TimeSpan.FromMinutes(2) };
+            { Timeout = Timeout.InfiniteTimeSpan };
 
         public static Uri ResolveEndpoint(string server) => ResolveEndpoint(server, "chat/completions");
 
@@ -102,6 +104,59 @@ namespace PromptMatrixStudio.Services
             return line;
         }
 
+        private static async Task<string> SendAsync<T>(Uri endpoint, T payload, CancellationToken user, ResponseRecord record)
+        {
+            var seconds = record.TimeoutSeconds ?? 120;
+            record.Endpoint = endpoint.GetLeftPart(UriPartial.Authority)
+                + (endpoint.AbsolutePath is "/v1/chat/completions" or "/chat/completions"
+                    ? endpoint.AbsolutePath : "/…/chat/completions");
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(user, timeout.Token);
+            var timer = Stopwatch.StartNew();
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, endpoint) { Content = JsonContent.Create(payload) };
+                using var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token);
+                record.HttpStatus = (int)response.StatusCode;
+                var raw = await response.Content.ReadAsStringAsync(linked.Token);
+                record.Capture("API応答本文", raw);
+                if (!response.IsSuccessStatusCode)
+                {
+                    // Never include a server-supplied reason phrase in copied diagnostics.
+                    var error = new HttpRequestException($"HTTP {record.HttpStatus} ({response.StatusCode})", null, response.StatusCode);
+                    var hint = record.HttpStatus switch
+                    {
+                        400 => "要求内容を確認してください。",
+                        404 => "APIのパスとモデル指定を確認してください。",
+                        500 => "サーバーログを確認してください。",
+                        503 => "一時的な利用停止や負荷を確認してください。",
+                        _ => "サーバーの応答を確認してください。"
+                    };
+                    record.CommunicationFailed(error, $"HTTP {record.HttpStatus}　{hint}", error.Message);
+                    throw error;
+                }
+                return raw;
+            }
+            catch (Exception ex) when (!user.IsCancellationRequested && !record.Failed
+                && ex is HttpRequestException or IOException or OperationCanceledException)
+            {
+                if (timeout.IsCancellationRequested)
+                    record.CommunicationFailed(ex, $"タイムアウト（上限{seconds}秒）", "応答待ちの制限時間を超えました。");
+                else if (ex.GetBaseException() is SocketException socket)
+                    record.CommunicationFailed(socket, socket.SocketErrorCode == SocketError.ConnectionRefused
+                        ? "接続拒否。サーバーの起動と待ち受けポートを確認してください。" : "ソケット通信に失敗しました。",
+                        new SocketException(socket.ErrorCode).Message);
+                else
+                    record.CommunicationFailed(ex, "通信に失敗しました。", ex.Message.Contains(endpoint.Host)
+                        || ex.Message.Contains('/') || ex.Message.Contains(':') ? $"エラーコード 0x{ex.HResult:X8}" : ex.Message);
+                throw;
+            }
+            finally
+            {
+                record.ElapsedMilliseconds = timer.ElapsedMilliseconds;
+            }
+        }
+
         private static async Task<TextResponse> RequestAsync(Uri endpoint, string model, string scene,
             string[] existingText, string instruction, string key, CancellationToken cancellationToken, ResponseRecord record)
         {
@@ -116,10 +171,7 @@ namespace PromptMatrixStudio.Services
                     new { role = "user", content = scene + "\n既存の候補：" + JsonSerializer.Serialize(existingText) }
                 }
             };
-            using var response = await Client.PostAsJsonAsync(endpoint, payload, cancellationToken);
-            var raw = await response.Content.ReadAsStringAsync();
-            record?.Capture("API応答本文", raw);
-            response.EnsureSuccessStatusCode();
+            var raw = await SendAsync(endpoint, payload, cancellationToken, record);
             using var envelope = JsonDocument.Parse(raw);
             if (envelope.RootElement.ValueKind != JsonValueKind.Object
                 || !envelope.RootElement.TryGetProperty("choices", out var choices)

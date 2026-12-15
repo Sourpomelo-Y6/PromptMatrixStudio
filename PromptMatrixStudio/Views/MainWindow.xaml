@@ -726,7 +726,16 @@
                         </DataGrid.Columns>
                     </DataGrid>
                     <StackPanel Grid.Row="2" Margin="0,10">
-                        <TextBlock Text="{Binding SelectedItem.Reason, ElementName=ResponseRows}" TextWrapping="Wrap"/>
+                        <DockPanel>
+                            <Button Content="詳細をコピー" Click="CopyResponseDetails" DockPanel.Dock="Right"
+                                    Padding="10,4" Margin="8,0,0,0" VerticalAlignment="Top"/>
+                            <ScrollViewer MaxHeight="100" VerticalScrollBarVisibility="Auto">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding SelectedItem.Details, ElementName=ResponseRows}" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding SelectedItem.ImportReason, ElementName=ResponseRows}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </DockPanel>
                         <DockPanel Margin="0,6,0,0">
                             <Button x:Name="UseResponseSelection" DockPanel.Dock="Right" Content="選択部分を編集欄へ"
                                     Click="EditResponseSelection" Padding="10,4" Margin="8,0,0,0"/>
@@ -1186,6 +1195,14 @@
                     <ComboBox ItemsSource="{Binding Settings.Themes}" DisplayMemberPath="Value" SelectedValuePath="Key"
                               SelectedValue="{Binding Settings.SelectedTheme, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                               Width="240" HorizontalAlignment="Left" AutomationProperties.Name="テーマ"/>
+                    <TextBlock Text="文章生成のタイムアウト（秒）" FontSize="18" Margin="0,24,0,8"/>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBox Width="110" Text="{Binding Settings.TimeoutInput, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.Name="文章生成のタイムアウト（秒）"/>
+                        <Button Content="タイムアウトを保存" Command="{Binding Settings.SaveTimeout}" Padding="10,4" Margin="8,0,0,0"/>
+                    </StackPanel>
+                    <TextBlock Text="1～86400秒（既定120秒）。保存後、次の文章生成依頼から適用します。" Margin="0,8,0,0"/>
+                    <TextBlock Text="モデル一覧の取得は5秒固定です。"/>
                     <TextBlock Text="{Binding Settings.Message}" TextWrapping="Wrap" Margin="0,12,0,0"/>
                 </StackPanel>
             </TabItem>

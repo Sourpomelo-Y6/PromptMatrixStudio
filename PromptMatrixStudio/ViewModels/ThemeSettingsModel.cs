@@ -21,6 +21,21 @@ namespace PromptMatrixStudio.ViewModels
             new KeyValuePair<string, string>("Dark", "ダーク")
         };
 
+        public int TimeoutSeconds { get; private set; } = 120;
+        public string TimeoutInput { get; set; }
+        public RelayCommand SaveTimeout { get; }
+
+        private void ApplyTimeout()
+        {
+            if (loadFailed) return;
+            if (!int.TryParse(TimeoutInput, out var seconds) || seconds is < 1 or > 86400)
+            {
+                Message = $"1～86400の整数を入力してください。現在の設定は{TimeoutSeconds}秒です。";
+                return;
+            }
+            Save(seconds);
+        }
+
         public string SelectedTheme
         {
             get => selectedTheme;
@@ -31,7 +46,7 @@ namespace PromptMatrixStudio.ViewModels
                 selectedTheme = value;
                 OnPropertyChanged();
                 ApplyTheme();
-                Save();
+                Save(TimeoutSeconds);
             }
         }
 
@@ -43,6 +58,7 @@ namespace PromptMatrixStudio.ViewModels
 
         public ThemeSettingsModel(string path)
         {
+            SaveTimeout = new RelayCommand(ApplyTimeout);
             storagePath = StudioStorage.ResolveDataFile(path);
             try
             {
@@ -52,6 +68,10 @@ namespace PromptMatrixStudio.ViewModels
                     if (settings == null || (settings.Theme != "Light" && settings.Theme != "Dark"))
                         throw new InvalidDataException("テーマの設定値が不正です。");
                     selectedTheme = settings.Theme;
+                    if (settings.TimeoutSeconds is >= 1 and <= 86400)
+                        TimeoutSeconds = settings.TimeoutSeconds;
+                    else
+                        Message = "タイムアウト設定が範囲外のため120秒を使用します。";
                 }
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException
@@ -60,6 +80,7 @@ namespace PromptMatrixStudio.ViewModels
                 loadFailed = true;
                 Message = "設定の読み込みに失敗しました。保存データを確認して再起動してください：" + ex.Message;
             }
+            TimeoutInput = TimeoutSeconds.ToString();
             ApplyTheme();
         }
 
@@ -76,25 +97,27 @@ namespace PromptMatrixStudio.ViewModels
             activePalette = palette;
         }
 
-        private void Save()
+        private void Save(int seconds)
         {
             if (loadFailed) return;
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(storagePath));
                 var temporaryPath = storagePath + ".tmp";
-                File.WriteAllText(temporaryPath, JsonSerializer.Serialize(new ThemeData { Theme = selectedTheme }));
+                File.WriteAllText(temporaryPath, JsonSerializer.Serialize(new ThemeData { Theme = selectedTheme, TimeoutSeconds = seconds }));
                 File.Move(temporaryPath, storagePath, true);
-                Message = "テーマ設定を保存しました。";
+                TimeoutSeconds = seconds;
+                Message = $"設定を保存しました。文章生成のタイムアウトは{seconds}秒です。";
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                Message = "テーマ設定の保存に失敗しました：" + ex.Message;
+                Message = "設定の保存に失敗しました：" + ex.Message;
             }
         }
 
         public class ThemeData
         {
+            public int TimeoutSeconds { get; set; } = 120;
             public string Theme { get; set; } = "Light";
         }
     }

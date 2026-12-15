@@ -19,6 +19,16 @@ namespace PromptMatrixStudio.Views
     /// </summary>
     public partial class MainWindow : Window
     {
+        private void CopyResponseDetails(object sender, RoutedEventArgs e)
+        {
+            if (ResponseRows.SelectedItem is not Models.ResponseRecord record) return;
+            try { Clipboard.SetText(record.Details); }
+            catch (System.Runtime.InteropServices.ExternalException)
+            {
+                MessageBox.Show(this, "クリップボードを使用できません。もう一度お試しください。");
+            }
+        }
+
         public MainWindow() : this(new ViewModels.MainWindowModel()) { }
 
         public MainWindow(ViewModels.MainWindowModel model)

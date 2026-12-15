@@ -38,6 +38,32 @@ namespace PromptMatrixStudio.Models
         [JsonInclude]
         public bool Failed { get; private set; }
 
+        public int? TimeoutSeconds { get; init; }
+        [JsonInclude] public long? ElapsedMilliseconds { get; internal set; }
+        [JsonInclude] public string Endpoint { get; internal set; }
+        [JsonInclude] public int? HttpStatus { get; internal set; }
+        [JsonInclude] public string CommunicationError { get; private set; }
+
+        [JsonIgnore]
+        public string Duration => ElapsedMilliseconds is long ms ? $"{ms / 1000.0:F2}秒" : "未記録";
+
+        [JsonIgnore]
+        public string Details => $"{LocalTime}　モデル {Model}　接続先 {Endpoint ?? "未記録"}"
+            + $"\n経過 {Duration}　上限 {(TimeoutSeconds.HasValue ? TimeoutSeconds + "秒" : "未記録")}　HTTP {HttpStatus?.ToString() ?? "未記録"}"
+            + (CommunicationError != null ? $"\n{Reason}　{CommunicationError}"
+                : Failed && Endpoint == null ? "\n例外 未記録" : "");
+
+        [JsonIgnore]
+        public string ImportReason => CommunicationError == null ? Reason : "";
+
+        internal void CommunicationFailed(Exception error, string reason, string safeMessage)
+        {
+            Failed = true;
+            Result = "通信失敗";
+            Reason = reason;
+            CommunicationError = $"{error.GetType().Name}　{safeMessage}";
+        }
+
         public ResponseRecord() { }
 
         internal ResponseRecord(string model, string kind, string person, string scene, bool batch,
