@@ -316,6 +316,42 @@
                                         <Button Content="この交流の従業員セリフを一括生成・再開" Command="{Binding InteractionText.GenerateBatch}" Padding="12,6"/>
                                     </WrapPanel>
                                     <TextBlock Text="{Binding InteractionText.GenerationMessage}" TextWrapping="Wrap" Margin="0,6,0,6"/>
+                                    <StackPanel>
+                                        <StackPanel.Style>
+                                            <Style TargetType="StackPanel">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding InteractionText.GenerationResults.Length}" Value="0">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </StackPanel.Style>
+                                        <WrapPanel Margin="0,2,0,6">
+                                            <TextBlock Text="{Binding InteractionText.ResultSummary}" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                                            <Button Content="{Binding InteractionText.RetryLabel}" Command="{Binding InteractionText.RetryGeneration}" Padding="10,4" Margin="12,0,0,0"/>
+                                        </WrapPanel>
+                                        <ListBox x:Name="EmployeeResults" ItemsSource="{Binding InteractionText.GenerationResults}" MaxHeight="180"
+                                                 HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate>
+                                                    <DockPanel Margin="4,2">
+                                                        <Button DockPanel.Dock="Right" Content="失敗した応答を確認" Click="OpenEmployeeFailure" Padding="10,4" Margin="8,0,0,0">
+                                                            <Button.Style>
+                                                                <Style TargetType="Button">
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding Failed}" Value="False">
+                                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Button.Style>
+                                                        </Button>
+                                                        <TextBlock Text="{Binding Description}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                                    </DockPanel>
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
+                                    </StackPanel>
                                     <Image Source="{Binding ImageGallery.Preview}" MaxHeight="160" HorizontalAlignment="Left" AutomationProperties.Name="生成画像一覧で選択した参照画像"/>
                                     <TextBlock Text="{Binding InteractionText.QueuedImageDraftLabel}" TextWrapping="Wrap" Margin="0,8,0,4"/>
                                     <Button Content="このセルの画像生成指定を解除" Command="{Binding InteractionText.UnqueueImageDraft}" HorizontalAlignment="Left" Padding="6,4"/>
@@ -625,7 +661,7 @@
                     </ScrollViewer>
                 </DockPanel>
             </TabItem>
-            <TabItem Header="{Binding Header}" DataContext="{Binding ResponseHistory}" Selector.Selected="HistoryTabSelected">
+            <TabItem x:Name="HistoryTab" Header="{Binding Header}" DataContext="{Binding ResponseHistory}" Selector.Selected="HistoryTabSelected">
                 <Grid Margin="16">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>

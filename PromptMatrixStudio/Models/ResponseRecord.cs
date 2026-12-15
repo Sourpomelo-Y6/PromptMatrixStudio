@@ -10,6 +10,8 @@ namespace PromptMatrixStudio.Models
     {
         private Action<ResponseRecord> publish;
         private CancellationToken token;
+        [JsonIgnore]
+        public Guid SessionId { get; } = Guid.NewGuid();
         public DateTimeOffset Started { get; init; } = DateTimeOffset.UtcNow;
         [JsonIgnore]
         public string LocalTime => Started.ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss");
@@ -61,10 +63,10 @@ namespace PromptMatrixStudio.Models
             Raw = raw;
         }
 
-        internal void Reject(Exception error)
+        internal void Reject(Exception error, string category = "取り込み失敗")
         {
             Failed = true;
-            Result = error is JsonException ? "JSON解析失敗" : "取り込み失敗";
+            Result = error is JsonException ? "JSON解析失敗" : category;
             Reason = error is JsonException json
                 ? $"{Source}のJSON形式が不正です（行 {json.LineNumber + 1}、バイト位置 {json.BytePositionInLine}）。"
                 : error.Message;

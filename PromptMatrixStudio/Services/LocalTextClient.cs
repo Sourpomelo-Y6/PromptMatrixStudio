@@ -10,6 +10,12 @@ using System.Threading.Tasks;
 
 namespace PromptMatrixStudio.Services
 {
+    internal sealed class EmployeeDialogueException : Exception
+    {
+        public string Category { get; }
+        public EmployeeDialogueException(string category, string message) : base(message) => Category = category;
+    }
+
     internal sealed class LocalTextClient
     {
         private static readonly HttpClient Client = new HttpClient(
@@ -54,10 +60,12 @@ namespace PromptMatrixStudio.Services
             var text = await RequestAsync(endpoint, model, scene, includeExistingInPrompt ? existingText : Array.Empty<string>(),
                 DialogueInstruction("従業員"), "EmployeeDialogue", cancellationToken, record);
             var dialogue = text?.EmployeeDialogue?.Trim();
-            if (string.IsNullOrWhiteSpace(dialogue))
-                throw new InvalidDataException("LLM応答に従業員のセリフがありません。");
+            if (dialogue == null)
+                throw new EmployeeDialogueException("必要項目なし", "応答に EmployeeDialogue の文字列がありません。");
+            if (dialogue.Length == 0)
+                throw new EmployeeDialogueException("空欄", "従業員のセリフが空です。");
             if (existingText.Contains(dialogue))
-                throw new InvalidDataException("既存の案と同じ従業員のセリフが返りました。");
+                throw new EmployeeDialogueException("重複", "既存の候補と同じセリフです。");
             return new SceneTextDraft { EmployeeDialogue = dialogue };
         }
 
@@ -124,6 +132,8 @@ namespace PromptMatrixStudio.Services
 
             var body = content.GetString();
             record?.Capture("LLM応答原文", body);
+            if (key == "EmployeeDialogue" && string.IsNullOrWhiteSpace(body))
+                throw new EmployeeDialogueException("空欄", "LLM応答の本文が空です。");
             return JsonSerializer.Deserialize<TextResponse>(body,
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
         }

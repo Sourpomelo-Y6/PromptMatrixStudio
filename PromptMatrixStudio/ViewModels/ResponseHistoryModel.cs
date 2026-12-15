@@ -85,6 +85,14 @@ namespace PromptMatrixStudio.ViewModels
             string personId, string interactionId, string actionId, string reactionId, CancellationToken token)
             => new(model, kind, person, scene, batch, personId, interactionId, actionId, reactionId, token, Add);
 
+        internal bool SelectFailure(Guid sessionId)
+        {
+            var failure = records.FirstOrDefault(r => r.SessionId == sessionId && r.Failed);
+            if (failure == null) return false;
+            Selected = failure;
+            return true;
+        }
+
         private void Add(ResponseRecord record)
         {
             int index = 0;

@@ -100,6 +100,7 @@ namespace PromptMatrixStudio.ViewModels
                 () => CanEditEmployee && !IsGenerating && MissingDrafts(Current) > 0);
             GenerateBatch = new RelayCommand(async () => await GenerateBatchAsync(),
                 () => CanEditEmployee && !IsGenerating && CountMissingDrafts().drafts > 0);
+            InitializeResults();
             StopGeneration = new RelayCommand(() => generationCancellation?.Cancel(),
                 () => IsGenerating && !generationCancellation.IsCancellationRequested);
             ClearDrafts = new RelayCommand(() =>
@@ -242,7 +243,9 @@ namespace PromptMatrixStudio.ViewModels
                 return (entry, cell.Label, scene);
             }).Where(target => MissingDrafts(target.entry) > 0).ToArray();
 
-            var failures = new List<string>();
+            var targetCell = Current;
+            var attempts = new List<(ResponseRecord record, int attempt, int slot)>();
+            ShowResults(targetCell, batch, attempts);
             var generated = 0;
             var fatalError = "";
             using var cancellation = new CancellationTokenSource();
@@ -259,13 +262,13 @@ namespace PromptMatrixStudio.ViewModels
                 {
                     cancellation.Token.ThrowIfCancellationRequested();
                     var missing = MissingDrafts(entry);
-                    var cellError = "";
                     for (var attempt = 0; attempt < missing; attempt++)
                     {
                         GenerationMessage = $"{scope}\n生成中：{label}（{attempt + 1}/{missing}）・追加 {generated} 案";
                         using var record = owner.ResponseHistory.Begin(
                             model, "従業員のセリフ", character.Name, $"{interaction.Name} / {label}", batch,
                             entry.CharacterId, entry.InteractionId, entry.ActionId, entry.ReactionId, cancellation.Token);
+                        attempts.Add((record, attempt + 1, 0));
                         SceneTextDraft draft;
                         try
                         {
@@ -273,10 +276,14 @@ namespace PromptMatrixStudio.ViewModels
                             draft = await textClient.GenerateAsync(endpoint, model, scene, existing, cancellation.Token, record,
                                 includeExistingInPrompt: referencePrompt.Length == 0);
                         }
+                        catch (EmployeeDialogueException ex)
+                        {
+                            record.Reject(ex, ex.Category);
+                            continue;
+                        }
                         catch (Exception ex) when (ex is JsonException || ex is InvalidDataException)
                         {
-                            record.Reject(ex);
-                            cellError = ex is JsonException ? "応答のJSON形式が不正です。" : ex.Message;
+                            record.Reject(ex, "必要項目なし");
                             continue;
                         }
                         catch (Exception ex) when (ex is HttpRequestException || ex is OperationCanceledException || ex is IOException)
@@ -311,10 +318,10 @@ namespace PromptMatrixStudio.ViewModels
                             }
                         }
                         record.Added();
+                        attempts[^1] = (record, attempt + 1, blank == null ? entry.TextDrafts.Count : index + 1);
                         generated++;
                         NotifyGenerationScope();
                     }
-                    if (cellError.Length > 0) failures.Add($"{label}：{cellError}");
                     if (fatalError.Length > 0) break;
                 }
             }
@@ -328,12 +335,11 @@ namespace PromptMatrixStudio.ViewModels
 
             var remaining = targets.Sum(target => MissingDrafts(target.entry));
             var state = cancellation.IsCancellationRequested ? "中断しました。" : fatalError.Length > 0 ? "停止しました。" : "処理が完了しました。";
-            var details = string.Join("\n", failures);
+            ShowResults(targetCell, batch, attempts);
             GenerationMessage = $"{scope}　{state} 追加 {generated} 案・残り {remaining} 案"
                 + (batch && generated > 0 ? "。生成した案を保存しました。" : "。")
                 + (remaining > 0 ? "生成ボタンで不足分を再開できます。" : "")
-                + (fatalError.Length > 0 ? "\n" + fatalError : "")
-                + (details.Length > 0 ? "\n" + details : "");
+                + (fatalError.Length > 0 ? "\n" + fatalError : "");
         }
 
         private void ApplyDraft(SceneTextDraft draft)

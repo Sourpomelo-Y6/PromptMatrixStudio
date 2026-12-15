@@ -35,6 +35,18 @@ namespace PromptMatrixStudio.Views
                 History.RefreshDestination();
         }
 
+        private void OpenEmployeeFailure(object sender, RoutedEventArgs e)
+        {
+            if (sender is not Button { DataContext: ViewModels.EmployeeAttempt attempt }) return;
+            if (!History.SelectFailure(attempt.SessionId))
+            {
+                MessageBox.Show(this, "該当する応答履歴は削除されています。");
+                return;
+            }
+            HistoryTab.IsSelected = true;
+            ResponseRows.ScrollIntoView(History.Selected);
+        }
+
         private void EditResponseSelection(object sender, RoutedEventArgs e)
         {
             History.UseSelection(ResponseRaw.SelectedText);
