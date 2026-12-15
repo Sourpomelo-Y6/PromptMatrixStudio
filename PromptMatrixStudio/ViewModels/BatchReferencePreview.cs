@@ -8,6 +8,10 @@ namespace PromptMatrixStudio.ViewModels
     public sealed class BatchReferenceOption
     {
         public string Label { get; }
+        internal string Key { get; }
+        internal string Fingerprint => shared != null ? EmployeeBatchSettings.Hash(shared.Text) :
+            adopted == null ? null : EmployeeBatchSettings.Hash(adopted.Values.OrderBy(l => l.ActionId).ThenBy(l => l.ReactionId)
+                .Select(l => new { l.ActionId, l.ReactionId, l.Text }));
         private readonly ReferenceLine shared;
         private readonly Dictionary<(string, string), ReferenceLine> adopted;
 
@@ -16,6 +20,14 @@ namespace PromptMatrixStudio.ViewModels
             Label = label;
             shared = sample;
             adopted = lines?.ToDictionary(l => (l.ActionId, l.ReactionId));
+            if (sample != null)
+                Key = EmployeeBatchSettings.Hash(new { sample.PersonId, sample.InteractionId, sample.ActionId,
+                    sample.ReactionId, sample.SourceKind, sample.SourceNumber });
+            else if (adopted != null)
+            {
+                var first = adopted.Values.First();
+                Key = EmployeeBatchSettings.Hash(new { first.PersonId, first.InteractionId, first.AdoptedNumber });
+            }
         }
 
         internal ReferenceLine Resolve(MatrixCell cell) =>
@@ -25,6 +37,7 @@ namespace PromptMatrixStudio.ViewModels
     public sealed class BatchReferenceSlot : ObservableObject
     {
         public string Label { get; }
+        internal DialogueReference Reference { get; }
         public List<BatchReferenceOption> Options { get; } = new() { new("使わない") };
         private BatchReferenceOption selected;
         public BatchReferenceOption Selected
@@ -40,6 +53,7 @@ namespace PromptMatrixStudio.ViewModels
 
         internal BatchReferenceSlot(IDialogueReferences editor, DialogueReference slot)
         {
+            Reference = slot;
             var lines = editor.ReferenceOptions(slot);
             Label = slot.Label + (slot.SharedSample ? "（共通）" : "（セル別）");
             if (slot.SharedSample)
@@ -55,7 +69,7 @@ namespace PromptMatrixStudio.ViewModels
 
     public sealed record BatchPreviewRow(string Cell, int Missing, string Status, string Detail, bool Held);
 
-    public sealed class BatchReferencePreview : ObservableObject
+    public sealed partial class BatchReferencePreview : ObservableObject
     {
         private readonly (MatrixCell cell, int missing)[] targets;
         public string Title { get; }
@@ -72,6 +86,7 @@ namespace PromptMatrixStudio.ViewModels
         internal BatchReferencePreview(string title, IDialogueReferences editor, IEnumerable<MatrixCell> cells,
             Func<MatrixCell, int> count)
         {
+            targetEmployee = editor is InteractionTextModel;
             Title = title;
             targets = cells.Select(c => (cell: c, missing: count(c))).Where(t => t.missing > 0).ToArray();
             Slots = editor.References.Select(slot => new BatchReferenceSlot(editor, slot)).ToArray();
@@ -81,6 +96,7 @@ namespace PromptMatrixStudio.ViewModels
 
         private void Refresh()
         {
+            Prompts.Clear();
             var requested = Slots.Where(s => s.Selected != s.Options[0]).ToArray();
             int matched = 0;
             Rows = targets.Select(target =>
@@ -101,6 +117,10 @@ namespace PromptMatrixStudio.ViewModels
                 bool held = missing && !AllowMissing;
                 bool use = requested.Length > 0 && !missing;
                 if (use) matched++;
+                if (!held && targetEmployee)
+                    Prompts.Add((target.cell.Action.Id, target.cell.Reaction.Id), !use ? "" :
+                        DialogueReference.FormatPrompt(requested.Select(s => (s.Reference, s.Selected.Resolve(target.cell))),
+                            DialogueReference.DialogueGuidance, "生成するのは対象従業員のセリフのみです。"));
                 return new BatchPreviewRow(target.cell.Label, target.missing,
                     held ? "保留" : use ? "参考あり" : "参考なし",
                     details.Count == 0 ? "参考文の指定なし" : string.Join("\n\n", details), held);
@@ -108,6 +128,7 @@ namespace PromptMatrixStudio.ViewModels
             var active = Rows.Where(r => !r.Held).ToArray();
             Summary = $"不足 {Rows.Length}セル ／ 生成予定 {active.Length}セル・{active.Sum(r => r.Missing)}案"
                 + $"（参考あり {matched}・参考なし {active.Length - matched}）／ 保留 {Rows.Length - active.Length}セル";
+            OnPropertyChanged(nameof(CanStart));
             OnPropertyChanged(nameof(Rows));
             OnPropertyChanged(nameof(Summary));
         }
@@ -122,8 +143,12 @@ namespace PromptMatrixStudio.ViewModels
             Models.CellText Find(MatrixCell cell) => entries.GetValueOrDefault(
                 Key(Current.CharacterId, Current.InteractionId, cell.Action.Id, cell.Reaction.Id));
             if (!narration)
-                return new[] { new BatchReferencePreview(prefix + "従業員のセリフ", this, owner.Matrix.Cells,
-                    cell => MissingDrafts(Find(cell))) };
+            {
+                var preview = new BatchReferencePreview(prefix + "従業員のセリフ", this, owner.Matrix.Cells,
+                    cell => MissingDrafts(Find(cell)));
+                preview.Restore(EmployeeSettingsPath());
+                return new[] { preview };
+            }
             return NarrationEditors.Where(e => NarrationMode != (e.BeforeSpeech ? "after" : "before"))
                 .Select(e => new BatchReferencePreview(prefix + (e.BeforeSpeech ? "地の文" : "描写文"),
                     e, owner.Matrix.Cells, cell => Missing(e.BeforeSpeech ? Find(cell)?.BeforeSpeech : Find(cell)?.AfterSpeech)))

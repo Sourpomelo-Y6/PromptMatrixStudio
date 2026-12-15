@@ -51,14 +51,14 @@ namespace PromptMatrixStudio.ViewModels
             CommandManager.InvalidateRequerySuggested();
         }
 
-        internal Run Start(bool batch, Func<bool> sameTarget, ICommand command, object argument = null)
+        internal Run Start(bool batch, Func<bool> sameTarget, ICommand command, object argument = null, string retryLabel = null)
         {
             matches = sameTarget;
             retry = command;
             parameter = argument;
             rows = Array.Empty<GenerationAttempt>();
             Refresh();
-            return new Run(this, batch);
+            return new Run(this, batch, retryLabel);
         }
 
         // ResponseRecord finalizes cancellation and transport errors on disposal.
@@ -69,9 +69,12 @@ namespace PromptMatrixStudio.ViewModels
             private readonly bool batch;
             private readonly List<(ResponseRecord record, int attempt, int slot)> attempts = new();
 
-            internal Run(GenerationReport report, bool batch)
+            private readonly string retryLabel;
+
+            internal Run(GenerationReport report, bool batch, string retryLabel)
             {
                 this.report = report;
+                this.retryLabel = retryLabel;
                 this.batch = batch;
             }
 
@@ -94,7 +97,7 @@ namespace PromptMatrixStudio.ViewModels
                 var successes = results.Length - failures - stopped;
                 report.Summary = $"直近の{(batch ? "一括" : "単一セル")}生成　成功 {successes}案・失敗 {failures}件"
                     + (stopped > 0 ? $"・中断 {stopped}件" : "");
-                report.RetryLabel = batch ? "この交流の不足分を一括生成" : "不足分を再生成";
+                report.RetryLabel = retryLabel ?? (batch ? "この交流の不足分を一括生成" : "不足分を再生成");
                 report.OnPropertyChanged(nameof(Summary));
                 report.OnPropertyChanged(nameof(RetryLabel));
                 report.Refresh();

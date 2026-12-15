@@ -933,6 +933,128 @@ try {
     $entry = $legacy.ResponseHistory.Items.GetItemAt(0)
     Assert ($entry.Details -match '上限 未記録' -and $entry.Raw -eq 'original') 'Legacy history'
     'Communication checks passed'
+
+    $path = Join-Path $dir 'reference-batch/characters.json'
+    $vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
+    foreach ($role in 'employee','employee','customer') {
+        $vm.AddCharacter.Execute($null)
+        $vm.SelectedCharacter.Name = "Person-$($vm.Characters.Count)"
+        $vm.SelectedCharacter.StudioRole = $role
+    }
+    $vm.InteractionList.AddInteraction.Execute($null)
+    $vm.InteractionList.SelectedInteraction.Name = 'ref-batch'
+    $vm.SelectedCharacter = $vm.Characters[1]
+    $model = $vm.InteractionText
+    $source = $model.Current
+    $source.Adoption = [PromptMatrixStudio.Models.AdoptedScene]@{
+        CandidateId=[guid]::NewGuid().ToString('N'); Dialogue='REF-REPLY'; Narration='PRIVATE'
+    }
+    $vm.SelectedCharacter = $vm.Characters[0]
+    $model.TextServer = $url
+    $model.TextModel = 'mock'
+    $model.Current.Dialogues[0].Text = 'REF-VOICE'
+    $model.Current.BeforeSpeech.Adopted = @('REF-BEFORE')
+    $model.Current.AfterSpeech.Adopted = @('REF-AFTER')
+    $model.DraftSlots[0].EmployeeDialogue = 'PRIVATE'
+    $model.Current.Adoption = [PromptMatrixStudio.Models.AdoptedScene]@{
+        CandidateId=[guid]::NewGuid().ToString('N'); Dialogue='KEEP'
+    }
+    $vm.PartnerDialogue.SelectedPartner = $vm.Characters[2]
+    $vm.PartnerDialogue.Current.Adopted = @('REF-CUSTOMER')
+    Assert ($vm.PartnerDialogue.TrySave()) 'Save partner'
+    $preview = $model.PreviewBatchReferences($false)[0]
+    $preview.Slots[0].Selected = $preview.Slots[0].Options | Where-Object Label -match 'REF-VOICE'
+    foreach ($i in 1..4) { $preview.Slots[$i].Selected = $preview.Slots[$i].Options[1] }
+    Assert ($preview.CanStart -and $preview.Summary -match '1セル・2案') 'Hold all but one cell'
+    $source.Adoption.Dialogue = 'edited'
+    Assert ($model.GenerateReferenceBatchAsync($preview).IsCompleted -and $model.GenerationMessage -match '再確認') 'Reject stale source'
+    $source.Adoption.Dialogue = 'REF-REPLY'
+    function Send-ReferenceReply($line) {
+        $context = Wait-ResponseTask ($listener.GetContextAsync())
+        $body = [IO.StreamReader]::new($context.Request.InputStream).ReadToEnd() | ConvertFrom-Json
+        $prompt = $body.messages.content -join ' '
+        foreach ($marker in 'REF-VOICE','REF-REPLY','REF-CUSTOMER','REF-BEFORE','REF-AFTER') {
+            Assert ($prompt.Contains($marker)) "Missing $marker"
+        }
+        Assert ($prompt -notmatch 'PRIVATE|KEEP|batch-one' -and $prompt -match 'EmployeeDialogue') 'Only selected references'
+        Send-Content $context @{EmployeeDialogue=$line}
+    }
+    $task = $model.GenerateReferenceBatchAsync($preview)
+    Send-ReferenceReply 'batch-one'
+    $pending = Wait-ResponseTask ($listener.GetContextAsync())
+    $model.StopGeneration.Execute($null)
+    Wait-ResponseTask $task
+    $pending.Response.Abort()
+    Assert ($model.EmployeeReport.RetryLabel -match '再確認' -and $model.GenerationMessage -match '保留 47') 'Review before retry'
+    $vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
+    $vm.SelectedCharacter = $vm.Characters[0]
+    $model = $vm.InteractionText
+    $model.TextServer = $url
+    $model.TextModel = 'mock'
+    $preview = $model.PreviewBatchReferences($false)[0]
+    Assert ($preview.CanStart -and $preview.Summary -match '1セル・1案') "Restore choices $($preview.Warning) $($preview.Summary)"
+    $task = $model.GenerateReferenceBatchAsync($preview)
+    Send-ReferenceReply 'PRIVATE'
+    Wait-ResponseTask $task
+    Assert ($model.EmployeeReport.Rows[0].Description -match '重複') 'Local duplicate rejection'
+    $task = $model.GenerateReferenceBatchAsync($preview)
+    Send-ReferenceReply 'batch-two'
+    Wait-ResponseTask $task
+    Assert (($model.Current.TextDrafts.EmployeeDialogue -join ',') -eq 'PRIVATE,batch-one,batch-two' -and $model.Current.Adoption.Dialogue -eq 'KEEP') 'Fill only missing employee slots'
+    $preview = $model.PreviewBatchReferences($false)[0]
+    Assert (!$preview.CanStart -and $preview.Summary -match '保留 47') 'All remaining cells held'
+    $preview.AllowMissing = $true
+    $task = $model.GenerateReferenceBatchAsync($preview)
+    $pending = Wait-ResponseTask ($listener.GetContextAsync())
+    $body = [IO.StreamReader]::new($pending.Request.InputStream).ReadToEnd() | ConvertFrom-Json
+    Assert (($body.messages.content -join ' ') -notmatch 'REF-(VOICE|REPLY|BEFORE|AFTER|CUSTOMER)|見本「') 'Fallback drops every reference'
+    $model.StopGeneration.Execute($null)
+    Wait-ResponseTask $task
+    $pending.Response.Abort()
+    $model.Current.Dialogues[0].Text = 'new voice'
+    $preview = $model.PreviewBatchReferences($false)[0]
+    Assert ($preview.NeedsConfirmation -and !$preview.CanStart -and $preview.AllowMissing) 'Require review after change'
+    $preview.Confirmed = $true
+    Assert ($preview.CanStart) 'Explicit review enables generation'
+    $file = Get-ChildItem (Join-Path $dir 'reference-batch/employee-batch-references') -Filter '*.json'
+    Assert ((Get-Content $file.FullName -Raw) -notmatch 'REF-|PRIVATE') 'Settings omit source text'
+    Set-Content $file.FullName 'broken'
+    $preview = $model.PreviewBatchReferences($false)[0]
+    Assert (!$preview.CanStart -and $preview.Warning -match '読み込めません') 'Protect damaged settings'
+    $vm.SelectedCharacter = $vm.Characters[1]
+    Assert ($model.PreviewBatchReferences($false)[0].CanStart) 'Settings isolated by employee'
+    $vm.InteractionList.AddInteraction.Execute($null)
+    $vm.InteractionList.SelectedInteraction.Name = 'second interaction'
+    foreach ($index in 0,2) {
+        $vm.Matrix.SelectedCell = $vm.Matrix.Cells[$index]
+        $model.Current.Adoption = [PromptMatrixStudio.Models.AdoptedScene]@{
+            CandidateId=[guid]::NewGuid().ToString('N'); Dialogue="cell-source-$index"
+        }
+    }
+    $vm.SelectedCharacter = $vm.Characters[0]
+    foreach ($index in 0,2) {
+        $vm.Matrix.SelectedCell = $vm.Matrix.Cells[$index]
+        $model.DraftSlots[0].EmployeeDialogue = 'keep-0'
+        $model.DraftSlots[1].EmployeeDialogue = 'keep-1'
+    }
+    $preview = $model.PreviewBatchReferences($false)[0]
+    $preview.Slots[1].Selected = $preview.Slots[1].Options | Where-Object Label -match 'second interaction'
+    Assert ($preview.CanStart -and $preview.Summary -match '2セル・2案') 'Settings isolated by interaction'
+    $task = $model.GenerateReferenceBatchAsync($preview)
+    foreach ($index in 0,2) {
+        $context = Wait-ResponseTask ($listener.GetContextAsync())
+        $body = [IO.StreamReader]::new($context.Request.InputStream).ReadToEnd() | ConvertFrom-Json
+        $prompt = $body.messages.content -join ' '
+        Assert ($prompt.Contains("cell-source-$index") -and !$prompt.Contains("cell-source-$(2-$index)") -and $prompt -notmatch 'keep-') 'No cross-cell reference leak'
+        Send-Content $context @{EmployeeDialogue="result-$index"}
+    }
+    Wait-ResponseTask $task
+    foreach ($index in 0,1,2) {
+        $vm.Matrix.SelectedCell = $vm.Matrix.Cells[$index]
+        if ($index -eq 1) { Assert (!$model.Current.TextDrafts.Count) 'Held cell unchanged' }
+        else { Assert ($model.DraftSlots[2].EmployeeDialogue -eq "result-$index") 'Correct cell and slot' }
+    }
+    'Employee reference batch generation checks passed'
 } finally {
     $listener.Close()
 }

@@ -209,7 +209,7 @@ namespace PromptMatrixStudio.ViewModels
         public Task GenerateBatchAsync() => GenerateBatch.CanExecute(null)
             ? GenerateAsync(true) : Task.CompletedTask;
 
-        private async Task GenerateAsync(bool batch)
+        private async Task GenerateAsync(bool batch, BatchReferencePreview preview = null)
         {
             var model = TextModel?.Trim();
             if (string.IsNullOrWhiteSpace(model))
@@ -232,22 +232,38 @@ namespace PromptMatrixStudio.ViewModels
                 return;
             }
 
+            if (preview != null)
+            {
+                try { preview.Save(); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    GenerationMessage = "参考文設定を保存できません。" + ex.Message;
+                    return;
+                }
+            }
             var character = owner.SelectedCharacter;
             var interaction = owner.InteractionList.SelectedInteraction;
             var scope = $"{character.Name} / {interaction.Name}";
             var cells = batch ? owner.Matrix.Cells.ToArray() : new[] { owner.Matrix.SelectedCell };
+            var held = preview?.Rows.Count(row => row.Held) ?? 0;
+            if (preview != null)
+                cells = cells.Where(cell => preview.Prompts.ContainsKey((cell.Action.Id, cell.Reaction.Id))).ToArray();
             var targets = cells.Select(cell =>
             {
                 var entry = GetOrCreateEntry(character.Id, interaction.Id, cell);
-                var scene = DescribeScene(character, interaction, cell, entry) + referencePrompt;
-                return (entry, cell.Label, scene);
+                var prompt = preview?.Prompts[(cell.Action.Id, cell.Reaction.Id)] ?? referencePrompt;
+                var scene = DescribeScene(character, interaction, cell, entry) + prompt;
+                return (entry, cell.Label, scene, hasReference: prompt.Length > 0);
             }).Where(target => MissingDrafts(target.entry) > 0).ToArray();
 
             var targetCell = Current;
+            ICommand retry = preview == null ? (batch ? GenerateBatch : GenerateDrafts)
+                : new RelayCommand(() => ReviewEmployeeBatch?.Invoke(),
+                    () => ReviewEmployeeBatch != null && GenerateBatch.CanExecute(null));
             using var run = EmployeeReport.Start(batch, () => EmployeeCell != null &&
                 (batch ? EmployeeCell.CharacterId == targetCell.CharacterId &&
                     EmployeeCell.InteractionId == targetCell.InteractionId : EmployeeCell == targetCell),
-                batch ? GenerateBatch : GenerateDrafts);
+                retry, retryLabel: preview == null ? null : "参考文と残りの対象を再確認");
             var generated = 0;
             var fatalError = "";
             using var cancellation = new CancellationTokenSource();
@@ -260,7 +276,7 @@ namespace PromptMatrixStudio.ViewModels
             NotifyGenerationScope();
             try
             {
-                foreach (var (entry, label, scene) in targets)
+                foreach (var (entry, label, scene, hasReference) in targets)
                 {
                     cancellation.Token.ThrowIfCancellationRequested();
                     var missing = MissingDrafts(entry);
@@ -276,7 +292,7 @@ namespace PromptMatrixStudio.ViewModels
                         {
                             var existing = entry.TextDrafts.Where(item => item.HasEmployeeDialogue).ToArray();
                             draft = await textClient.GenerateAsync(endpoint, model, scene, existing, cancellation.Token, record,
-                                includeExistingInPrompt: referencePrompt.Length == 0);
+                                includeExistingInPrompt: !hasReference);
                         }
                         catch (TextGenerationException ex)
                         {
@@ -339,7 +355,9 @@ namespace PromptMatrixStudio.ViewModels
             var state = cancellation.IsCancellationRequested ? "中断しました。" : fatalError.Length > 0 ? "停止しました。" : "処理が完了しました。";
             GenerationMessage = $"{scope}　{state} 追加 {generated} 案・残り {remaining} 案"
                 + (batch && generated > 0 ? "。生成した案を保存しました。" : "。")
-                + (remaining > 0 ? "生成ボタンで不足分を再開できます。" : "")
+                + (held > 0 ? $" 保留 {held} セル。" : "")
+                + (remaining + held == 0 ? "" : preview != null ? "再開は「参考文と対象を事前確認」から行えます。"
+                    : "生成ボタンで不足分を再開できます。")
                 + (fatalError.Length > 0 ? "\n" + fatalError : "");
         }
 

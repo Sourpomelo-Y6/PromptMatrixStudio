@@ -23,10 +23,25 @@ namespace PromptMatrixStudio.Views
         {
             var model = (ViewModels.MainWindowModel)DataContext;
             var mode = ((Button)sender).Tag as string;
+            if (mode == "Employee")
+            {
+                ReviewEmployeeBatch();
+                return;
+            }
             var previews = mode == "Partner" ? model.PartnerDialogue.PreviewBatchReferences()
-                : model.InteractionText.PreviewBatchReferences(mode == "Narration");
+                : model.InteractionText.PreviewBatchReferences(true);
             if (previews.Length > 0)
                 new BatchReferenceWindow(previews) { Owner = this }.ShowDialog();
+        }
+
+        private async void ReviewEmployeeBatch()
+        {
+            var editor = ((ViewModels.MainWindowModel)DataContext).InteractionText;
+            var previews = editor.PreviewBatchReferences(false);
+            if (previews.Length == 0) return;
+            var window = new BatchReferenceWindow(previews) { Owner = this };
+            if (window.ShowDialog() == true)
+                await editor.GenerateReferenceBatchAsync(previews[0]);
         }
 
         private void CopyResponseDetails(object sender, RoutedEventArgs e)
@@ -45,6 +60,8 @@ namespace PromptMatrixStudio.Views
         {
             InitializeComponent();
             DataContext = model;
+            model.InteractionText.ReviewEmployeeBatch += ReviewEmployeeBatch;
+            Closed += (_, _) => model.InteractionText.ReviewEmployeeBatch -= ReviewEmployeeBatch;
         }
 
         private ViewModels.ResponseHistoryModel History => ((ViewModels.MainWindowModel)DataContext).ResponseHistory;

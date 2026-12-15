@@ -74,6 +74,8 @@ try {
             if ($found) { return $found }
         }
     }
+    $start = $window.FindName('StartBatch')
+    Assert ($start.Visibility -eq 'Visible' -and $start.DataContext -eq $p -and $start.IsEnabled) 'Employee generation button bound'
     $tabs = $window.Content.Children[2]
     Assert ($tabs.SelectedIndex -eq 0 -and $tabs.SelectedItem -eq $p) "Preview tab $($tabs.SelectedIndex) $($tabs.Items.Count)"
     $grid = Find-PreviewControl $tabs ([Windows.Controls.DataGrid])
@@ -82,6 +84,9 @@ try {
     $combo.SelectedIndex = 0
     Assert ($p.Rows[0].Detail -notmatch 'REF-VOICE') 'UI updates shared sample'
 } finally { $window.Close() }
+$otherWindow = [PromptMatrixStudio.Views.BatchReferenceWindow]::new($both)
+Assert ($otherWindow.FindName('StartBatch').Visibility -eq 'Collapsed') 'Narration preview only'
+$otherWindow.Close()
 Assert ($voice.Selected -eq $line -and $model.Current.TextDrafts[0].EmployeeDialogue -eq 'PRIVATE1' -and $model.Current.BeforeSpeech.Adopted[0] -eq 'REF-BEFORE' -and $vm.ResponseHistory.Items.Count -eq 0) 'Preview is read-only'
 $vm.InteractionList.AddInteraction.Execute($null)
 $vm.InteractionList.SelectedInteraction.Name = 'other'

@@ -372,7 +372,7 @@
                                     <TextBlock Text="{Binding InteractionText.BatchScope}" TextWrapping="Wrap" Margin="0,8,0,4"/>
                                     <WrapPanel>
                                         <Button Content="参考文と対象を事前確認" Tag="Employee" Click="PreviewBatchReferences" IsEnabled="{Binding IsEnabled, ElementName=EmployeeBatchButton}" Padding="10,5" Margin="0,0,8,0"/>
-                                        <Button Content="この交流の従業員セリフを一括生成・再開" x:Name="EmployeeBatchButton" Command="{Binding InteractionText.GenerateBatch}" Padding="12,6"/>
+                                        <Button Content="参考文なしで一括生成・再開（全空欄）" x:Name="EmployeeBatchButton" Command="{Binding InteractionText.GenerateBatch}" Padding="12,6"/>
                                     </WrapPanel>
                                     <TextBlock Text="{Binding InteractionText.GenerationMessage}" TextWrapping="Wrap" Margin="0,6,0,6"/>
                                     <ContentControl Content="{Binding InteractionText.EmployeeReport}" ContentTemplate="{StaticResource GenerationReportTemplate}"/>
