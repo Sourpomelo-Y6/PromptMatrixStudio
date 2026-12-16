@@ -28,7 +28,7 @@ namespace PromptMatrixStudio.ViewModels
         }
     }
 
-    public class DataExportModel : ObservableObject
+    public partial class DataExportModel : ObservableObject
     {
         private const string InspectInteractionPrompt = "従業員と交流を選択して検査してください。";
         private readonly MainWindowModel owner;
@@ -178,7 +178,7 @@ namespace PromptMatrixStudio.ViewModels
             {
                 Id = id, Image = "images/image.png",
                 Dialogue = new Dictionary<string, string> { ["ja"] = dialogue },
-                Narration = new Dictionary<string, string> { ["ja"] = narration }
+                Narration = version == GamePackageStorage.IndependentTextVersion ? null : new Dictionary<string, string> { ["ja"] = narration }
             };
             void AddOptionalText(PackageVariant variant, string customer, string player, string beforeDialogue)
             {
@@ -194,7 +194,7 @@ namespace PromptMatrixStudio.ViewModels
             {
                 if (string.IsNullOrWhiteSpace(dialogue))
                     throw new InvalidDataException($"採用済みの{number}案目に従業員のセリフがありません。");
-                if (string.IsNullOrWhiteSpace(narration))
+                if (version != GamePackageStorage.IndependentTextVersion && string.IsNullOrWhiteSpace(narration))
                     throw new InvalidDataException($"採用済みの{number}案目に描写文がありません。版{version}用に「データ出力」で該当セルの「旧版の描写文を編集」を開き、再採用してください。");
             }
 
@@ -306,7 +306,7 @@ namespace PromptMatrixStudio.ViewModels
             var issues = new List<ExportCellIssue>();
             var scenes = new List<PackageScene>();
             var images = new List<(string Path, string Label)>();
-            var version = GamePackageStorage.FullInteractionVersion;
+            var version = UseIndependentText ? GamePackageStorage.IndependentTextVersion : GamePackageStorage.FullInteractionVersion;
             var scope = all ? GamePackageStorage.AllInteractionsScope : GamePackageStorage.FullInteractionScope;
             var heading = all ? $"全件（従業員 {employees.Count} 人・交流 {interactions.Count} 種類）"
                 : employees[0].Name + "／" + interactions[0].Name;
@@ -343,7 +343,7 @@ namespace PromptMatrixStudio.ViewModels
                     }
                     catch (Exception ex) when (IsDataError(ex))
                     {
-                        var missingNarration = adoption != null && (string.IsNullOrWhiteSpace(adoption.Narration)
+                        var missingNarration = !UseIndependentText && adoption != null && (string.IsNullOrWhiteSpace(adoption.Narration)
                             || adoption.AdditionalText?.Any(d => string.IsNullOrWhiteSpace(d?.Narration)) == true);
                         issues.Add(new ExportCellIssue(key, label, ex.Message, missingNarration));
                     }
@@ -355,17 +355,19 @@ namespace PromptMatrixStudio.ViewModels
                 return false;
             }
 
+            if (UseIndependentText) heading = "版4　" + heading;
             heading += $"：対象 {targetCount} セル、採用済み {adoptedCount} セル、出力可能 {scenes.Count} セル";
-            if (targetCount == 0 || issues.Count > 0)
-            {
-                var status = targetCount == 0 ? heading + Environment.NewLine + "有効なセルがありません。" : heading;
-                SetCompleteInspection(all, status, issues);
-                return false;
-            }
-
             try
             {
                 var package = BuildPackage(version, interactions, scenes, scope);
+                if (UseIndependentText)
+                    heading += Environment.NewLine + AddIndependentText(package, employees, all);
+                if (targetCount == 0 || issues.Count > 0)
+                {
+                    var incomplete = targetCount == 0 ? heading + Environment.NewLine + "有効なセルがありません。" : heading;
+                    SetCompleteInspection(all, incomplete, issues);
+                    return false;
+                }
                 if (export)
                 {
                     if (string.IsNullOrWhiteSpace(OutputDirectory))
@@ -388,6 +390,7 @@ namespace PromptMatrixStudio.ViewModels
                 }
                 else GamePackageStorage.Validate(package);
                 var status = export ? (all ? "全件を出力しました。" : "この交流をすべて出力しました。") : "すべての対象セルを出力できます。";
+                if (export && UseIndependentText) status += Environment.NewLine + LastExportDirectory;
                 SetCompleteInspection(all, heading + Environment.NewLine + status, issues);
                 return true;
             }

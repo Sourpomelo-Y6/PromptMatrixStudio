@@ -1034,13 +1034,17 @@
                             <Button Content="通常交流を出力" Command="{Binding DataExport.ExportNormalPlay}" Padding="12,6"/>
                         </WrapPanel>
                         <TextBlock Text="{Binding DataExport.Message}" TextWrapping="Wrap" Margin="0,12,0,0"/>
-                        <TextBlock Text="この交流の全セル出力（版3）" FontSize="18" Margin="0,20,0,8"/>
+                        <TextBlock Text="全セル・全件出力の形式" FontSize="20" Margin="0,22,0,8"/>
+                        <CheckBox x:Name="IndependentTextExport" Content="版4で出力する（相手別のセリフ・地の文・描写文を独立して収録）"
+                                  IsChecked="{Binding DataExport.UseIndependentText, Mode=TwoWay}"/>
+                        <TextBlock Text="オフは従来の版3です。版4は画像と従業員のセリフが必須です。任意の文章は採用分のみ収録します。版4のゲーム再生は未対応です。" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                        <TextBlock Text="この交流の全セル出力" FontSize="18" Margin="0,20,0,8"/>
                         <WrapPanel>
                             <Button Content="全有効セルを検査" Command="{Binding DataExport.CheckInteraction}" Padding="12,6" Margin="0,0,8,0"/>
                             <Button Content="この交流をすべて出力" Command="{Binding DataExport.ExportInteraction}" Padding="12,6"/>
                         </WrapPanel>
                         <TextBlock Text="{Binding DataExport.InteractionInspection}" TextWrapping="Wrap" Margin="0,8,0,0"/>
-                        <TextBlock Text="全件出力（版3）" FontSize="18" Margin="0,20,0,8"/>
+                        <TextBlock Text="全件出力" FontSize="18" Margin="0,20,0,8"/>
                         <WrapPanel>
                             <Button Content="全件の不足を検査" Command="{Binding DataExport.CheckAll}" Padding="12,6" Margin="0,0,8,0"/>
                             <Button Content="全件出力" Command="{Binding DataExport.ExportAll}" Padding="12,6"/>

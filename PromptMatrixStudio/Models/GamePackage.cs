@@ -15,6 +15,10 @@ namespace PromptMatrixStudio.Models
         [JsonPropertyName("features")] public List<PackageFeature> Features { get; set; }
         [JsonPropertyName("characters")] public List<PackageCharacter> Characters { get; set; }
         [JsonPropertyName("interaction_types")] public List<PackageInteraction> Interactions { get; set; }
+        [JsonPropertyName("partner_dialogues"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<PackageLines> PartnerDialogues { get; set; }
+        [JsonPropertyName("narrations"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<PackageNarration> Narrations { get; set; }
         [JsonPropertyName("scenes")] public List<PackageScene> Scenes { get; set; }
     }
     public class PackageScope
@@ -30,6 +34,15 @@ namespace PromptMatrixStudio.Models
         [JsonPropertyName("reaction_id")] public string ReactionId { get; set; }
         [JsonIgnore] public string Key => System.Text.Json.JsonSerializer.Serialize(new[] { CharacterId, InteractionId, ActionId, ReactionId });
     }
+    // In partner_dialogues the character_id belongs to the speaker, independent of the employee.
+    public class PackageLines : PackageCell
+    {
+        [JsonPropertyName("lines")] public List<Dictionary<string, string>> Lines { get; set; }
+    }
+    public class PackageNarration : PackageLines
+    {
+        [JsonPropertyName("position")] public string Position { get; set; }
+    }
     public class PackageScene : PackageCell
     {
         [JsonPropertyName("variants")] public List<PackageVariant> Variants { get; set; }
@@ -39,7 +52,7 @@ namespace PromptMatrixStudio.Models
         [JsonPropertyName("id")] public string Id { get; set; }
         [JsonPropertyName("image")] public string Image { get; set; }
         [JsonPropertyName("dialogue")] public Dictionary<string, string> Dialogue { get; set; }
-        [JsonPropertyName("narration")] public Dictionary<string, string> Narration { get; set; }
+        [JsonPropertyName("narration"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, string> Narration { get; set; }
         [JsonPropertyName("customer_dialogue"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public Dictionary<string, string> CustomerDialogue { get; set; }
         [JsonPropertyName("player_dialogue"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -56,6 +69,8 @@ namespace PromptMatrixStudio.Models
     {
         [JsonPropertyName("character_id")] public string Id { get; set; }
         [JsonPropertyName("name")] public string Name { get; set; }
+        [JsonPropertyName("partner_role"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string PartnerRole { get; set; }
         [JsonPropertyName("character_type")] public string CharacterType { get; set; }
         [JsonPropertyName("feature_ids")] public List<string> FeatureIds { get; set; }
         [JsonPropertyName("preferred_feature_ids")] public List<string> PreferredFeatureIds { get; set; }

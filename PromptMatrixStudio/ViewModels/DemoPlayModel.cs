@@ -175,6 +175,8 @@ namespace PromptMatrixStudio.ViewModels
                     throw new InvalidDataException("パッケージのmanifest.jsonを指定してください。");
                 var root = Path.GetDirectoryName(fullPath);
                 var loaded = GamePackageStorage.Load(root);
+                if (loaded.SchemaVersion == GamePackageStorage.IndependentTextVersion)
+                    throw new InvalidDataException("版4のデモプレイは未対応です。版1～3を選択してください。");
                 package = loaded;
                 packageDirectory = root;
                 LoadedManifestPath = fullPath;
