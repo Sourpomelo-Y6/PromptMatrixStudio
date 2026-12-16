@@ -358,9 +358,10 @@ try {
     $vm.Matrix.SelectedCell = $vm.Matrix.Cells[0]
     $partner = $partners.SelectedPartner
     Assert ($partners.BatchScope -match '対象 6 セル・残り 15 案') 'Enabled customer scope'
+    $partners.Current.TextInstruction = 'batch-guide'
     $task = $partners.GenerateBatchAsync()
     Assert (!$partners.Generate.CanExecute($null) -and $partners.StopGeneration.CanExecute($null)) 'Generation lock'
-    Send-PartnerLine 'お客' 'first-auto' '交流'
+    Send-PartnerLine 'お客' 'first-auto' 'batch-guide'
     $pending = Wait-ResponseTask ($listener.GetContextAsync())
     $partners.StopGeneration.Execute($null)
     Wait-ResponseTask $task
@@ -603,6 +604,7 @@ try {
         $model.SelectedPartner = $vm.Characters[$personIndex]
         $vm.Matrix.SelectedCell = $vm.Matrix.Cells[0]
         $row = $model.Current
+        $row.TextInstruction = "guide-$personIndex"
         $row.Drafts[0].Text = 'PRIVATE-A'
         $row.Drafts[1].Text = 'PRIVATE-B'
         if ($personIndex -eq 2) {
@@ -631,6 +633,7 @@ try {
             $pending = Wait-ResponseTask ($listener.GetContextAsync())
             $body = [IO.StreamReader]::new($pending.Request.InputStream).ReadToEnd() | ConvertFrom-Json
             $prompt = $body.messages.content -join ' '
+            Assert ($prompt.Contains("guide-$personIndex")) "Partner instruction $case"
             Assert ($prompt.Contains($role) -and $prompt.Contains('PartnerDialogue') -and $prompt.Contains('先取り') -and $prompt -notmatch 'PRIVATE|Person-[12]') "Partner prompt $case"
             foreach ($i in 0..4) {
                 Assert ($prompt.Contains("REF-$($labels[$i])") -eq $scope.Contains("$i")) "Partner reference scope $case / $i"

@@ -182,7 +182,7 @@ namespace PromptMatrixStudio.ViewModels
                 foreach (var draft in Current.Drafts) draft.PropertyChanged += DraftChanged;
             OnPropertyChanged(nameof(BatchScope));
             Message = SelectedPartner == null ? "キャラクター一覧でお客またはプレイヤーを登録してください。"
-                : Current == null ? "交流と行動・反応を選んでください。" : "候補や採用内容を変更したら保存してください。";
+                : Current == null ? "交流と行動・反応を選んでください。" : "追加指示・候補・採用内容を変更したら保存してください。";
             OnPropertyChanged(nameof(Current));
             RefreshLegacyLines();
             CommandManager.InvalidateRequerySuggested();
@@ -234,12 +234,14 @@ namespace PromptMatrixStudio.ViewModels
             var targets = selected.Select(cell =>
             {
                 var prompt = preview?.Prompts[(cell.Action.Id, cell.Reaction.Id)] ?? referencePrompt;
+                var row = GetEntry(partner.Id, interaction.Id, cell);
                 var scene = $"{speaker}：{partner.Name}\n口調：{partner.Voice}\n人物の説明・性格：{partner.Description}"
                     + $"\n交流：{interaction.Name} {interaction.Description}"
                     + $"\n行動：{cell.Action.Label} {cell.Action.Prompt}"
                     + $"\n反応：{cell.Reaction.Label} {cell.Reaction.Prompt}"
+                    + (string.IsNullOrWhiteSpace(row.TextInstruction) ? "" : $"\nこの人物のセリフへの追加指示：{row.TextInstruction.Trim()}")
                     + "\n従業員の反応より前に発するセリフです。反応を先取りせず、特定の従業員の名前を使わないでください。" + prompt;
-                return (cell, scene, hasReference: prompt.Length > 0, row: GetEntry(partner.Id, interaction.Id, cell));
+                return (cell, scene, hasReference: prompt.Length > 0, row);
             }).ToArray();
             bool StillSelected() => partner == SelectedPartner && role == partner.PartnerRole &&
                 interaction == owner.InteractionList.SelectedInteraction &&
@@ -350,7 +352,8 @@ namespace PromptMatrixStudio.ViewModels
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             var temp = StudioStorage.ResolveDataFile(path + ".tmp");
-            var rows = entries.Values.Where(row => row.Adopted.Length > 0 || row.Drafts.Any(d => !string.IsNullOrWhiteSpace(d.Text)));
+            var rows = entries.Values.Where(row => !string.IsNullOrWhiteSpace(row.TextInstruction)
+                || row.Adopted.Length > 0 || row.Drafts.Any(d => !string.IsNullOrWhiteSpace(d.Text)));
             File.WriteAllText(temp, JsonSerializer.Serialize(rows, new JsonSerializerOptions { WriteIndented = true }));
             File.Move(temp, path, true);
         }
@@ -363,7 +366,7 @@ namespace PromptMatrixStudio.ViewModels
                 if (!owner.TrySave()) { Message = owner.Message; return false; }
                 if (!owner.InteractionList.TrySave()) { Message = owner.InteractionList.Message; return false; }
                 SaveEntries();
-                Message = "全員のセリフ候補と採用内容を保存しました。";
+                Message = "全員の追加指示・セリフ候補・採用内容を保存しました。";
                 return true;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

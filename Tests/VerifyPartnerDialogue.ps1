@@ -75,6 +75,9 @@ try {
     Assert ($batch.Command -eq $model.GenerateBatch -and $stop.Command -eq $model.StopGeneration) 'Batch controls'
     $box = $window.FindName('PartnerBox')
     Assert ($box.Items.Count -eq 3 -and $box.SelectedItem -eq $vm.Characters[2]) 'Role filter'
+    $guide = Find-Control $panel ([Windows.Controls.TextBox]) '相手のセリフへの追加指示'
+    $guide.Text = 'guide-A'
+    Assert ($model.Current.TextInstruction -eq 'guide-A') 'Instruction binding'
     $inputBox = Find-Control $panel ([Windows.Controls.TextBox]) '相手のセリフ候補'
     $inputBox.SetCurrentValue([Windows.Controls.TextBox]::TextProperty,'A1')
     $button = Find-Control $panel ([Windows.Controls.Button]) 'この1案を採用'
@@ -138,11 +141,18 @@ foreach ($index in 1,6) {
     $vm.Matrix.SelectedCell = $vm.Matrix.Cells[$index]
     Assert ($model.Current.Drafts[0].Text -eq "Cell$index") 'Reload cell'
 }
+$vm.Matrix.SelectedCell = $vm.Matrix.Cells[7]
+Assert (!$model.Current.TextInstruction) 'Separate cell'
+$model.Current.TextInstruction = 'guide-only'
 Assert ($model.TrySave()) 'Save clear'
 $vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
 $model = $vm.PartnerDialogue
 $model.SelectedPartner = $model.Partners[2]
 Assert ($model.Current.Adopted.Count -eq 0 -and $model.Current.Drafts[1].Text -eq 'edited') 'Clear keeps drafts'
+Assert (!$model.Current.TextInstruction) 'Separate player'
+$vm.Matrix.SelectedCell = $vm.Matrix.Cells[7]
+Assert ($model.Current.TextInstruction -eq 'guide-only') 'Reload instruction without drafts'
+$vm.Matrix.SelectedCell = $vm.Matrix.Cells[0]
 $vm.InteractionList.SelectedInteraction = $vm.InteractionList.Interactions[1]
 Assert ($model.Current.Drafts[0].Text -eq 'Coffee') 'Reload interaction'
 $file = Join-Path $dir 'partner-dialogues.json'

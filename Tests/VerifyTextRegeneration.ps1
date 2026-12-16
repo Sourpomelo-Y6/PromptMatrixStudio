@@ -75,6 +75,7 @@ try {
     $cell.Adoption = [PromptMatrixStudio.Models.AdoptedScene]@{CandidateId=[guid]::NewGuid().ToString('N'); Dialogue='employee-adopted'}
     $cell.BeforeSpeech.Adopted = @('before-adopted')
     $cell.AfterSpeech.Adopted = @('after-adopted')
+    $partner.Current.TextInstruction = 'regen-guide'
     $partner.Current.Adopted = @('customer-adopted')
     $model.DraftSlots[0].ImagePrompt = 'image-tag'
     $id = $model.DraftSlots[0].Draft.Id
@@ -126,7 +127,7 @@ try {
     Select-Source $p 2 'employee'
     Assert ($p.ReplacementCount -eq 3) 'Hold missing references'
     $task = $partner.GenerateReferenceBatchAsync($p)
-    Send-Content (Receive-Prompt @('employee-adopted') 'customer-0-') @{PartnerDialogue='new-customer'}
+    Send-Content (Receive-Prompt @('employee-adopted','regen-guide') 'customer-0-') @{PartnerDialogue='new-customer'}
     $ctx = Next-Request
     $partner.Current.Drafts[1].Text = 'manual'
     Send-Content $ctx @{PartnerDialogue='discard'}

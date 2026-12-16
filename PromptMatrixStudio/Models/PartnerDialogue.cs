@@ -9,6 +9,7 @@ namespace PromptMatrixStudio.Models
         public string InteractionId { get; set; }
         public string ActionId { get; set; }
         public string ReactionId { get; set; }
+        public string TextInstruction { get; set; } = string.Empty;
         public DialoguePattern[] Drafts { get; set; } =
             new[] { new DialoguePattern(), new DialoguePattern(), new DialoguePattern() };
 

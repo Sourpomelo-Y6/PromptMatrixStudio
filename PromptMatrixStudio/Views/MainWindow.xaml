@@ -483,6 +483,21 @@
                                     <TextBlock Text="{Binding InteractionText.ModelListMessage}" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </GroupBox>
+                            <StackPanel DataContext="{Binding Current}">
+                                <TextBlock Text="セリフへの追加指示（この相手・このセルのみ、任意）"/>
+                                <TextBox Text="{Binding TextInstruction, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap"
+                                         AcceptsReturn="True" MinHeight="44" Margin="0,4,0,8" AutomationProperties.Name="相手のセリフへの追加指示">
+                                    <TextBox.Style>
+                                        <Style TargetType="TextBox">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding}" Value="{x:Null}">
+                                                    <Setter Property="IsEnabled" Value="False"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBox.Style>
+                                </TextBox>
+                            </StackPanel>
                             <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReferencePanel}"/>
                             <TextBlock Text="{Binding BatchScope}" TextWrapping="Wrap" Margin="0,4"/>
                             <WrapPanel>
