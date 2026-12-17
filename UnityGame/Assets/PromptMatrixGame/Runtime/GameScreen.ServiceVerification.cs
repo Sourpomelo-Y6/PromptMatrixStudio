@@ -98,7 +98,7 @@ namespace PromptMatrixGame
             File.WriteAllText(PackageReader.Resolve(reportPath), JsonUtility.ToJson(new UIReport { allPassed = true, checks = checks.ToArray() }, true));
             Click("単独交流へ戻る");
             Click("開始");
-            Click("激しく動かす（消費体力 2）");
+            Click("激しく動かす");
         }
     }
 }

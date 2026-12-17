@@ -9,15 +9,24 @@ namespace PromptMatrixGame
     {
         private RectTransform exchangeView, zoomView;
 
-        private void RenderServiceExchange()
+        private string ExchangePair => (session.IsPlayer ? "プレイヤー" : session.Customer.name + "様") + " × " + session.Employee.name;
+
+        private void AdvanceExchange(DemoSession play, System.Func<DemoSession, bool> operation)
+        {
+            if (play != session) return;
+            if (serviceMode) service.Advance(play, operation);
+            else operation(play);
+        }
+
+        private void RenderIndividualExchange()
         {
             var root = exchangeView = Area(transformCanvas, "Exchange", 0, 0, 1, 1);
             Fill(root, Pine);
             var bar = Area(root, "Header", 0, 0, 1, .073f);
-            Caption(Area(bar, "Seat", .01f, .1f, .20f, .8f), "01番席　接客中", 24, Paper, true);
-            Caption(Area(bar, "Pair", .23f, .1f, .25f, .8f), session.Customer.name + "様 × " + session.Employee.name, 24, Paper, true);
+            Caption(Area(bar, "Seat", .01f, .1f, .20f, .8f), serviceMode ? "01番席　接客中" : "単独交流", 24, Paper, true);
+            Caption(Area(bar, "Pair", .23f, .1f, .25f, .8f), ExchangePair, 24, Paper, true);
             Caption(Area(bar, "Interaction", .51f, .1f, .31f, .8f), session.Interaction.name, 24, Paper, true);
-            Caption(Area(bar, "Turn", .85f, .1f, .14f, .8f), VisitTurns, 24, Paper, true);
+            Caption(Area(bar, "Turn", .85f, .1f, .14f, .8f), session.IsNormalPlay ? VisitTurns : $"{session.TurnCount}/1 手", 24, Paper, true);
             foreach (float x in new[] { .22f, .495f, .835f })
                 Fill(Area(bar, "Divider", x, .22f, .0015f, .56f), Brass);
 
@@ -25,20 +34,21 @@ namespace PromptMatrixGame
             var scene = Area(root, "Scene", .005f, .08f, .71f, .614f);
             RenderSceneArt(scene);
             var controls = Area(root, "Controls", .72f, .08f, .276f, .822f);
-            RenderServiceControls(controls);
+            RenderIndividualControls(controls);
             RenderConversation(Area(root, "Message", .005f, .697f, .71f, .205f), controls);
 
-            Sign(Area(root, "Return", .025f, .919f, .18f, .07f), "店内へ戻る", Paper, () => viewingStore = true);
-            var status = service.SaveError ?? (session.Independent ? "自動保存済み" : "精算・取消時に自動保存");
+            var back = Area(root, "Return", .025f, .919f, .18f, .07f);
+            if (serviceMode) Sign(back, "店内へ戻る", Paper, () => viewingStore = true);
+            else Sign(back, "参加者を選び直す", Paper, session.ChooseParticipants);
+            var status = !serviceMode ? session.Message : service.SaveError ?? (session.Independent ? "自動保存済み" : "精算・取消時に自動保存");
             Caption(Area(root, "Save", .215f, .913f, .565f, .082f), status, 18, Paper);
             Sign(Area(root, "History", .795f, .919f, .18f, .07f), "交流履歴", Paper, OpenHistory, refresh: false);
         }
 
-        private void RenderServiceControls(RectTransform panel)
+        private void RenderIndividualControls(RectTransform panel)
         {
             Fill(panel, Paper);
             var play = session;
-            var owner = service;
             var cream = new Color32(250, 232, 195, 255);
             Color amber = new Color32(175, 78, 9, 255);
             Color danger = new Color32(165, 45, 34, 255);
@@ -52,10 +62,14 @@ namespace PromptMatrixGame
             foreach (float x in new[] { .075f, .71f })
                 Fill(Area(panel, "Rule", x, .067f, .215f, .003f), Brass);
             Caption(Area(panel, "Employee", .29f, .016f, .42f, .1f), play.Employee.name, 34, Pine, true);
-            Caption(Area(panel, "Stamina", .04f, .122f, .36f, .065f), VisitStamina, 23, gauge, true);
-            var track = Area(panel, "Gauge", .415f, .14f, .51f, .029f);
-            Fill(track, new Color32(220, 204, 170, 255));
-            Fill(Area(track, "Value", 0, 0, (float)play.RemainingStamina / NormalPlayRules.DefaultStamina, 1), gauge);
+            if (play.IsNormalPlay)
+            {
+                Caption(Area(panel, "Stamina", .04f, .122f, .36f, .065f), VisitStamina, 23, gauge, true);
+                var track = Area(panel, "Gauge", .415f, .14f, .51f, .029f);
+                Fill(track, new Color32(220, 204, 170, 255));
+                Fill(Area(track, "Value", 0, 0, (float)play.RemainingStamina / NormalPlayRules.DefaultStamina, 1), gauge);
+            }
+            else Caption(Area(panel, "Fixed", .04f, .122f, .92f, .065f), "固定反応　全1手", 22, Pine, true);
             Caption(Area(panel, "AffinityLabel", .04f, .20f, .36f, .065f), "好み一致", 21, Ink, true);
             Caption(Area(panel, "Affinity", .415f, .193f, .53f, .078f), play.MatchingFeatures, 21, Ink).alignment = TextAnchor.MiddleLeft;
             if (play.ResultCell != null)
@@ -63,8 +77,21 @@ namespace PromptMatrixGame
                 Caption(Area(panel, "ReactionLabel", .04f, .274f, .36f, .065f), "最新反応", 21, Ink, true);
                 Badge(Area(panel, "Reaction", .415f, .275f, .29f, .061f));
             }
-            else Caption(Area(panel, "Opening", .06f, .274f, .88f, .065f), "最初の行動を選んでください", 20, Pine);
+            else if (play.State == PlayState.Playing) Caption(Area(panel, "Opening", .06f, .274f, .88f, .065f), "最初の行動を選んでください", 20, Pine);
             Fill(Area(panel, "Divider", .07f, .365f, .86f, .003f), Brass);
+            if (play.State == PlayState.Finished)
+            {
+                Caption(Area(panel, "Finished", .06f, .41f, .88f, .1f), "交流終了", 32, Pine, true);
+                Caption(Area(panel, "Summary", .04f, .53f, .92f, .12f),
+                    play.IsNormalPlay ? $"{play.EndReason}　全{play.TurnCount}手" : "固定反応　全1手", 23, Ink);
+                Sign(Area(panel, "Replay", .07f, .74f, .86f, .14f), "同じ組でもう一度", Pine, () => play.Replay());
+                return;
+            }
+            if (!play.IsNormalPlay)
+            {
+                RenderFixedControls(panel, play);
+                return;
+            }
             Caption(Area(panel, "Heading", .06f, .384f, .88f, .086f), play.CanContinue ? "今回の結果" : "行動を選択", 29, Ink, true);
             if (play.CanContinue)
             {
@@ -92,7 +119,7 @@ namespace PromptMatrixGame
             foreach (var action in play.AvailableActions)
             {
                 var r = Area(panel, "DemoAction:" + action.id, .06f, .48f + index++ * .165f, .88f, .148f);
-                Sign(r, action.name, cream, () => owner.Advance(play, s => s.Play(action.id)));
+                Sign(r, action.name, cream, () => AdvanceExchange(play, s => s.Play(action.id)));
                 var name = r.GetComponentInChildren<Text>();
                 name.rectTransform.anchorMin = new Vector2(.04f, .42f);
                 name.rectTransform.anchorMax = new Vector2(.96f, .90f);
@@ -117,14 +144,34 @@ namespace PromptMatrixGame
                 Caption(Area(panel, "Missing", .07f, .655f, .86f, .13f), "素材未収録のため選択不可\n" + play.MissingCells, 19, Ink);
             Fill(Area(panel, "Divider", .11f, .835f, .78f, .002f), Brass);
             Sign(Area(panel, "End", .09f, .869f, .82f, .094f), "交流を終える", Paper,
-                () => owner.Advance(play, s => s.Finish()));
+                () => AdvanceExchange(play, s => s.Finish()));
+        }
+
+        private void RenderFixedControls(RectTransform panel, DemoSession play)
+        {
+            if (play.CanFinish)
+            {
+                Sign(Area(panel, "Result", .06f, .47f, .88f, .21f), play.ActionName + " → " + play.ReactionName, Paper);
+                Sign(Area(panel, "End", .07f, .81f, .86f, .13f), "交流を終える", Pine, () => play.Finish());
+                return;
+            }
+            Caption(Area(panel, "Heading", .06f, .38f, .88f, .09f), "行動を選択", 28, Ink, true);
+            var frame = Area(panel, "Actions", .06f, .49f, .88f, .47f);
+            Fill(frame, Paper);
+            var content = ConversationContent(frame, Area(frame, "Viewport", 0, 0, 1, 1));
+            foreach (var action in play.AvailableActions)
+            {
+                var r = Rect("DemoAction:" + action.id, content, 0, 0, 0, 0);
+                r.gameObject.AddComponent<LayoutElement>().preferredHeight = 72;
+                Sign(r, action.name, Paper, () => play.Play(action.id));
+            }
         }
 
         private int messagePage;
         private DemoSession messageSession;
         private int messageTurn;
         private bool hasNextPage;
-        private string ReadCaption => session.EndReason == "" ? "読み終えた" : "精算へ進む";
+        private string ReadCaption => !serviceMode || session.EndReason == "" ? "読み終えた" : "精算へ進む";
 
         private static (string speaker, string speech, string description)[] ConversationPages(DemoSession play, Variant variant)
         {
@@ -151,7 +198,11 @@ namespace PromptMatrixGame
         {
             Fill(panel, Paper);
             var play = session;
-            var owner = service;
+            if (play.State == PlayState.Finished && play.TurnCount == 0)
+            {
+                Caption(Area(panel, "Empty", .03f, .1f, .94f, .8f), "行動を選ばずに交流を終了しました。", 23, Pine);
+                return;
+            }
             var pages = ConversationPages(play, play.ResultVariant);
             if (messageSession != play || messageTurn != play.TurnCount)
             {
@@ -177,7 +228,7 @@ namespace PromptMatrixGame
                 Sign(next, hasNextPage ? "次へ" : ReadCaption, Pine, () =>
                 {
                     if (hasNextPage) messagePage++;
-                    else owner.Advance(play, s => s.AdvanceResult());
+                    else AdvanceExchange(play, s => s.AdvanceResult());
                 });
                 Caption(Area(panel, "Hint", .79f, .44f, .20f, .36f), "クリックで進む", 17, Pine);
                 var body = panel.gameObject.AddComponent<Button>();

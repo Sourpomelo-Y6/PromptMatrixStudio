@@ -19,13 +19,20 @@ namespace PromptMatrixGame
             Fill(root, Pine);
             Caption(Area(root, "Title", .015f, .01f, .18f, .07f), "交流履歴", 32, Paper, true);
             Caption(Area(root, "Pair", .2f, .01f, .56f, .07f),
-                session.Customer.name + "様 × " + session.Employee.name + "　｜　" + session.Interaction.name, 23, Paper, true);
+                ExchangePair + "　｜　" + session.Interaction.name, 23, Paper, true);
             Sign(Area(root, "Close", .79f, .012f, .19f, .066f), "交流に戻る  Esc", Paper, CloseHistory, refresh: false);
             Fill(Area(root, "Rule", 0, .09f, 1, .004f), Brass);
+            if (!session.IsNormalPlay)
+            {
+                if (session.TurnCount == 0) EmptyHistory(root);
+                else ShowHistoryDetail("1手目　" + session.ActionName + " → " + session.ReactionName,
+                    session.Image, session.ResultVariant);
+                return;
+            }
             var turns = session.NormalPlayHistory;
             if (turns.Count == 0)
             {
-                Caption(Area(root, "Empty", .1f, .38f, .8f, .2f), "まだ交流履歴はありません。", 28, Paper);
+                EmptyHistory(root);
                 return;
             }
 
@@ -50,6 +57,9 @@ namespace PromptMatrixGame
             ShowHistoryTurn(turns[turns.Count - 1]);
         }
 
+        private void EmptyHistory(RectTransform root) =>
+            Caption(Area(root, "Empty", .1f, .38f, .8f, .2f), "まだ交流履歴はありません。", 28, Paper);
+
         private string HistoryTitle(NormalPlayTurn turn) =>
             session.ActionLabel(turn.ActionId) + " → " + session.ReactionLabel(turn.Draw.ReactionId);
 
@@ -62,21 +72,28 @@ namespace PromptMatrixGame
 
         private void ShowHistoryTurn(NormalPlayTurn turn)
         {
+            int index = turn.Number - 1;
+            ShowHistoryDetail($"{turn.Number}手目　{HistoryTitle(turn)}", historyImages[index], session.HistoryVariant(index));
+        }
+
+        private void ShowHistoryDetail(string titleText, Texture2D image, Variant variant)
+        {
             if (historyDetail != null)
             {
                 historyDetail.gameObject.SetActive(false);
                 Destroy(historyDetail.gameObject);
             }
-            int index = turn.Number - 1;
-            var panel = historyDetail = Area(historyView, "Detail", .392f, .115f, .592f, .856f);
+            var panel = historyDetail = session.IsNormalPlay
+                ? Area(historyView, "Detail", .392f, .115f, .592f, .856f)
+                : Area(historyView, "Detail", .12f, .115f, .76f, .856f);
             Fill(panel, Paper);
             Rim(panel, Brass);
             Caption(Area(panel, "Title", .015f, .006f, .97f, .072f),
-                $"{turn.Number}手目　{HistoryTitle(turn)}", 26, Pine, true);
-            HistoryArt(Area(panel, "Scene", .009f, .085f, .982f, .57f), historyImages[index]);
+                titleText, 26, Pine, true);
+            HistoryArt(Area(panel, "Scene", .009f, .085f, .982f, .57f), image);
             var viewport = Area(panel, "Viewport", .035f, .68f, .93f, .295f);
             var content = ConversationContent(panel, viewport);
-            foreach (var page in ConversationPages(session, session.HistoryVariant(index)))
+            foreach (var page in ConversationPages(session, variant))
             {
                 if (!string.IsNullOrWhiteSpace(page.speech))
                     ConversationLine(content, page.speaker + "　「" + page.speech + "」", true);

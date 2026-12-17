@@ -45,6 +45,48 @@ namespace PromptMatrixGame
             }
 
             if (preview.HasPackage) Click("通常交流へ");
+            if (stage == "solo-art")
+            {
+                void Shot(string suffix)
+                {
+                    Canvas.ForceUpdateCanvases();
+                    Capture(Path.ChangeExtension(reportPath, suffix + ".png"), Screen.width, Screen.height);
+                }
+                Click("開始");
+                Check(!serviceMode && exchangeView != null && session.TurnCount == 0, "Standalone exchange");
+                Shot("opening");
+                Click("相手に合わせる");
+                Check(hasNextPage && session.RemainingStamina == 4, "First page");
+                Shot("page1");
+                Click("次へ");
+                Shot("page2");
+                Click("＋ 拡大");
+                Shot("zoom");
+                Click("× 閉じる  Esc");
+                Check(messagePage == 1 && session.TurnCount == 1, "Zoom preserves page");
+                Click("読み終えた");
+                Shot("selection");
+                Click("激しく動かす");
+                Shot("result");
+                ReadResult();
+                Click("相手に合わせる");
+                ReadResult();
+                Check(session.State == PlayState.Finished && session.RemainingStamina == 1, "Standalone completion");
+                Shot("finished");
+                Click("交流履歴");
+                historyView.Find("Turn2/Show").GetComponent<Button>().onClick.Invoke();
+                Shot("history");
+                Click("交流に戻る  Esc");
+                Check(session.State == PlayState.Finished && session.NormalPlayHistory.Count == 3, "History preserves completion");
+                Click("同じ組でもう一度");
+                Check(session.TurnCount == 0 && session.Image == null && session.NormalPlayHistory.Count == 0, "Fresh replay");
+                Click("交流を終える");
+                Click("参加者を選び直す");
+                Check(session.State == PlayState.Selection && exchangeView == null && !serviceMode, "Leave without checkout");
+                File.WriteAllText(PackageReader.Resolve(reportPath),
+                    JsonUtility.ToJson(new UIReport { allPassed = true, checks = checks.ToArray() }, true));
+                return;
+            }
             var store = new ServiceSaveStore(session, serviceSaveRoot);
             void InspectHistory(string suffix)
             {

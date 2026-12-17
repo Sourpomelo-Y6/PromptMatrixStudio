@@ -101,6 +101,26 @@ namespace PromptMatrixGame
             aspect.aspectRatio = (float)texture.width / texture.height;
         }
 
+        private void VerifyExchangePages(PreviewText[] expected)
+        {
+            var lines = new System.Collections.Generic.List<string>();
+            var speakers = new System.Collections.Generic.List<string>();
+            for (int page = 0; page < 2; page++)
+            {
+                var message = exchangeView.Find("Message");
+                var name = message.Find("Speaker/Name");
+                if (name != null) speakers.Add(name.GetComponent<Text>().text);
+                lines.AddRange(message.Find("Viewport/Lines").GetComponentsInChildren<Text>().Select(t => t.text));
+                if (!hasNextPage) break;
+                exchangeView.Find("Controls/Next").GetComponent<Button>().onClick.Invoke();
+            }
+            var names = expected.Where(line => line.speaker != "発言前の描写" && line.speaker != "発言後の描写")
+                .Select(line => line.speaker == "客" ? session.Customer.name : line.speaker);
+            if (!lines.SequenceEqual(expected.Select(line => line.text)) || !speakers.SequenceEqual(names)
+                || exchangeView.Find("Scene/Artwork").GetComponent<RawImage>().texture != session.Image)
+                throw new InvalidOperationException("Exchange pages differ from WPF");
+        }
+
         private void VerifyIndependentButtons(string root)
         {
             var suite = JsonUtility.FromJson<IndependentSuite>(File.ReadAllText(PackageReader.Resolve(Path.Combine(root, "wpf.json"))));
@@ -141,7 +161,7 @@ namespace PromptMatrixGame
             foreach (var turn in suite.turns)
             {
                 Click(Named("DemoAction:" + turn.action_id));
-                CheckLines("Demo", turn.lines);
+                VerifyExchangePages(turn.lines);
                 if (!Verification.MatchesNormalV3Turn(session, turn)) throw new InvalidOperationException("Version 4 Canvas turn");
                 Click(Buttons().Single(b => b.GetComponentInChildren<Text>().text == "読み終えた"));
             }
@@ -229,7 +249,7 @@ namespace PromptMatrixGame
                 Click(ByName("DemoCustomer:" + fixture.customer_id));
                 Click(ByName(fixture.is_player ? "DemoRole:player" : "DemoRole:customer"));
                 Click(ByCaption("開始"));
-                Check(!ByName("DemoRole:player").interactable && !ByName("DemoRole:customer").interactable,
+                Check(!Buttons().Any(b => b.name.StartsWith("DemoRole:")),
                     fixture.folder + " locks the role during play");
                 foreach (var expected in fixture.turns)
                 {
@@ -247,13 +267,8 @@ namespace PromptMatrixGame
                         finally { File.Move(imagePath + ".off", imagePath); }
                     }
                     Click(ByName("DemoAction:" + expected.action_id));
-                    var labels = result.GetComponentsInChildren<Text>();
-                    Check(Verification.MatchesNormalV3Turn(session, expected)
-                        && result.GetComponentsInChildren<RawImage>().Single().texture == session.Image
-                        && labels.Where(label => label.name == "DemoSpeaker").Select(label => label.text)
-                            .SequenceEqual(expected.lines.Select(line => line.speaker))
-                        && labels.Where(label => label.name == "DemoLine").Select(label => label.text)
-                            .SequenceEqual(expected.lines.Select(line => line.text)),
+                    VerifyExchangePages(expected.lines);
+                    Check(Verification.MatchesNormalV3Turn(session, expected),
                         fixture.folder + " Canvas result matches WPF turn " + expected.number);
                     Click(ByCaption("読み終えた"));
                 }
