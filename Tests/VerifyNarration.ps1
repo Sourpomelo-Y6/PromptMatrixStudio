@@ -6,7 +6,7 @@ Add-Type -AssemblyName WindowsBase,PresentationFramework
 Add-Type -Path (Join-Path $repo 'PromptMatrixStudio/bin/Debug/net5.0-windows/PromptMatrixStudio.dll')
 function Assert($ok, $label) { if (!$ok) { throw "$label $($model.Message)" } }
 function Find-Control($root, $type, $value) {
-    if ($root -is $type -and ($root.Content -eq $value -or [Windows.Automation.AutomationProperties]::GetName($root) -eq $value)) { return $root }
+    if ($root -is $type -and ($root.Header -eq $value -or $root.Content -eq $value -or [Windows.Automation.AutomationProperties]::GetName($root) -eq $value)) { return $root }
     for ($i=0; $i -lt [Windows.Media.VisualTreeHelper]::GetChildrenCount($root); $i++) {
         $found = Find-Control ([Windows.Media.VisualTreeHelper]::GetChild($root,$i)) $type $value
         if ($found) { return $found }
@@ -131,36 +131,43 @@ try {
     $slot.Clear.Execute($null)
     Assert ($references.Header -match '参考なし') 'Clear reference'
     $references.IsExpanded = $false
-    $cards = $window.FindName('EmployeeDraftSlots')
+    $cards = Find-Control $panel ([Windows.Controls.ItemsControl]) '生成候補3枠'
     Assert ($cards.Items.Count -eq 3 -and $model.Current.TextDrafts.Count -eq 2) 'Show three slots without creating blank records'
     Assert (($model.DraftSlots.Title -join ',') -eq '第1案,第2案,第3案' -and $model.DraftSummary -match '0/3案・残り3案') 'Number three empty slots'
     $third = $cards.ItemContainerGenerator.ContainerFromIndex(2)
-    $thirdBox = Find-Control $third ([Windows.Controls.TextBox]) '候補の従業員のセリフ'
+    foreach ($i in 0,2) {
+        $card = $cards.ItemContainerGenerator.ContainerFromIndex($i)
+        $tagsPanel = Find-Control $card ([Windows.Controls.Expander]) '画像用の単語タグ（任意）'
+        $tagsPanel.IsExpanded = $true
+    }
+    $panel.UpdateLayout()
+    $thirdBox = Find-Control $third ([Windows.Controls.TextBox]) '生成候補の本文'
     $thirdBox.SetCurrentValue([Windows.Controls.TextBox]::TextProperty,'manual third')
     $thirdTags = Find-Control $third ([Windows.Controls.TextBox]) '文章候補の画像プロンプト'
     $thirdTags.SetCurrentValue([Windows.Controls.TextBox]::TextProperty,'third tag')
     $summary = Find-Control $panel ([Windows.Controls.TextBlock]) '選択セルの候補数'
     Assert ($thirdBox.Text -eq 'manual third' -and $summary.Text -match '1/3案・残り2案' -and $model.DraftSlots[2].Status -eq '入力済み') 'Type in missing third slot'
-    $candidate = Find-Control $panel ([Windows.Controls.TextBox]) '候補の従業員のセリフ'
+    $candidate = Find-Control $panel ([Windows.Controls.TextBox]) '生成候補の本文'
     $candidate.SetCurrentValue([Windows.Controls.TextBox]::TextProperty,'new employee line')
     Assert ($summary.Text -match '2/3案・残り1案' -and $model.DraftSlots[1].Status -eq '未生成' -and $model.BatchScope -match '不足 142 案') 'One missing line'
-    $second = Find-Control ($cards.ItemContainerGenerator.ContainerFromIndex(1)) ([Windows.Controls.TextBox]) '候補の従業員のセリフ'
+    $second = Find-Control ($cards.ItemContainerGenerator.ContainerFromIndex(1)) ([Windows.Controls.TextBox]) '生成候補の本文'
     $second.SetCurrentValue([Windows.Controls.TextBox]::TextProperty,'second')
     Assert ($summary.Text -match '3/3案・残り0案' -and !$model.GenerateDrafts.CanExecute($null)) 'All slots filled'
     $second.SetCurrentValue([Windows.Controls.TextBox]::TextProperty,'  ')
     Assert ($summary.Text -match '2/3案・残り1案' -and $model.GenerateDrafts.CanExecute($null)) 'Whitespace counts as blank'
     $tags = Find-Control $panel ([Windows.Controls.TextBox]) '文章候補の画像プロンプト'
     $tags.SetCurrentValue([Windows.Controls.TextBox]::TextProperty,'smile')
-    $apply = Find-Control $panel ([Windows.Controls.Button]) 'このセリフをパターンに反映'
+    $apply = Find-Control $panel ([Windows.Controls.Button]) 'パターンに追加'
     $apply.Command.Execute($apply.CommandParameter)
-    $model.QueueImageDraft.Execute($apply.CommandParameter)
+    $queue = Find-Control $panel ([Windows.Controls.Button]) '画像生成にこの案を使う'
+    $queue.Command.Execute($queue.CommandParameter)
     Assert ($model.Current.Dialogues[0].Text -eq 'new employee line' -and $model.Current.Narration -eq 'legacy after') 'Apply only employee dialogue'
     $model.ClearDrafts.Execute($null)
     Assert ($summary.Text -match '0/3案・残り3案' -and !$thirdBox.Text -and $thirdTags.Text -eq 'third tag') 'Clear refreshes UI and retains tag'
     $slot = $model.Current.TextDrafts[0]
     Assert (!$slot.EmployeeDialogue -and $slot.Narration -eq 'draft after' -and $slot.ImagePrompt -eq 'smile' -and $model.Current.QueuedImageDraftId -eq $slot.Id) 'Clear only employee text'
     Assert ($model.Current.Adoption.Narration -eq 'old adoption' -and $model.Current.Adoption.AdditionalText[1].Narration -eq 'after three') 'Keep adoption'
-    $saveEmployee = Find-Control $panel ([Windows.Controls.Button]) '従業員のセリフと設定を保存'
+    $saveEmployee = Find-Control $panel ([Windows.Controls.Button]) '保存'
     Assert ($saveEmployee.IsEnabled -and $saveEmployee.Command -eq $model.SaveTexts) 'Employee save button'
     $saveEmployee.Command.Execute($null)
     $savedCell = ([PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)).InteractionText.Current
@@ -199,7 +206,7 @@ try {
         $window.Dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::ApplicationIdle)
         Assert ($model.CanEdit -and !$model.EmployeeCell -and !$model.CanEditEmployee -and !$model.BatchScope) "Keep shared cell only for $role"
         Assert (!$model.GenerateDrafts.CanExecute($null) -and !$model.GenerateBatch.CanExecute($null) -and !$model.AddDialogue.CanExecute($null) -and !$model.UseDraft.CanExecute($slot)) "Block $role commands"
-        Assert (!$window.FindName('PreviewEmployeeDialogue').IsEnabled) "Disable employee panel for $role"
+        Assert (!$window.FindName('EmployeeEditorHost').IsEnabled) "Disable employee panel for $role"
     }
     $vm.SelectedCharacter.StudioRole = 'employee'
     Assert ($model.CanEditEmployee -and $model.GenerateDrafts.CanExecute($null) -and $model.EmployeeCell.TextDrafts[0].Id -eq $slot.Id) 'Restore employee editor'

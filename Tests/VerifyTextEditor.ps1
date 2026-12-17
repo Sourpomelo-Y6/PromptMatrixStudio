@@ -118,4 +118,51 @@ foreach ($source in $text,$vm.PartnerDialogue,$text.NarrationEditors[0],$text.Na
     Invoke-Button '保存'
     Assert ($model.Message -match '保存しました') 'Save feedback'
 }
+# The main employee tab supplies gallery and single-cell replacement commands.
+$editor = $vm.EmployeeEditor
+$editor.Instruction = '初めてのお客様に、丁寧にメニューを紹介してください。'
+$editor.Drafts[0].Text = '本日のおすすめは、季節のブレンドです。'
+$editor.Drafts[1].Text = 'お好みに合わせてお作りしますね。'
+$editor.Drafts[2].Text = 'どうぞ、ごゆっくりお選びください。'
+foreach ($i in 0..2) { $editor.Choices[$i].Pattern.Text = $editor.Drafts[$i].Text }
+Assert ($editor.Regenerate -eq $text.RegenerateCell -and $editor.CanRegenerate) 'Employee regeneration connected'
+$editor.Choices[0].Selected = $true
+Assert (!$editor.Adopt.CanExecute($null)) 'Image required'
+$store = [PromptMatrixStudio.Services.CandidateStorage]::new((Join-Path $dir 'generated'))
+$candidate = $vm.Matrix.CaptureGenerationTarget()
+$store.SaveImage($candidate,[IO.File]::ReadAllBytes((Join-Path $repo 'Docs/MaterialComparison/InteractionTypes/tea/images/001_001.png')))
+$vm.ImageGallery.Refresh()
+Assert ($editor.Adopt.CanExecute($null)) 'Selected image available'
+$editor.Adopt.Execute($null)
+Assert ($text.Current.Adoption.CandidateId -eq $candidate.Id -and $text.Current.Adoption.TextCount -eq 1 -and !$text.Current.Adoption.AdditionalText) 'Pair image and one pattern'
+Assert ($vm.ImageGallery.TryReadoptNarrations($text.Current.Adoption,@('legacy'))) 'Legacy narration setup'
+$editor.Choices[2].Selected = $true
+$editor.Choices[1].Selected = $true
+$editor.Adopt.Execute($null)
+$loaded = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
+Assert ($loaded.InteractionText.Current.Adoption.TextCount -eq 3 -and $loaded.InteractionText.Current.Adoption.Narration -eq 'legacy') 'Three patterns saved with legacy first narration'
+Assert (($loaded.EmployeeEditor.Adopted -join ',') -eq ($editor.Choices.Pattern.Text -join ',')) 'List order after reopen'
+$window = [PromptMatrixStudio.Views.MainWindow]::new($vm)
+try {
+    $window.FindName('EmployeeTab').IsSelected = $true
+    $panel = $window.Content
+    $panel.Measure([Windows.Size]::new(1400,950))
+    $panel.Arrange([Windows.Rect]::new(0,0,1400,950))
+    $panel.UpdateLayout()
+    $window.Dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::ApplicationIdle)
+    Assert ((Button 'このセルを再生成').Command -eq $text.RegenerateCell) 'Main tab regeneration'
+    Assert ((Button '表示画像と選択した文章を採用').IsEnabled) 'Gallery connected in main tab'
+    Assert ((Button '再生成を戻す').Command -eq $text.UndoCellRegeneration) 'Undo command'
+    $bmp = [Windows.Media.Imaging.RenderTargetBitmap]::new(1400,950,96,96,[Windows.Media.PixelFormats]::Pbgra32)
+    $bmp.Render($panel)
+    $png = [Windows.Media.Imaging.PngBitmapEncoder]::new()
+    $png.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bmp))
+    $stream = [IO.File]::Create((Join-Path $dir 'EmployeeTab.png'))
+    try { $png.Save($stream) } finally { $stream.Dispose() }
+} finally { $window.Close() }
+$vm.Matrix.SelectedCell = $vm.Matrix.Cells[1]
+Assert ($vm.EmployeeEditor -ne $editor -and !$editor.Adopt.CanExecute($null) -and !$vm.EmployeeEditor.Adopted.Length) 'Change employee editor with cell'
+$vm.Matrix.SelectedCell = $vm.Matrix.Cells[0]
+$vm.EmployeeEditor.Release.Execute($null)
+Assert (!$text.Current.Adoption -and $text.Current.Dialogues.Count -eq 3) 'Release pair without deleting patterns'
 'Common text editor checks passed'

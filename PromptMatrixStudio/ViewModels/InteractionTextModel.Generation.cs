@@ -97,6 +97,10 @@ namespace PromptMatrixStudio.ViewModels
             GenerateNarration = new RelayCommand<NarrationEditor>(async editor => await GenerateNarrationAsync(editor),
                 editor => !IsGenerating && editor != null && NarrationEditors.Contains(editor)
                     && editor.Drafts.Any(d => string.IsNullOrWhiteSpace(d.Text)));
+            RegenerateCell = new RelayCommand(async () => await RegenerateCellAsync(), () => CanEditEmployee && !IsGenerating);
+            UndoCellRegeneration = new RelayCommand(UndoReplacement, () => !IsGenerating && lastReplacement != null
+                && EmployeeCell == lastReplacement.Cell && Enumerable.Range(0, DraftCount)
+                    .Any(i => lastReplacement.Generated[i] != null && lastReplacement.Read(i) == lastReplacement.Generated[i]));
             GenerateDrafts = new RelayCommand(async () => await GenerateDraftsAsync(),
                 () => CanEditEmployee && !IsGenerating && MissingDrafts(Current) > 0);
             GenerateBatch = new RelayCommand(async () => await GenerateBatchAsync(),
@@ -209,7 +213,48 @@ namespace PromptMatrixStudio.ViewModels
         public Task GenerateBatchAsync() => GenerateBatch.CanExecute(null)
             ? GenerateAsync(true) : Task.CompletedTask;
 
-        private async Task GenerateAsync(bool batch, BatchReferencePreview preview = null)
+        // A single-cell replacement never writes a batch checkpoint or clears the drafts up front.
+        private sealed class CellReplacement
+        {
+            public readonly CellText Cell;
+            public readonly string[] Original;
+            public readonly string[] Generated = new string[DraftCount];
+
+            public CellReplacement(CellText cell)
+            {
+                Cell = cell;
+                Original = Enumerable.Range(0, DraftCount).Select(Read).ToArray();
+            }
+
+            public string Read(int i) => Cell.TextDrafts.ElementAtOrDefault(i)?.EmployeeDialogue ?? "";
+            public int[] Pending() => Enumerable.Range(0, DraftCount)
+                .Where(i => Generated[i] == null && Original[i] == Read(i)).ToArray();
+        }
+
+        private CellReplacement lastReplacement;
+        public ICommand RegenerateCell { get; private set; }
+        public ICommand UndoCellRegeneration { get; private set; }
+
+        public Task RegenerateCellAsync() => CanEditEmployee && !IsGenerating
+            ? GenerateAsync(false, replacement: new CellReplacement(EmployeeCell)) : Task.CompletedTask;
+
+        private void UndoReplacement()
+        {
+            if (!UndoCellRegeneration.CanExecute(null)) return;
+            var restored = 0;
+            for (int i = 0; i < DraftCount; i++)
+            {
+                if (lastReplacement.Generated[i] == null || lastReplacement.Read(i) != lastReplacement.Generated[i]) continue;
+                var drafts = EmployeeCell.TextDrafts;
+                drafts[i] = drafts[i].WithEmployeeDialogue(lastReplacement.Original[i]);
+                restored++;
+            }
+            lastReplacement = null;
+            NotifyGenerationScope();
+            GenerationMessage = $"再生成前の本文を{restored}案戻しました。変更済みの枠は保持しました。";
+        }
+
+        private async Task GenerateAsync(bool batch, BatchReferencePreview preview = null, CellReplacement replacement = null)
         {
             var model = TextModel?.Trim();
             if (string.IsNullOrWhiteSpace(model))
@@ -245,7 +290,8 @@ namespace PromptMatrixStudio.ViewModels
             var interaction = owner.InteractionList.SelectedInteraction;
             var scope = $"{character.Name} / {interaction.Name}";
             var cells = batch ? owner.Matrix.Cells.ToArray() : new[] { owner.Matrix.SelectedCell };
-            var replacing = preview?.Replacing == true;
+            var singlePositions = replacement?.Pending();
+            var replacing = singlePositions != null || preview?.Replacing == true;
             var held = preview?.Rows.Count(row => row.Held) ?? 0;
             if (preview != null)
                 cells = cells.Where(cell => preview.Prompts.ContainsKey((cell.Action.Id, cell.Reaction.Id))).ToArray();
@@ -261,10 +307,13 @@ namespace PromptMatrixStudio.ViewModels
             ICommand retry = preview == null ? (batch ? GenerateBatch : GenerateDrafts)
                 : new RelayCommand(() => ReviewEmployeeBatch?.Invoke(replacing ? TextBatchMode.Resume : TextBatchMode.Missing),
                     () => ReviewEmployeeBatch != null && !IsGenerating && (replacing || GenerateBatch.CanExecute(null)));
+            if (replacement != null)
+                retry = new RelayCommand(async () => await GenerateAsync(false, replacement: replacement),
+                    () => !IsGenerating && EmployeeCell == replacement.Cell && replacement.Pending().Length > 0);
             using var run = EmployeeReport.Start(batch, () => EmployeeCell != null &&
                 (batch ? EmployeeCell.CharacterId == targetCell.CharacterId &&
                     EmployeeCell.InteractionId == targetCell.InteractionId : EmployeeCell == targetCell),
-                retry, retryLabel: preview == null ? null : "参考文と残りの対象を再確認");
+                retry, retryLabel: replacement != null ? "未更新の枠だけ再生成" : preview == null ? null : "参考文と残りの対象を再確認");
             var generated = 0;
             var fatalError = "";
             using var cancellation = new CancellationTokenSource();
@@ -280,11 +329,11 @@ namespace PromptMatrixStudio.ViewModels
                 foreach (var (entry, label, scene, hasReference) in targets)
                 {
                     cancellation.Token.ThrowIfCancellationRequested();
-                    var positions = replacing ? preview.Positions(entry.ActionId, entry.ReactionId) : null;
+                    var positions = singlePositions ?? (replacing ? preview.Positions(entry.ActionId, entry.ReactionId) : null);
                     var missing = positions?.Length ?? MissingDrafts(entry);
                     for (var attempt = 0; attempt < missing; attempt++)
                     {
-                        GenerationMessage = $"{scope}\n生成中：{label}（{attempt + 1}/{missing}）・追加 {generated} 案";
+                        GenerationMessage = $"{scope}\n生成中：{label}（{attempt + 1}/{missing}）・成功 {generated} 案";
                         using var record = owner.ResponseHistory.Begin(
                             model, "従業員のセリフ", character.Name, $"{interaction.Name} / {label}", batch,
                             entry.CharacterId, entry.InteractionId, entry.ActionId, entry.ReactionId, cancellation.Token);
@@ -317,7 +366,10 @@ namespace PromptMatrixStudio.ViewModels
                         var blank = replacing ? entry.TextDrafts.ElementAtOrDefault(positions[attempt])
                             : entry.TextDrafts.FirstOrDefault(item => !item.HasEmployeeDialogue);
                         var index = replacing ? positions[attempt] : blank == null ? -1 : entry.TextDrafts.IndexOf(blank);
-                        if (replacing && (!preview.Unchanged(entry.ActionId, entry.ReactionId, index, blank?.EmployeeDialogue)
+                        var modified = replacement != null
+                            ? replacement.Read(index) != replacement.Original[index]
+                            : replacing && !preview.Unchanged(entry.ActionId, entry.ReactionId, index, blank?.EmployeeDialogue);
+                        if (replacing && (modified
                             || entry.TextDrafts.Any(d => d.EmployeeDialogue?.Trim() == draft.EmployeeDialogue)))
                         {
                             record.Reject(new InvalidDataException("候補が変更されたか、生成結果が重複しました。"));
@@ -349,6 +401,11 @@ namespace PromptMatrixStudio.ViewModels
                                 break;
                             }
                         }
+                        if (replacement != null)
+                        {
+                            replacement.Generated[index] = draft.EmployeeDialogue;
+                            lastReplacement = replacement;
+                        }
                         record.Added();
                         run.SetAddedSlot(blank == null ? entry.TextDrafts.Count : index + 1);
                         generated++;
@@ -365,13 +422,13 @@ namespace PromptMatrixStudio.ViewModels
                 NotifyGenerationScope();
             }
 
-            var remaining = replacing ? targets.Sum(t => preview.Positions(t.entry.ActionId, t.entry.ReactionId).Length) - generated
+            var remaining = replacement != null ? replacement.Pending().Length : replacing ? targets.Sum(t => preview.Positions(t.entry.ActionId, t.entry.ReactionId).Length) - generated
                 : targets.Sum(target => MissingDrafts(target.entry));
             var state = cancellation.IsCancellationRequested ? "中断しました。" : fatalError.Length > 0 ? "停止しました。" : "処理が完了しました。";
-            GenerationMessage = $"{scope}　{state} 追加 {generated} 案・残り {remaining} 案"
-                + (batch && generated > 0 ? "。生成した案を保存しました。" : "。")
+            GenerationMessage = $"{scope}　{state} {(replacement == null ? "追加" : "更新")} {generated} 案・残り {remaining} 案"
+                + (generated == 0 ? "。" : batch ? "。生成した案を保存しました。" : "。残す場合は保存してください。")
                 + (held > 0 ? $" 保留 {held} セル。" : "")
-                + (remaining + held == 0 ? "" : replacing ? "「全セル再生成の続き」で未更新の案を再開できます。" : preview != null ? "再開は「参考文と対象を事前確認」から行えます。"
+                + (remaining + held == 0 ? "" : replacement != null ? "未更新の枠だけ再生成できます。" : replacing ? "「全セル再生成の続き」で未更新の案を再開できます。" : preview != null ? "再開は「参考文と対象を事前確認」から行えます。"
                     : "生成ボタンで不足分を再開できます。")
                 + (fatalError.Length > 0 ? "\n" + fatalError : "");
         }

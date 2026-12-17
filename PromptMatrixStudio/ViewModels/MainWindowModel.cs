@@ -20,6 +20,7 @@ namespace PromptMatrixStudio.ViewModels
         public ImageGenerationModel ImageGeneration { get; }
         public ThemeSettingsModel Settings { get; }
         public ResponseHistoryModel ResponseHistory { get; }
+        public TextEditorModel EmployeeEditor { get; private set; }
         public InteractionTextModel InteractionText { get; }
         public IReadOnlyList<KeyValuePair<string, string>> CharacterTypes { get; } =
             new[]
@@ -78,6 +79,13 @@ namespace PromptMatrixStudio.ViewModels
             Matrix.BindTextModel(InteractionText);
             ImageGeneration = new ImageGenerationModel(Matrix, Path.Combine(Path.GetDirectoryName(storagePath), "generation-settings.json"), InteractionText.TrySave);
             ImageGallery = new ImageGalleryModel(this, Path.Combine(Path.GetDirectoryName(storagePath), "generated"));
+            InteractionText.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName != nameof(InteractionTextModel.EmployeeCell)) return;
+                EmployeeEditor = InteractionText.EmployeeCell == null ? null :
+                    new TextEditorModel(this, InteractionText, ImageGallery.AdoptPatterns, InteractionText.RegenerateCell);
+                OnPropertyChanged(nameof(EmployeeEditor));
+            };
             PartnerDialogue = new PartnerDialogueModel(this, Path.Combine(Path.GetDirectoryName(storagePath), "partner-dialogues.json"));
             DataExport = new DataExportModel(this, Path.Combine(Path.GetDirectoryName(storagePath), "generated"));
             try

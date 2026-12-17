@@ -40,12 +40,22 @@ namespace PromptMatrixStudio.ViewModels
             && currentText != null && SelectedDialogue != null && currentText.Dialogues.Contains(SelectedDialogue)
             && !string.IsNullOrWhiteSpace(SelectedDialogue.Text);
         public bool CanRelease => owner.InteractionText.CanEdit && Adoption != null;
+        internal ICommand AdoptPatterns { get; private set; }
         public ICommand AdoptCandidate { get; private set; }
         public ICommand AdoptThreeDrafts { get; private set; }
         public ICommand ReleaseAdoption { get; private set; }
 
         private void InitializeAdoption()
         {
+            AdoptPatterns = new RelayCommand<string[]>(lines =>
+            {
+                if (!AdoptPatterns.CanExecute(lines)) return;
+                if (lines.Length == 0) TryReleaseAdoption();
+                else TryAdoptPatterns(lines);
+            }, lines => owner.InteractionText.CanEditEmployee && currentText == owner.InteractionText.EmployeeCell
+                && lines != null && (lines.Length == 0 ? CanRelease : lines.Length is 1 or 3
+                    && Preview != null && SelectedCandidate != null && !lines.Any(string.IsNullOrWhiteSpace)
+                    && lines.Select(s => s.Trim()).Distinct().Count() == lines.Length));
             AdoptCandidate = new RelayCommand(() => TryAdopt(), () => CanAdopt);
             AdoptThreeDrafts = new RelayCommand(() => TryAdoptThreeDrafts(),
                 () => owner.InteractionText.CanEdit && Preview != null && currentText?.TextDrafts.Count == 3);
@@ -128,6 +138,23 @@ namespace PromptMatrixStudio.ViewModels
             }).ToArray());
         }
 
+        private bool TryAdoptPatterns(string[] lines)
+        {
+            // Keep legacy fields in their existing variant positions when replacing dialogue.
+            var previous = Adoption;
+            var first = new SceneTextDraft
+            {
+                EmployeeDialogue = lines[0],
+                CustomerDialogue = previous == null ? currentText.CustomerDialogue : previous.CustomerDialogue,
+                PlayerDialogue = previous == null ? currentText.PlayerDialogue : previous.PlayerDialogue,
+                PreDialogueNarration = previous == null ? currentText.PreDialogueNarration : previous.PreDialogueNarration,
+                Narration = previous == null ? currentText.Narration : previous.Narration
+            };
+            var drafts = new[] { first }.Concat(lines.Skip(1).Select((line, i) =>
+                (previous?.AdditionalText?.ElementAtOrDefault(i) ?? new SceneTextDraft()).WithEmployeeDialogue(line)));
+            return TryAdopt(drafts.ToArray());
+        }
+
         private bool TryAdopt(SceneTextDraft[] drafts)
         {
             if (drafts == null ? !CanAdopt : !owner.InteractionText.CanEdit || SelectedCandidate == null || Preview == null)
@@ -160,8 +187,8 @@ namespace PromptMatrixStudio.ViewModels
                 CustomerDialogue = drafts == null ? currentText.CustomerDialogue : drafts[0].CustomerDialogue,
                 PlayerDialogue = drafts == null ? currentText.PlayerDialogue : drafts[0].PlayerDialogue,
                 PreDialogueNarration = drafts == null ? currentText.PreDialogueNarration : drafts[0].PreDialogueNarration,
-                AdditionalText = drafts?.Skip(1).ToArray()
-            }, drafts == null ? "画像と文章の組を採用して保存しました。" : "選択画像と文章3案を採用して保存しました。");
+                AdditionalText = drafts?.Length == 3 ? drafts.Skip(1).ToArray() : null
+            }, drafts?.Length != 3 ? "画像と文章の組を採用して保存しました。" : "選択画像と文章3案を採用して保存しました。");
         }
 
         public bool TryReadoptNarrations(AdoptedScene original, string[] values)

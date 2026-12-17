@@ -84,6 +84,40 @@ try {
     $model.DraftSlots[0].ImagePrompt = 'image-tag'
     $id = $model.DraftSlots[0].Draft.Id
     $cell.QueuedImageDraftId = $id
+    $task = $model.RegenerateCellAsync()
+    Assert (!$vm.EmployeeEditor.Regenerate.CanExecute($null)) 'No simultaneous replacement'
+    Send-Content (Receive-Prompt @('employee-only') 'guide-before|guide-after') @{EmployeeDialogue='single-one'}
+    Send-Content (Next-Request) @{Wrong='invalid'}
+    Send-Content (Next-Request) @{EmployeeDialogue='single-three'}
+    Wait-ResponseTask $task
+    Assert (($cell.TextDrafts.EmployeeDialogue -join ',') -eq 'single-one,old-0-1,single-three') 'Only successful slots replaced'
+    Assert ($cell.TextDrafts[0].Id -eq $id -and $cell.TextDrafts[0].ImagePrompt -eq 'image-tag' -and $cell.QueuedImageDraftId -eq $id -and $cell.Adoption.Dialogue -eq 'employee-adopted') 'Single regeneration keeps metadata'
+    Assert ($model.EmployeeReport.Retry.CanExecute($null)) 'Retry failed slot'
+    $model.EmployeeReport.Retry.Execute($null)
+    Send-Content (Next-Request) @{EmployeeDialogue='single-two'}
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while (!$model.RegenerateCell.CanExecute($null)) {
+        $dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::Background)
+        Assert ($timer.Elapsed.TotalSeconds -lt 8) 'Retry timed out'
+    }
+    Assert (($cell.TextDrafts.EmployeeDialogue -join ',') -eq 'single-one,single-two,single-three') 'Retry only pending slots'
+    $vm.Matrix.SelectedCell = $vm.Matrix.Cells[1]
+    Assert (!$model.UndoCellRegeneration.CanExecute($null) -and $model.Current.TextDrafts[0].EmployeeDialogue -eq 'old-1-0') 'Other cell protected'
+    $vm.Matrix.SelectedCell = $vm.Matrix.Cells[0]
+    $model.DraftSlots[1].EmployeeDialogue = 'edited'
+    $model.UndoCellRegeneration.Execute($null)
+    Assert (($cell.TextDrafts.EmployeeDialogue -join ',') -eq 'old-0-0,edited,old-0-2') 'Undo preserves edits'
+    $model.DraftSlots[1].EmployeeDialogue = 'old-0-1'
+    $task = $model.RegenerateCellAsync()
+    $ctx = Next-Request
+    $model.DraftSlots[0].EmployeeDialogue = 'manual'
+    Send-Content $ctx @{EmployeeDialogue='discard'}
+    $pending = Next-Request
+    $model.StopGeneration.Execute($null)
+    Wait-ResponseTask $task
+    $pending.Response.Abort()
+    Assert (($cell.TextDrafts.EmployeeDialogue -join ',') -eq 'manual,old-0-1,old-0-2') 'Protect edits during regeneration and cancellation'
+    $model.DraftSlots[0].EmployeeDialogue = 'old-0-0'
     Assert ($partner.TrySave()) 'Save partner fixture'
     $p = $model.PreviewBatchReferences($false)[0]
     Assert (!$p.CanStart -and !$model.GenerateBatch.CanExecute($null)) 'No missing slots'

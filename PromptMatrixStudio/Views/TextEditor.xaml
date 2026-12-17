@@ -1,9 +1,21 @@
 <UserControl x:Class="PromptMatrixStudio.Views.TextEditor"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     Background="#F1F5F8" Foreground="#213345" FontSize="14" UseLayoutRounding="True"
+    xmlns:local="clr-namespace:PromptMatrixStudio.Views"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:sys="clr-namespace:System;assembly=mscorlib">
     <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="VisibleIf"/>
+        <DataTemplate x:Key="ImageTags">
+            <Expander Header="画像用の単語タグ（任意）" Margin="0,6,0,0">
+                <DockPanel>
+                    <Button DockPanel.Dock="Bottom" HorizontalAlignment="Left" Content="画像生成にこの案を使う" VerticalAlignment="Center"
+                            Command="{Binding DataContext.Settings.QueueImageDraft, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                            CommandParameter="{Binding Draft}"/>
+                    <TextBox Text="{Binding ImagePrompt, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="文章候補の画像プロンプト"/>
+                </DockPanel>
+            </Expander>
+        </DataTemplate>
         <Style TargetType="Button">
             <Setter Property="Padding" Value="10,5"/>
             <Setter Property="Margin" Value="3"/>
@@ -56,7 +68,7 @@
                     <Button Content="パターンを追加" Command="{Binding AddPattern}" HorizontalAlignment="Left"/>
                     <WrapPanel Margin="0,8,0,0">
                         <TextBlock Text="{Binding SelectionSummary}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                        <Button Style="{StaticResource Primary}" Content="選択した文章を採用" Command="{Binding Adopt}"/>
+                        <local:ConfirmButton Style="{StaticResource Primary}" Prompt="表示画像と選択したセリフを採用して保存しますか？ 以前の採用内容は置き換わります。" Content="{Binding AdoptLabel}" Command="{Binding Adopt}"/>
                     </WrapPanel>
                     <TextBlock Text="{Binding Reason}" Foreground="#934413" TextWrapping="Wrap"/>
                 </StackPanel>
@@ -65,23 +77,51 @@
         <DataTemplate x:Key="TextDraftEditor">
             <GroupBox Header="生成候補">
                 <StackPanel>
-                    <ItemsControl ItemsSource="{Binding Drafts}" AlternationCount="3">
+                    <StackPanel Visibility="{Binding IsEmployee, Converter={StaticResource VisibleIf}}">
+                        <TextBlock Text="{Binding Settings.DraftSummary}" FontWeight="SemiBold" AutomationProperties.Name="選択セルの候補数"/>
+                        <WrapPanel>
+                            <TextBlock Text="{Binding Settings.QueuedImageDraftLabel}" VerticalAlignment="Center"/>
+                            <Button Content="画像生成指定を解除" Command="{Binding Settings.UnqueueImageDraft}"/>
+                        </WrapPanel>
+                    </StackPanel>
+                    <ItemsControl AutomationProperties.Name="生成候補3枠" ItemsSource="{Binding Drafts}" AlternationCount="3">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <StackPanel Margin="0,4">
-                                    <ContentControl Margin="0,0,0,3" Content="{Binding (ItemsControl.AlternationIndex), RelativeSource={RelativeSource AncestorType=ContentPresenter}, Converter={StaticResource DraftNumbers}}"/>
+                                    <DockPanel Margin="0,0,0,3">
+                                        <TextBlock DockPanel.Dock="Right" Foreground="DimGray" Text="{Binding Status}"/>
+                                        <ContentControl Content="{Binding (ItemsControl.AlternationIndex), RelativeSource={RelativeSource AncestorType=ContentPresenter}, Converter={StaticResource DraftNumbers}}"/>
+                                    </DockPanel>
                                     <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="生成候補の本文"/>
-                                    <WrapPanel HorizontalAlignment="Right">
-                                        <Button Content="パターンに追加" CommandParameter="{Binding}"
-                                                Command="{Binding DataContext.CopyDraft, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/>
-                                        <Button Content="消去" CommandParameter="{Binding}"
-                                                Command="{Binding DataContext.ClearDraft, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/>
-                                    </WrapPanel>
+                                    <DockPanel>
+                                        <WrapPanel DockPanel.Dock="Right">
+                                            <Button Content="パターンに追加" CommandParameter="{Binding}"
+                                                    Command="{Binding DataContext.CopyDraft, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/>
+                                            <Button Content="消去" CommandParameter="{Binding}"
+                                                    Command="{Binding DataContext.ClearDraft, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/>
+                                        </WrapPanel>
+                                        <ContentControl Content="{Binding}" HorizontalContentAlignment="Stretch">
+                                            <ContentControl.Style>
+                                                <Style TargetType="ContentControl">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding DataContext.IsEmployee, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                            <Setter Property="ContentTemplate" Value="{StaticResource ImageTags}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </ContentControl.Style>
+                                        </ContentControl>
+                                    </DockPanel>
                                 </StackPanel>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <Button Content="3案すべてパターンに追加" Command="{Binding CopyAll}" HorizontalAlignment="Right"/>
+                    <WrapPanel HorizontalAlignment="Right">
+                        <local:ConfirmButton Style="{StaticResource {x:Type Button}}" Prompt="このセルのセリフ候補をすべて消去しますか？ パターン・採用文・画像用タグは残ります。" Content="候補のセリフを全消去" Command="{Binding Settings.ClearDrafts}" Visibility="{Binding IsEmployee, Converter={StaticResource VisibleIf}}"/>
+                        <Button Content="3案すべてパターンに追加" Command="{Binding CopyAll}"/>
+                    </WrapPanel>
                 </StackPanel>
             </GroupBox>
         </DataTemplate>
@@ -107,7 +147,8 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <Button Content="採用を解除" Command="{Binding Release}" HorizontalAlignment="Right"/>
+                    <local:ConfirmButton Content="{Binding ReleaseLabel}" Command="{Binding Release}" HorizontalAlignment="Right"
+                                         Style="{StaticResource {x:Type Button}}" Prompt="採用済みの画像と文章の組を解除して保存しますか？"/>
                 </StackPanel>
             </GroupBox>
         </DataTemplate>
@@ -119,7 +160,6 @@
                         <Button Content="参考文と対象を事前確認" Click="Review"/>
                         <Button Content="空欄を一括生成・再開" Command="{Binding Batch}"/>
                         <Button Content="全セルを再生成" Click="Review" Tag="Regenerate"/>
-                        <Button Content="生成を中断" Command="{Binding Stop}"/>
                     </WrapPanel>
                 </StackPanel>
             </Expander>
@@ -127,23 +167,38 @@
         <DataTemplate x:Key="TextGenerationSettings">
             <GroupBox Header="文章生成設定">
                 <StackPanel>
+                    <DockPanel Margin="0,0,0,6" Visibility="{Binding IsEmployee, Converter={StaticResource VisibleIf}}">
+                        <TextBlock Text="API URL" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBox Text="{Binding Settings.TextServer, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="ローカルLLMのAPI URL"
+                                 AcceptsReturn="False" MinHeight="28" TextWrapping="NoWrap"/>
+                    </DockPanel>
                     <DockPanel>
                         <TextBlock Text="モデル" VerticalAlignment="Center" Margin="0,0,8,0"/>
                         <Button DockPanel.Dock="Right" Content="一覧を取得" Command="{Binding Settings.RefreshTextModels}"/>
                         <ComboBox ItemsSource="{Binding Settings.TextModels}" SelectedItem="{Binding Settings.TextModel, Mode=TwoWay}"
                                   AutomationProperties.Name="生成モデル" VerticalAlignment="Center"/>
                     </DockPanel>
-                    <TextBlock Text="{Binding Settings.ModelListMessage}" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding Settings.ModelListMessage}" TextWrapping="Wrap">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <Trigger Property="Text" Value="">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                     <TextBlock Text="追加プロンプト（このセルのみ）" Margin="0,8,0,4"/>
                     <TextBox Text="{Binding Instruction, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="追加プロンプト"/>
-                    <Expander Header="{Binding Source.ReferenceSummary}" Margin="0,8">
+                    <Expander AutomationProperties.Name="参考にする文章" Header="{Binding Source.ReferenceSummary}" Margin="0,8">
                         <ItemsControl ItemsSource="{Binding Source.References}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel>
                                         <WrapPanel>
                                             <TextBlock Text="{Binding Label}" VerticalAlignment="Center"/>
-                                            <Button Content="選択…" Click="ChooseReference"/>
+                                            <Button Content="選択…" Click="ChooseReference" AutomationProperties.Name="{Binding Label}"/>
                                             <Button Content="解除" Command="{Binding Clear}"/>
                                         </WrapPanel>
                                         <TextBlock Text="{Binding Selected.Source}" Foreground="DimGray" TextWrapping="Wrap"/>
@@ -155,7 +210,10 @@
                     </Expander>
                     <WrapPanel>
                         <Button Style="{StaticResource Primary}" Content="このセルの空欄を生成" Command="{Binding Generate}" CommandParameter="{Binding GenerateParameter}"/>
-                        <Button Content="このセルを再生成" Command="{Binding Regenerate}" IsEnabled="{Binding CanRegenerate}"/>
+                        <local:ConfirmButton Content="このセルを再生成" Command="{Binding Regenerate}" IsEnabled="{Binding CanRegenerate}"
+                                             Style="{StaticResource {x:Type Button}}" Prompt="このセルのセリフ3案を再生成しますか？ 手入力を含め、成功した枠だけが置き換わります。"/>
+                        <Button Content="再生成を戻す" Command="{Binding Settings.UndoCellRegeneration}" Visibility="{Binding IsEmployee, Converter={StaticResource VisibleIf}}"/>
+                        <Button Content="生成を中断" Command="{Binding Stop}"/>
                     </WrapPanel>
                     <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TextBatchPanel}"/>
                 </StackPanel>
@@ -175,12 +233,31 @@
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel>
                     <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TextGenerationSettings}"/>
+                    <ContentControl Content="{Binding Settings.EmployeeReport}" ContentTemplate="{DynamicResource GenerationReportTemplate}"
+                                    Visibility="{Binding IsEmployee, Converter={StaticResource VisibleIf}}" Margin="8,0"/>
                     <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TextDraftEditor}"/>
                 </StackPanel>
             </ScrollViewer>
             <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
                 <StackPanel>
                     <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TextAdoptionPanel}"/>
+                    <GroupBox Header="採用する画像とセリフのプレビュー" Visibility="{Binding IsEmployee, Converter={StaticResource VisibleIf}}">
+                        <StackPanel>
+                            <DockPanel>
+                                <Image Source="{Binding Gallery.Preview}" MaxHeight="125" MaxWidth="160" Margin="0,0,10,0"
+                                       AutomationProperties.Name="生成画像一覧で選択した参照画像"/>
+                                <StackPanel>
+                                    <TextBlock Text="画像は「生成画像一覧」で選択します。採用すると表示画像とチェックした文章の組を保存します。" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding Gallery.SelectedCandidate.AdoptionLabel}" Foreground="#08776E"/>
+                                    <TextBlock Text="{Binding Gallery.PreviewMessage}" TextWrapping="Wrap"/>
+                                    <TextBlock Text="版1～3の出力には各案の発言後の描写も必要です。" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <ComboBox ItemsSource="{Binding Settings.EmployeeCell.Dialogues}" SelectedItem="{Binding Gallery.SelectedDialogue, Mode=TwoWay}"
+                                      DisplayMemberPath="Text" Margin="0,6,0,0" AutomationProperties.Name="プレビューに使う従業員のセリフ"/>
+                            <TextBlock Text="{Binding Gallery.SelectedDialogue.Text}" TextWrapping="Wrap" AutomationProperties.Name="従業員のセリフのプレビュー"/>
+                        </StackPanel>
+                    </GroupBox>
                     <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TextPatternEditor}"/>
                 </StackPanel>
             </ScrollViewer>

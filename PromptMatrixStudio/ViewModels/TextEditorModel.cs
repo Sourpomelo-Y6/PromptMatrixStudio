@@ -47,6 +47,10 @@ namespace PromptMatrixStudio.ViewModels
         private readonly NarrationEditor narration;
         private readonly ICommand employeeAdoption;
         internal MainWindowModel Owner { get; }
+        public bool IsEmployee => employee != null;
+        public ImageGalleryModel Gallery => Owner.ImageGallery;
+        public string AdoptLabel => IsEmployee ? "表示画像と選択した文章を採用" : "選択した文章を採用";
+        public string ReleaseLabel => IsEmployee ? "画像と文章の採用を解除" : "採用を解除";
         public InteractionTextModel Settings { get; }
         public IDialogueReferences Source { get; }
         public PatternChoice[] Choices { get; private set; } = Array.Empty<PatternChoice>();
@@ -96,7 +100,7 @@ namespace PromptMatrixStudio.ViewModels
                 if (lines.Any(string.IsNullOrWhiteSpace)) return "空欄を選択から外してください。";
                 if (lines.Distinct().Count() != lines.Length) return "同じ文章が選択されています。";
                 if (lines.Length is not (1 or 3)) return "1案または3案を選択してください。";
-                if (!CanApply(lines)) return "画像と文章の採用条件を確認してください。";
+                if (!CanApply(lines)) return "「生成画像一覧」で採用する画像を選んでください。";
                 return "";
             }
         }
@@ -140,6 +144,8 @@ namespace PromptMatrixStudio.ViewModels
             PropertyChangedEventManager.AddHandler((ObservableObject)variants ?? employee, SourceChanged,
                 variants != null ? nameof(TextVariantSet.Adopted) : nameof(CellText.Adoption));
             PropertyChangedEventManager.AddHandler((ObservableObject)partner ?? Settings, SourceChanged, "");
+            if (employee != null)
+                PropertyChangedEventManager.AddHandler(Gallery, SourceChanged, "");
             if (narration != null)
                 PropertyChangedEventManager.AddHandler(narration, SourceChanged, nameof(NarrationEditor.Message));
             RefreshChoices();
@@ -147,6 +153,12 @@ namespace PromptMatrixStudio.ViewModels
 
         private void SourceChanged(object sender, PropertyChangedEventArgs e)
         {
+            if (sender == Gallery)
+            {
+                if (e.PropertyName == nameof(Gallery.Preview)) SelectionChanged();
+                if (e.PropertyName == nameof(Gallery.AdoptionMessage)) Message = Gallery.AdoptionMessage;
+                return;
+            }
             if (e.PropertyName == "Message")
                 Message = sender == narration ? narration.Message : partner?.Message ?? Settings.Message;
             if (e.PropertyName == "GenerationMessage" && employee != null) Message = Settings.GenerationMessage;
@@ -166,7 +178,11 @@ namespace PromptMatrixStudio.ViewModels
         private void Copy(IEnumerable<object> drafts)
         {
             int before = patterns.Count(p => !string.IsNullOrWhiteSpace(p.Text));
-            foreach (var draft in drafts.Where(HasText)) patterns.AddText(Read(draft));
+            foreach (var draft in drafts.Where(HasText))
+            {
+                var pattern = patterns.AddText(Read(draft));
+                if (IsEmployee) Gallery.SelectedDialogue = pattern;
+            }
             int added = patterns.Count(p => !string.IsNullOrWhiteSpace(p.Text)) - before;
             Message = added == 0 ? "空欄または追加済みの文章です。" : $"{added}件をパターンに追加しました。";
         }
@@ -195,7 +211,8 @@ namespace PromptMatrixStudio.ViewModels
         }
 
         // Employee adoption is owned by the image gallery, including release.
-        private bool CanApply(string[] lines) => variants != null || employeeAdoption?.CanExecute(lines) == true;
+        private bool CanApply(string[] lines) => variants != null ||
+            (employee == Settings.EmployeeCell && employeeAdoption?.CanExecute(lines) == true);
 
         private void Apply(string[] lines, bool release = false)
         {

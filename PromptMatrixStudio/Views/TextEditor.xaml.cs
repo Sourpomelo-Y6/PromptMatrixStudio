@@ -4,6 +4,19 @@ using System.Windows.Controls;
 
 namespace PromptMatrixStudio.Views
 {
+    public sealed class ConfirmButton : Button
+    {
+        public string Prompt { get; set; }
+
+        protected override void OnClick()
+        {
+            if (DataContext is TextEditorModel { IsEmployee: true } &&
+                MessageBox.Show(Window.GetWindow(this), Prompt, "従業員のセリフ",
+                    MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            base.OnClick();
+        }
+    }
+
     public partial class TextEditor : UserControl
     {
         public TextEditor() => InitializeComponent();
