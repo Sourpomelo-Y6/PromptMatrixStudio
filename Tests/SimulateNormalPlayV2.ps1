@@ -23,12 +23,7 @@ if (!$Reactions -and ($Affinity -or $PSBoundParameters.ContainsKey('Seed'))) {
 if ($Reactions) { . (Join-Path $PSScriptRoot 'NormalPlayV2Reactions.ps1') }
 $lastAction = $previousAction = $lastReaction = $null
 $currentSeed = $Seed
-$effects = @{
-    move_directly  = @{ Name='素直に動かす'; Cost=1; Intimacy=10; Excitement=15; Burden=5 }
-    match_partner  = @{ Name='相手に合わせる'; Cost=1; Intimacy=20; Excitement=5; Burden=-15 }
-    move_intensely = @{ Name='激しく動かす'; Cost=2; Intimacy=5; Excitement=30; Burden=20 }
-    feint_stop     = @{ Name='フェイント・急にやめる'; Cost=1; Intimacy=5; Excitement=15; Burden=5 }
-}
+. (Join-Path $PSScriptRoot 'NormalPlayV2Actions.ps1')
 $ids = @($Actions.Split(',') | ForEach-Object { $_.Trim() })
 foreach ($id in $ids) {
     if ($id -cnotin $effects.Keys) { throw "未対応の行動ID「$id」。基本4行動をカンマで区切ってください。" }
