@@ -74,8 +74,12 @@ namespace PromptMatrixGame
             : Employee == null || Customer == null || Interaction == null ? "参加者と交流を選んでください。"
             : IsFullInteraction && NormalActions.Length == 0 ? "この交流には通常交流の判定規則がある行動がありません。収録素材の確認に戻れます。"
             : AvailableActions.Length == 0 ? "選択した従業員・交流のセルは未収録です。" : IsNormalPlay ? "採用素材の揃った行動で通常交流を始められます。" : "収録された行動を1回選択できます。";
+        private IEnumerable<string> Preferences(Character employee = null) =>
+            package.features.Where(f => Customer.preferred_feature_ids.Contains(f.feature_id)
+                && (employee == null || employee.feature_ids.Contains(f.feature_id))).Select(f => f.name);
+        internal string CustomerPreferences => string.Join("、", Preferences().DefaultIfEmpty("指定なし"));
         public string MatchingFeatures => package == null || Employee == null || Customer == null ? ""
-            : string.Join("、", package.features.Where(f => Employee.feature_ids.Contains(f.feature_id) && Customer.preferred_feature_ids.Contains(f.feature_id)).Select(f => f.name).DefaultIfEmpty("なし"));
+            : string.Join("、", Preferences(Employee).DefaultIfEmpty("なし"));
         public Texture2D Image { get; private set; }
         public Scene ResultCell { get; private set; }
         public Variant ResultVariant { get; private set; }

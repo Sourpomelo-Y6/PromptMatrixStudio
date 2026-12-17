@@ -263,6 +263,7 @@ namespace PromptMatrixGame
 
         private void Refresh()
         {
+            if (!serviceMode || service.Phase != ServicePhase.Seating) employeePage = null;
             if (floorView != null)
             {
                 floorView.gameObject.SetActive(false);
@@ -300,7 +301,8 @@ namespace PromptMatrixGame
                 }
                 if (service.Phase != ServicePhase.Serving)
                 {
-                    if (service.Phase == ServicePhase.Waiting && service.SaveError == null && serviceLoadError == null)
+                    if (service.Phase == ServicePhase.Seating ||
+                        (service.Phase == ServicePhase.Waiting && service.SaveError == null && serviceLoadError == null))
                     {
                         RenderFloor();
                         return;
@@ -432,19 +434,6 @@ namespace PromptMatrixGame
                     if (session.Guests.Length == 0) RowText(choices, "パッケージに客が登録されていません。");
                     if (service.Phase == ServicePhase.Complete) RenderReceipt(service.LastReceipt, true);
                     else RowText(result, "来客待ち", 24);
-                    break;
-                case ServicePhase.Seating:
-                    RowText(choices, "来客　" + session.Customer.name, 21);
-                    foreach (var employee in session.Employees)
-                        RowButton(choices, employee.name, () => session.Select(employee, session.Customer, session.Interaction), true, employee == session.Employee);
-                    foreach (var interaction in session.Interactions)
-                        RowButton(choices, interaction.name, () => session.Select(session.Employee, session.Customer, interaction), true, interaction == session.Interaction);
-                    RowText(result, "配席", 24);
-                    RowText(result, "好みと一致した特徴：" + session.MatchingFeatures);
-                    RowText(result, session.SelectionStatus);
-                    if (!string.IsNullOrEmpty(session.MissingCells)) RowText(result, "未収録セル：" + session.MissingCells);
-                    RowButton(choices, "配席して開始", () => service.Seat(), session.CanStart);
-                    RowButton(choices, "見送る", () => service.TurnAway(), true);
                     break;
                 case ServicePhase.Checkout:
                     var pending = service.Pending;

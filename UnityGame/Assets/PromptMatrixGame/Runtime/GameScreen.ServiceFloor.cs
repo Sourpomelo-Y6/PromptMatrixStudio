@@ -58,11 +58,17 @@ namespace PromptMatrixGame
             if (click == null) return;
             var button = r.gameObject.AddComponent<Button>();
             button.targetGraphic = plaque;
-            button.onClick.AddListener(() => { click(); Refresh(); });
+            button.onClick.AddListener(() =>
+            {
+                if (!button.isActiveAndEnabled || !button.IsInteractable()) return;
+                click();
+                Refresh();
+            });
         }
 
         private void RenderFloor()
         {
+            bool seating = service.Phase == ServicePhase.Seating;
             floorView = Area(transformCanvas, "StoreFloor", 0, 0, 1, 1);
             Fill(floorView, Pine);
             var bar = Area(floorView, "Status", 0, 0, 1, .078f);
@@ -83,7 +89,7 @@ namespace PromptMatrixGame
                 picture.raycastTarget = false;
                 if (i != 0) picture.color = new Color(.73f, .81f, .92f, 1);
                 var label = Caption(Area(seat, "State", .17f, .35f, .66f, .30f),
-                    i == 0 ? "01　空席" : $"0{i+1}　未開放", i == 0 ? 32 : 25, Ink, true);
+                    i == 0 ? (seating ? "01　案内中" : "01　空席") : $"0{i+1}　未開放", i == 0 ? 32 : 25, Ink, true);
                 Rim(label.rectTransform, Paper, 1);
             }
             Sign(Area(map, "Lounge", .16f, .84f, .32f, .086f), "休 憩 所", new Color32(228, 236, 200, 255));
@@ -93,6 +99,18 @@ namespace PromptMatrixGame
             Fill(desk, Paper);
             Fill(Area(desk, "Border", .025f, .015f, .95f, .97f), Brass);
             Fill(Area(desk, "Inner", .029f, .018f, .942f, .964f), Paper);
+            var nav = Area(floorView, "Navigation", 0, .89f, 1, .11f);
+            Sign(Area(nav, "Current", .03f, .18f, .14f, .64f), "店　内", new Color32(238, 215, 155, 255));
+            if (seating)
+            {
+                RenderSeating(desk, nav);
+                return;
+            }
+            RenderReception(desk, nav);
+        }
+
+        private void RenderReception(RectTransform desk, RectTransform nav)
+        {
             Caption(Area(desk, "Title", .05f, .055f, .9f, .08f), "◇　来 客 受 付　◇", 28, Pine, true);
             Caption(Area(desk, "Subtitle", .05f, .135f, .9f, .045f), "―   R E C E P T I O N   ―", 15, Ink);
             Area(desk, "Card", .08f, .24f, .84f, .31f).gameObject.AddComponent<StorePlaque>().color =
@@ -105,8 +123,6 @@ namespace PromptMatrixGame
                 guests ? "お客様を迎えて、担当と\n交流の種類を選びましょう。" : "パッケージに客が登録されていません。", 19, Ink);
             if (guests) Sign(Area(desk, "Receive", .08f, .80f, .84f, .12f), "次の客を迎える", Pine, () => service.ReceiveCustomer());
 
-            var nav = Area(floorView, "Navigation", 0, .89f, 1, .11f);
-            Sign(Area(nav, "Current", .03f, .18f, .14f, .64f), "店　内", new Color32(238, 215, 155, 255));
             Caption(Area(nav, "Save", .19f, .1f, .56f, .8f), session.Independent ?
                 "配席から精算まで自動保存" : "精算・取消時に自動保存", 18, Paper);
             Sign(Area(nav, "Back", .77f, .18f, .20f, .64f), "単独交流へ戻る", Pine, LeaveService);

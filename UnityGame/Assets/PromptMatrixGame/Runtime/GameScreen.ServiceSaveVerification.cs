@@ -49,7 +49,39 @@ namespace PromptMatrixGame
                     Check(floorView.Find("Map/Seat04") != null && !service.SeatOccupied, "Four tables and one vacant seat");
                     Capture(Path.ChangeExtension(reportPath, "png"), Screen.width, Screen.height);
                     Click("次の客を迎える");
-                    Check(service.Phase == ServicePhase.Seating && floorView == null, "Reception opens existing seating screen");
+                    Check(service.Phase == ServicePhase.Seating && floorView != null, "Reception stays on floor");
+                    Check(floorView.Find("Desk/Seat").GetComponent<Button>().interactable == session.CanStart,
+                        "Seat button follows available actions");
+                    Capture(Path.ChangeExtension(reportPath, "reception.png"), Screen.width, Screen.height);
+                    break;
+                case "v4-seating":
+                    Click("次の客を迎える");
+                    var guest = session.Customer;
+                    var staff = session.Employees;
+                    var types = session.Interactions;
+                    void Pick(string name) => floorView.Find("Desk/" + name).GetComponent<Button>().onClick.Invoke();
+                    Pick("Staff:" + staff[0].character_id);
+                    Check(floorView.Find("Desk/Seat").GetComponent<Button>().interactable, "Valid pair can start");
+                    Check(session.Employee == staff[0] && session.MatchingFeatures != "なし", "Matching employee");
+                    Capture(Path.ChangeExtension(reportPath, "png"), Screen.width, Screen.height);
+                    Pick("Staff:" + staff[1].character_id);
+                    Check(session.Employee == staff[1] && session.MatchingFeatures == "なし", "Other employee");
+                    Pick("InteractionNext");
+                    Check(session.Interaction == types[1] && session.Customer == guest, "Change interaction without changing guest");
+                    Capture(Path.ChangeExtension(reportPath, "second.png"), Screen.width, Screen.height);
+                    Pick("InteractionPrevious");
+                    Check(session.Interaction == types[0], "Previous interaction");
+                    Click("見送る");
+                    Check(service.Phase == ServicePhase.Waiting && !service.SeatOccupied && service.Sales == 0, "Turn away");
+                    Click("次の客を迎える");
+                    Check(session.Customer != guest && !session.IsPlayer, "Next guest");
+                    Pick("Staff:" + staff[0].character_id);
+                    Pick("InteractionNext");
+                    Click("配席して開始");
+                    Check(service.SeatOccupied && session.TurnCount == 0 && session.RemainingStamina == 5
+                        && session.NormalPlaySeed == 1077 && session.Employee.character_id == staff[0].character_id
+                        && session.Interaction.interaction_type_id == types[1].interaction_type_id
+                        && File.Exists(store.SavePath), "Seat selected pair and save");
                     break;
                 case "v4-seat":
                     Check(session.Guests.Length == 2 && service.Phase == ServicePhase.Waiting, "Only customers enter service");
