@@ -1,6 +1,6 @@
 # 文章制作UIの統一計画（第5-A〜5-G段階）
 
-2026-12-16 作成。第5-A段階の操作モック作成済み。第5-F段階まで実装済み。4画面で共通部品を使用する。[話者別の文章制作計画](SPEAKER_TEXT_PLAN.md)の第5段階と、第6段階の版4再生対応の間に実施する。以下は改修後の仕様案である。
+2026-12-16 作成。第5-A段階の操作モック作成済み。第5-G段階の回帰検証まで完了。4画面で共通部品を使用する。[話者別の文章制作計画](SPEAKER_TEXT_PLAN.md)の第5段階と、第6段階の版4再生対応の間に実施する。以下は改修後の仕様案である。
 
 2026-12-17 表示名称を「地の文」から「発言前の描写」、「描写文」から「発言後の描写」に変更。前後の基準は従業員の発言。既存の応答履歴の識別値は維持する。
 
@@ -114,6 +114,16 @@ Tests/VerifyPartnerDialogue.ps1 で画面操作・旧文章のコピー・人物
 
 Tests/VerifyNarration.ps1 で前後の切替・一括対象・旧文章のコピー・保存と再読込、Tests/VerifyEmployeeDialogue.ps1 で再生成と取り消し、Tests/VerifyResponseImport.ps1 で履歴からの移動を確認する。
 
+## 第5-G段階の回帰検証（2026-12-17）
+
+Debugビルド後、TestResults 配下の一時データと模擬LLMで以下の15スクリプトが成功した。実際のLLMの生成品質と版4再生は対象外。各スクリプトはリポジトリ直下で pwsh -NoProfile -STA -File Tests/VerifyTextWorkflow.ps1 の形式で実行する。
+
+- VerifyTextWorkflow.ps1 でメインウィンドウの4タブを順に開き、追加指示、候補3案のパターン追加、1案採用、解除、2案の拒否、3案の一覧順採用を検証した。採用後に候補とパターンを編集して保存し、再読込後の組み合わせ順と版4出力の全12案を照合した。未採用の編集内容と追加指示は出力されない。ボタンは画面に接続されたコマンドを実行し、確認ダイアログの操作は省略した。
+- VerifyTextRegeneration.ps1 で発言前後の一括再生成を1案成功後に中断し、前2案・後3案だけを再開する検査を追加した。従業員・相手の再生成、手編集保護、保存失敗時の復元も確認した。
+- VerifyTextEditor.ps1、VerifyNarration.ps1、VerifyPartnerDialogue.ps1、VerifyTextPatterns.ps1、VerifyThemes.ps1 で編集操作・人物切替・旧データ・全16タブのテーマを確認した。
+- VerifyEmployeeDialogue.ps1、VerifyReferenceGeneration.ps1、VerifyBatchReferences.ps1、VerifyResponseImport.ps1 で生成、参考文、履歴からの移動と取り込みを確認した。
+- VerifyCombinationPreview.ps1、VerifyIndependentAdoption.ps1、VerifyDataExport.ps1（版1～3の166項目）、VerifyIndependentExport.ps1 で組み合わせ、採用不足、各版の出力・読込を確認した。
+
 ## 実装順と完了条件
 
 | 段階 | 作業と確認事項 |
@@ -126,6 +136,6 @@ Tests/VerifyNarration.ps1 で前後の切替・一括対象・旧文章のコピ
 | 5-D-2（実装済み） | 画像とセリフの独立採用・解除、既存データの移行、両方が揃った場合のみ出力する検査 |
 | 5-E（実装済み） | 客・プレイヤー画面に適用する。人物・セル切替時の独立性と旧セリフのコピーを確認する |
 | 5-F（実装済み） | 発言前の描写・発言後の描写を独立タブにする。前後の指示・参考文が混ざらず、両方の一括生成も使えることを確認する |
-| 5-G | 4画面で同じ操作を通し、再生成・中断再開・保存後の再読込・組み合わせ確認・版1〜4の出力を回帰検証する |
+| 5-G（検証済み） | 4画面で同じ操作を通し、再生成・中断再開・保存後の再読込・組み合わせ確認・版1〜4の出力を回帰検証する |
 
 ビルド・起動はDebug限定。自動検証はTestResults内の一時データと模擬LLMを使う。Release保存領域にはアクセスしない。新規保存には StudioStorage.DataDirectory と StudioStorage.ResolveDataFile を使用する。

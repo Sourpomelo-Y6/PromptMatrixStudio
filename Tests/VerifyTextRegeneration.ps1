@@ -187,8 +187,19 @@ try {
         Select-Source $plan 2 'employee'
     }
     $task = $model.GenerateNarrationReferenceBatchAsync($plans)
+    Send-Content (Receive-Prompt @('employee-adopted','Narration','guide-before') 'guide-after|employee-only') @{Narration='new-before-0'}
+    $pending = Next-Request
+    $model.StopGeneration.Execute($null)
+    Wait-ResponseTask $task
+    $pending.Response.Abort()
+    Assert ($model.Current.BeforeSpeech.Drafts[0].Text -eq 'new-before-0' -and $model.Current.BeforeSpeech.Drafts[1].Text -eq 'before-0-1' -and $model.Current.AfterSpeech.Drafts[0].Text -eq 'after-0-0') 'Stop both narration sides after one success'
+    $plans = $model.PreviewBatchReferences($true)
+    foreach ($plan in $plans) { $plan.Mode = 'Resume' }
+    Assert (($plans.ReplacementCount -join ',') -eq '2,3') 'Resume remaining narration slots only'
+    $task = $model.GenerateNarrationReferenceBatchAsync($plans)
     foreach ($kind in 'before','after') {
-        foreach ($i in 0..2) {
+        $start = if ($kind -eq 'before') { 1 } else { 0 }
+        foreach ($i in $start..2) {
             $other = if ($kind -eq 'before') { 'after' } else { 'before' }
             $ctx = Receive-Prompt @('employee-adopted','Narration',"guide-$kind") "before-0-|after-0-|guide-$other|employee-only"
             Send-Content $ctx @{Narration="new-$kind-$i"}
