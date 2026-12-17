@@ -1,0 +1,189 @@
+<UserControl x:Class="PromptMatrixStudio.Views.TextEditor"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    Background="#F1F5F8" Foreground="#213345" FontSize="14" UseLayoutRounding="True"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+    <UserControl.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="Margin" Value="3"/>
+        </Style>
+        <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="#08776E"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="BorderBrush" Value="#08776E"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Foreground" Value="#173548"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="MinHeight" Value="48"/>
+            <Setter Property="AcceptsReturn" Value="True"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="BorderBrush" Value="#BACAD5"/>
+            <Setter Property="Padding" Value="6"/>
+        </Style>
+        <Style TargetType="GroupBox">
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="BorderBrush" Value="#CBD9E2"/>
+            <Setter Property="Padding" Value="10"/>
+            <Setter Property="Margin" Value="4"/>
+        </Style>
+        <AlternationConverter x:Key="DraftNumbers">
+            <sys:String>候補 1</sys:String>
+            <sys:String>候補 2</sys:String>
+            <sys:String>候補 3</sys:String>
+        </AlternationConverter>
+        <DataTemplate x:Key="TextPatternEditor">
+            <GroupBox Header="文章パターン">
+                <StackPanel>
+                    <ItemsControl ItemsSource="{Binding Choices}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel Margin="0,4">
+                                    <CheckBox IsChecked="{Binding Selected}" Content="{Binding Number}" MinWidth="48"
+                                              VerticalAlignment="Center" AutomationProperties.Name="{Binding Number, StringFormat=パターン{0}を選択}"/>
+                                    <Button DockPanel.Dock="Right" Content="削除" VerticalAlignment="Center"
+                                            Command="{Binding DataContext.RemovePattern, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"/>
+                                    <TextBox Text="{Binding Pattern.Text, UpdateSourceTrigger=PropertyChanged}"
+                                             AutomationProperties.Name="{Binding Number, StringFormat=パターン{0}}"/>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Content="パターンを追加" Command="{Binding AddPattern}" HorizontalAlignment="Left"/>
+                    <WrapPanel Margin="0,8,0,0">
+                        <TextBlock Text="{Binding SelectionSummary}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <Button Style="{StaticResource Primary}" Content="選択した文章を採用" Command="{Binding Adopt}"/>
+                    </WrapPanel>
+                    <TextBlock Text="{Binding Reason}" Foreground="#934413" TextWrapping="Wrap"/>
+                </StackPanel>
+            </GroupBox>
+        </DataTemplate>
+        <DataTemplate x:Key="TextDraftEditor">
+            <GroupBox Header="生成候補">
+                <StackPanel>
+                    <ItemsControl ItemsSource="{Binding Drafts}" AlternationCount="3">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="0,4">
+                                    <ContentControl Margin="0,0,0,3" Content="{Binding (ItemsControl.AlternationIndex), RelativeSource={RelativeSource AncestorType=ContentPresenter}, Converter={StaticResource DraftNumbers}}"/>
+                                    <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="生成候補の本文"/>
+                                    <WrapPanel HorizontalAlignment="Right">
+                                        <Button Content="パターンに追加" CommandParameter="{Binding}"
+                                                Command="{Binding DataContext.CopyDraft, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/>
+                                        <Button Content="消去" CommandParameter="{Binding}"
+                                                Command="{Binding DataContext.ClearDraft, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Content="3案すべてパターンに追加" Command="{Binding CopyAll}" HorizontalAlignment="Right"/>
+                </StackPanel>
+            </GroupBox>
+        </DataTemplate>
+        <DataTemplate x:Key="TextAdoptionPanel">
+            <GroupBox Header="採用済みの文章" Background="#F0FAF7">
+                <StackPanel>
+                    <TextBlock Text="未採用" Foreground="DimGray">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Adopted.Length}" Value="0">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <ItemsControl ItemsSource="{Binding Adopted}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="2,4"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Content="採用を解除" Command="{Binding Release}" HorizontalAlignment="Right"/>
+                </StackPanel>
+            </GroupBox>
+        </DataTemplate>
+        <DataTemplate x:Key="TextBatchPanel">
+            <Expander Header="一括生成・再生成" AutomationProperties.Name="一括生成・再生成" Margin="0,8,0,0">
+                <StackPanel Margin="8,4">
+                    <TextBlock Text="{Binding BatchScope}" TextWrapping="Wrap"/>
+                    <WrapPanel>
+                        <Button Content="参考文と対象を事前確認" Click="Review"/>
+                        <Button Content="空欄を一括生成・再開" Command="{Binding Batch}"/>
+                        <Button Content="全セルを再生成" Click="Review" Tag="Regenerate"/>
+                        <Button Content="生成を中断" Command="{Binding Stop}"/>
+                    </WrapPanel>
+                </StackPanel>
+            </Expander>
+        </DataTemplate>
+        <DataTemplate x:Key="TextGenerationSettings">
+            <GroupBox Header="文章生成設定">
+                <StackPanel>
+                    <DockPanel>
+                        <TextBlock Text="モデル" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <Button DockPanel.Dock="Right" Content="一覧を取得" Command="{Binding Settings.RefreshTextModels}"/>
+                        <ComboBox ItemsSource="{Binding Settings.TextModels}" SelectedItem="{Binding Settings.TextModel, Mode=TwoWay}"
+                                  AutomationProperties.Name="生成モデル" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <TextBlock Text="{Binding Settings.ModelListMessage}" TextWrapping="Wrap"/>
+                    <TextBlock Text="追加プロンプト（このセルのみ）" Margin="0,8,0,4"/>
+                    <TextBox Text="{Binding Instruction, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="追加プロンプト"/>
+                    <Expander Header="{Binding Source.ReferenceSummary}" Margin="0,8">
+                        <ItemsControl ItemsSource="{Binding Source.References}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel>
+                                        <WrapPanel>
+                                            <TextBlock Text="{Binding Label}" VerticalAlignment="Center"/>
+                                            <Button Content="選択…" Click="ChooseReference"/>
+                                            <Button Content="解除" Command="{Binding Clear}"/>
+                                        </WrapPanel>
+                                        <TextBlock Text="{Binding Selected.Source}" Foreground="DimGray" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding Selected.Text}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Expander>
+                    <WrapPanel>
+                        <Button Style="{StaticResource Primary}" Content="このセルの空欄を生成" Command="{Binding Generate}" CommandParameter="{Binding GenerateParameter}"/>
+                        <Button Content="このセルを再生成" Command="{Binding Regenerate}" IsEnabled="{Binding CanRegenerate}"/>
+                    </WrapPanel>
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TextBatchPanel}"/>
+                </StackPanel>
+            </GroupBox>
+        </DataTemplate>
+    </UserControl.Resources>
+    <DockPanel>
+        <DockPanel DockPanel.Dock="Bottom" Margin="6">
+            <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="保存" Command="{Binding Save}"/>
+            <TextBlock Text="{Binding Message}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+        </DockPanel>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition/>
+                <ColumnDefinition/>
+            </Grid.ColumnDefinitions>
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TextGenerationSettings}"/>
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TextDraftEditor}"/>
+                </StackPanel>
+            </ScrollViewer>
+            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TextAdoptionPanel}"/>
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TextPatternEditor}"/>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </DockPanel>
+</UserControl>

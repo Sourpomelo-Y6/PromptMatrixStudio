@@ -29,23 +29,8 @@ namespace PromptMatrixStudio.Views
         private void ReviewPartnerBatch(ViewModels.TextBatchMode mode) => ReviewBatch("Partner", mode);
         private void ReviewNarrationBatch(ViewModels.TextBatchMode mode) => ReviewBatch("Narration", mode);
 
-        private async void ReviewBatch(string mode, ViewModels.TextBatchMode generationMode)
-        {
-            var model = (ViewModels.MainWindowModel)DataContext;
-            var previews = mode == "Partner" ? model.PartnerDialogue.PreviewBatchReferences()
-                : model.InteractionText.PreviewBatchReferences(mode == "Narration");
-            if (previews.Length == 0)
-            {
-                MessageBox.Show(this, "生成中の処理が終了してから、対象の人物と交流を選択してください。");
-                return;
-            }
-            foreach (var preview in previews) preview.Mode = generationMode;
-            var window = new BatchReferenceWindow(previews) { Owner = this };
-            if (window.ShowDialog() != true) return;
-            if (mode == "Partner") await model.PartnerDialogue.GenerateReferenceBatchAsync(previews[0]);
-            else if (mode == "Narration") await model.InteractionText.GenerateNarrationReferenceBatchAsync(previews);
-            else await model.InteractionText.GenerateReferenceBatchAsync(previews[0]);
-        }
+        private async void ReviewBatch(string mode, ViewModels.TextBatchMode generationMode) =>
+            await BatchReferenceWindow.ReviewAsync(this, (ViewModels.MainWindowModel)DataContext, mode, generationMode);
 
         private void CopyResponseDetails(object sender, RoutedEventArgs e)
         {

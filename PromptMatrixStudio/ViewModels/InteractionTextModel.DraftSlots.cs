@@ -31,6 +31,7 @@ namespace PromptMatrixStudio.ViewModels
             Draft = next;
             OnPropertyChanged(nameof(Draft));
             OnPropertyChanged(nameof(EmployeeDialogue));
+            OnPropertyChanged(nameof(Text));
             OnPropertyChanged(nameof(ImagePrompt));
             OnPropertyChanged(nameof(Status));
         }
@@ -42,6 +43,8 @@ namespace PromptMatrixStudio.ViewModels
             while (cell.TextDrafts.Count < index) cell.TextDrafts.Add(new SceneTextDraft());
             cell.TextDrafts.Add(draft);
         }
+
+        public string Text { get => EmployeeDialogue; set => EmployeeDialogue = value; }
 
         public string EmployeeDialogue
         {
@@ -56,6 +59,7 @@ namespace PromptMatrixStudio.ViewModels
                 }
                 var filled = Draft.HasEmployeeDialogue;
                 Draft.EmployeeDialogue = value;
+                OnPropertyChanged(nameof(Text));
                 if (filled == Draft.HasEmployeeDialogue) return;
                 OnPropertyChanged(nameof(Status));
                 countChanged();

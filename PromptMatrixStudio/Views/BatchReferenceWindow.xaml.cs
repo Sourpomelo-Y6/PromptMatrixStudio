@@ -6,6 +6,24 @@ namespace PromptMatrixStudio.Views
 {
     public partial class BatchReferenceWindow : Window
     {
+        internal static async System.Threading.Tasks.Task ReviewAsync(Window owner, MainWindowModel model,
+            string mode, TextBatchMode generationMode)
+        {
+            var previews = mode == "Partner" ? model.PartnerDialogue.PreviewBatchReferences()
+                : model.InteractionText.PreviewBatchReferences(mode == "Narration");
+            if (previews.Length == 0)
+            {
+                MessageBox.Show(owner, "生成中の処理が終了してから、対象の人物と交流を選択してください。");
+                return;
+            }
+            foreach (var preview in previews) preview.Mode = generationMode;
+            var window = new BatchReferenceWindow(previews) { Owner = owner };
+            if (window.ShowDialog() != true) return;
+            if (mode == "Partner") await model.PartnerDialogue.GenerateReferenceBatchAsync(previews[0]);
+            else if (mode == "Narration") await model.InteractionText.GenerateNarrationReferenceBatchAsync(previews);
+            else await model.InteractionText.GenerateReferenceBatchAsync(previews[0]);
+        }
+
         public BatchReferenceWindow(BatchReferencePreview[] previews)
         {
             InitializeComponent();
