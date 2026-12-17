@@ -32,7 +32,7 @@ namespace PromptMatrixGame
                 checks.Add(label);
             }
             void Play(string caption) { Click(caption); ReadResult(); }
-            void MatchThree() { for (var i = 0; i < 3; i++) Play("相手に合わせる（消費体力 1）"); }
+            void MatchThree() { for (var i = 0; i < 3; i++) Play("相手に合わせる"); }
             void ReceiveAndSeat() { Click("次の客を迎える"); Click("配席して開始"); }
 
             Click("参加者を選び直す");
@@ -67,24 +67,24 @@ namespace PromptMatrixGame
             Click("取消を確定");
             Check(!service.SeatOccupied && service.Sales == 1100 && service.CompletedCount == 2, "Cancellation preserves the totals");
             ReceiveAndSeat();
-            Play("相手に合わせる（消費体力 1）");
+            Play("相手に合わせる");
             Click("交流を終える");
             Check(service.Pending.End == NormalPlayEnd.Manual && service.Pending.Satisfaction == 55 && service.Pending.Fee == 500, "One-action manual end charges 500");
             Click("精算する");
 
             ReceiveAndSeat();
-            Play("激しく動かす（消費体力 2）");
+            Play("激しく動かす");
             var path = session.ResultImagePath;
             var bytes = File.ReadAllBytes(path);
             try
             {
                 File.WriteAllBytes(path, new byte[] { 1, 2, 3 });
-                Click("激しく動かす（消費体力 2）");
+                Click("激しく動かす");
                 Check(session.TurnCount == 1 && service.Phase == ServicePhase.Serving, "Failed action remains outside checkout history");
             }
             finally { File.WriteAllBytes(path, bytes); }
-            Play("激しく動かす（消費体力 2）");
-            Play("相手に合わせる（消費体力 1）");
+            Play("激しく動かす");
+            Play("相手に合わせる");
             Check(service.Pending.NormalCount == 1 && service.Pending.ConfusedCount == 2 && service.Pending.End == NormalPlayEnd.Stamina
                 && service.Pending.Satisfaction == 30 && service.Pending.Fee == 400, "Stamina end takes priority and uses only committed actions");
             Click("精算する");

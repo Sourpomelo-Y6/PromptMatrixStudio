@@ -39,7 +39,7 @@ namespace PromptMatrixGame
             {
                 for (var i = 0; i < 3; i++)
                 {
-                    Click("相手に合わせる（消費体力 1）");
+                    Click("相手に合わせる");
                     ReadResult();
                 }
             }
@@ -156,9 +156,28 @@ namespace PromptMatrixGame
                     for (int n = 1; n <= 3; n++)
                     {
                         bool intense = stage == "v4-art" && n == 2 && session.AvailableActions.Any(a => a.id == "move_intensely");
-                        int remaining = session.RemainingStamina - (intense ? 2 : 1);
-                        Click(intense ? "激しく動かす（消費体力 2）" : "相手に合わせる（消費体力 1）");
+                        int staminaBefore = session.RemainingStamina;
+                        int remaining = staminaBefore - (intense ? 2 : 1);
+                        if (stage == "v4-art")
+                        {
+                            var action = exchangeView.Find("Controls/DemoAction:" + (intense ? "move_intensely" : "match_partner"));
+                            var pointer = new PointerEventData(EventSystem.current);
+                            ExecuteEvents.Execute(action.gameObject, pointer, ExecuteEvents.pointerEnterHandler);
+                            Check(action.Find("Cost").GetComponent<Text>().text == "消費体力 " + (staminaBefore - remaining)
+                                && session.RemainingStamina == staminaBefore && session.TurnCount == n - 1
+                                && action.GetComponent<StorePlaque>().color == Pine, "Hover shows cost without spending");
+                            Canvas.ForceUpdateCanvases();
+                            Snap("hover" + n);
+                            ExecuteEvents.Execute(action.gameObject, pointer, ExecuteEvents.pointerExitHandler);
+                        }
+                        Click(intense ? "激しく動かす" : "相手に合わせる");
                         Check(session.CanContinue && session.TurnCount == n && session.RemainingStamina == remaining, "Turn " + n);
+                        var controls = exchangeView.Find("Controls");
+                        Check(controls.Find("StaminaChange").GetComponent<Text>().text == $"{staminaBefore}  →  {remaining}"
+                            && controls.Find("TurnChange").GetComponent<Text>().text == $"{n - 1}  →  {n}"
+                            && controls.Find("Reaction/Name").GetComponent<Text>().text == session.ReactionName
+                            && controls.Find("DemoAction:match_partner") == null
+                            && (controls.Find("Reason") != null) == (n == 3), "Result changes and end reason " + n);
                         RoundTrip("turn" + n, n != 2);
                         if (n == 1) Snap("exchange");
                         if (stage == "v4-art" && hasNextPage)
@@ -267,7 +286,7 @@ namespace PromptMatrixGame
                     ReadResult();
                     secondAction.onClick.Invoke();
                     Check(session.TurnCount == 2 && session.State == PlayState.Playing, "Stale action ignored");
-                    Click("相手に合わせる（消費体力 1）");
+                    Click("相手に合わせる");
                     Check(session.TurnCount == 3 && session.ResultLines.Count() == 4, "Final independent lines");
                     break;
                 case "v4-checkout":

@@ -1,4 +1,4 @@
-using System;
+using UnityEngine.EventSystems;
 using PromptMatrixGame.Rules;
 using UnityEngine;
 using UnityEngine.UI;
@@ -24,8 +24,9 @@ namespace PromptMatrixGame
             Fill(Area(root, "Trim", 0, .073f, 1, .836f), Brass);
             var scene = Area(root, "Scene", .005f, .08f, .71f, .614f);
             RenderSceneArt(scene);
-            RenderConversation(Area(root, "Message", .005f, .697f, .71f, .205f));
-            RenderServiceControls(Area(root, "Controls", .72f, .08f, .276f, .822f));
+            var controls = Area(root, "Controls", .72f, .08f, .276f, .822f);
+            RenderServiceControls(controls);
+            RenderConversation(Area(root, "Message", .005f, .697f, .71f, .205f), controls);
 
             Sign(Area(root, "Return", .025f, .919f, .18f, .07f), "店内へ戻る", Paper, () => viewingStore = true);
             var status = service.SaveError ?? (session.Independent ? "自動保存済み" : "精算・取消時に自動保存");
@@ -38,37 +39,85 @@ namespace PromptMatrixGame
             Fill(panel, Paper);
             var play = session;
             var owner = service;
-            void Advance(Func<DemoSession, bool> operation) => owner.Advance(play, operation);
-            Caption(Area(panel, "Employee", .06f, .035f, .88f, .08f), "◇　" + play.Employee.name + "　◇", 28, Pine, true);
-            Caption(Area(panel, "Stamina", .045f, .14f, .39f, .06f), VisitStamina, 20, Ink, true);
-            var track = Area(panel, "Gauge", .45f, .16f, .48f, .023f);
+            var cream = new Color32(250, 232, 195, 255);
+            Color amber = new Color32(175, 78, 9, 255);
+            Color danger = new Color32(165, 45, 34, 255);
+            Color gauge = play.RemainingStamina <= 1 ? danger : play.RemainingStamina <= 3 ? amber : Pine;
+            Color reaction = play.ResultCell?.reaction_id == NormalPlayRules.Confused ? amber : Pine;
+            void Badge(RectTransform r)
+            {
+                Fill(r, reaction);
+                Caption(Area(r, "Name", .05f, 0, .90f, 1), play.ReactionName, 22, Paper, true);
+            }
+            foreach (float x in new[] { .075f, .71f })
+                Fill(Area(panel, "Rule", x, .067f, .215f, .003f), Brass);
+            Caption(Area(panel, "Employee", .29f, .016f, .42f, .1f), play.Employee.name, 34, Pine, true);
+            Caption(Area(panel, "Stamina", .04f, .122f, .36f, .065f), VisitStamina, 23, gauge, true);
+            var track = Area(panel, "Gauge", .415f, .14f, .51f, .029f);
             Fill(track, new Color32(220, 204, 170, 255));
-            Fill(Area(track, "Value", 0, 0, (float)play.RemainingStamina / NormalPlayRules.DefaultStamina, 1),
-                play.RemainingStamina > 3 ? Pine : new Color32(198, 100, 18, 255));
-            Caption(Area(panel, "Affinity", .06f, .217f, .88f, .065f), "好み一致　" + play.MatchingFeatures, 18, Ink);
-            Caption(Area(panel, "Reaction", .06f, .29f, .88f, .06f),
-                play.Image == null ? "交流開始" : "最新反応　" + play.ReactionName, 21, Pine, true);
-            Fill(Area(panel, "Divider", .07f, .38f, .86f, .003f), Brass);
+            Fill(Area(track, "Value", 0, 0, (float)play.RemainingStamina / NormalPlayRules.DefaultStamina, 1), gauge);
+            Caption(Area(panel, "AffinityLabel", .04f, .20f, .36f, .065f), "好み一致", 21, Ink, true);
+            Caption(Area(panel, "Affinity", .415f, .193f, .53f, .078f), play.MatchingFeatures, 21, Ink).alignment = TextAnchor.MiddleLeft;
+            if (play.ResultCell != null)
+            {
+                Caption(Area(panel, "ReactionLabel", .04f, .274f, .36f, .065f), "最新反応", 21, Ink, true);
+                Badge(Area(panel, "Reaction", .415f, .275f, .29f, .061f));
+            }
+            else Caption(Area(panel, "Opening", .06f, .274f, .88f, .065f), "最初の行動を選んでください", 20, Pine);
+            Fill(Area(panel, "Divider", .07f, .365f, .86f, .003f), Brass);
+            Caption(Area(panel, "Heading", .06f, .384f, .88f, .086f), play.CanContinue ? "今回の結果" : "行動を選択", 29, Ink, true);
             if (play.CanContinue)
             {
-                Caption(Area(panel, "Heading", .06f, .414f, .88f, .07f), "今回の結果", 25, Ink, true);
-                Sign(Area(panel, "Result", .065f, .515f, .87f, .19f),
-                    play.ActionName + "\n↓\n" + play.ReactionName, new Color32(248, 229, 183, 255));
-                Caption(Area(panel, "Progress", .06f, .73f, .88f, .073f),
-                    play.EndReason == "" ? VisitTurns : play.EndReason, 20, Ink);
-                Caption(Area(panel, "Hint", .04f, .83f, .92f, .13f), "本文クリックで進む", 19, Pine);
+                var card = Area(panel, "Result", .06f, .475f, .88f, .192f);
+                card.gameObject.AddComponent<StorePlaque>().color = cream;
+                Caption(Area(card, "Action", .05f, .07f, .90f, .34f), play.ActionName, 28, Pine, true);
+                Caption(Area(card, "Arrow", .35f, .395f, .30f, .21f), "↓", 21, Ink);
+                Badge(Area(card, "Reaction", .32f, .61f, .36f, .29f));
+                int previous = play.TurnCount - 1;
+                int before = previous == 0 ? NormalPlayRules.DefaultStamina : play.NormalPlayHistory[previous - 1].Stamina;
+                void Change(string key, string label, float y, int from, int to, Color color)
+                {
+                    Caption(Area(panel, key + "Label", .09f, y, .34f, .06f), label, 21, Ink, true);
+                    Caption(Area(panel, key, .44f, y, .46f, .06f), $"{from}  →  {to}", 25, color, true);
+                }
+                Change("StaminaChange", "体力", .675f, before, play.RemainingStamina, gauge);
+                Fill(Area(panel, "Line", .09f, .736f, .82f, .002f), Brass);
+                Change("TurnChange", "手数", .737f, previous, play.TurnCount, Pine);
+                if (play.EndReason != "")
+                    Caption(Area(panel, "Reason", .04f, .80f, .92f, .055f), play.EndReason + "で交流終了", 20, danger, true);
                 return;
             }
 
-            Caption(Area(panel, "Heading", .06f, .414f, .88f, .07f), "行動を選択", 25, Ink, true);
             int index = 0;
             foreach (var action in play.AvailableActions)
             {
-                var r = Area(panel, "DemoAction:" + action.id, .06f, .51f + index++ * .155f, .88f, .135f);
-                Sign(r, $"{action.name}（消費体力 {NormalPlayRules.StaminaCost(action.id)}）",
-                    new Color32(250, 232, 195, 255), () => Advance(s => s.Play(action.id)));
+                var r = Area(panel, "DemoAction:" + action.id, .06f, .48f + index++ * .165f, .88f, .148f);
+                Sign(r, action.name, cream, () => owner.Advance(play, s => s.Play(action.id)));
+                var name = r.GetComponentInChildren<Text>();
+                name.rectTransform.anchorMin = new Vector2(.04f, .42f);
+                name.rectTransform.anchorMax = new Vector2(.96f, .90f);
+                name.resizeTextMaxSize = name.fontSize = 29;
+                var cost = Caption(Area(r, "Cost", .05f, .565f, .90f, .31f),
+                    $"消費体力 {NormalPlayRules.StaminaCost(action.id)}", 21, Pine);
+                var trigger = r.gameObject.AddComponent<EventTrigger>();
+                void Highlight(EventTriggerType type, bool active)
+                {
+                    var entry = new EventTrigger.Entry { eventID = type };
+                    entry.callback.AddListener(_ =>
+                    {
+                        r.GetComponent<StorePlaque>().color = active ? Pine : cream;
+                        name.color = cost.color = active ? Paper : Pine;
+                    });
+                    trigger.triggers.Add(entry);
+                }
+                Highlight(EventTriggerType.PointerEnter, true);
+                Highlight(EventTriggerType.PointerExit, false);
             }
-            Sign(Area(panel, "End", .11f, .86f, .78f, .093f), "交流を終える", Paper, () => Advance(s => s.Finish()));
+            if (play.MissingCells != "")
+                Caption(Area(panel, "Missing", .07f, .655f, .86f, .13f), "素材未収録のため選択不可\n" + play.MissingCells, 19, Ink);
+            Fill(Area(panel, "Divider", .11f, .835f, .78f, .002f), Brass);
+            Sign(Area(panel, "End", .09f, .869f, .82f, .094f), "交流を終える", Paper,
+                () => owner.Advance(play, s => s.Finish()));
         }
 
         private int messagePage;
@@ -99,7 +148,7 @@ namespace PromptMatrixGame
             return pages.ToArray();
         }
 
-        private void RenderConversation(RectTransform panel)
+        private void RenderConversation(RectTransform panel, RectTransform controls)
         {
             Fill(panel, Paper);
             var play = session;
@@ -125,12 +174,13 @@ namespace PromptMatrixGame
             {
                 Caption(Area(panel, "Page", .81f, .12f, .18f, .24f),
                     $"{messagePage + 1} / {pages.Length}", 20, Pine, true);
-                var next = Area(panel, "Next", .815f, .51f, .17f, .38f);
+                var next = Area(controls, "Next", .065f, .867f, .87f, .112f);
                 Sign(next, hasNextPage ? "次へ" : ReadCaption, Pine, () =>
                 {
                     if (hasNextPage) messagePage++;
                     else owner.Advance(play, s => s.AdvanceResult());
                 });
+                Caption(Area(panel, "Hint", .79f, .44f, .20f, .36f), "クリックで進む", 17, Pine);
                 var body = panel.gameObject.AddComponent<Button>();
                 body.transition = Selectable.Transition.None;
                 body.onClick.AddListener(() => next.GetComponent<Button>().onClick.Invoke());
