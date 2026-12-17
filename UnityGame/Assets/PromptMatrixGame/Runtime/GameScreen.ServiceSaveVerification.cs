@@ -44,6 +44,13 @@ namespace PromptMatrixGame
             Click("1席営業へ");
             switch (stage)
             {
+                case "v4-floor":
+                    Check(floorView != null && service.Phase == ServicePhase.Waiting, "Store floor opened");
+                    Check(floorView.Find("Map/Seat04") != null && !service.SeatOccupied, "Four tables and one vacant seat");
+                    Capture(Path.ChangeExtension(reportPath, "png"), Screen.width, Screen.height);
+                    Click("次の客を迎える");
+                    Check(service.Phase == ServicePhase.Seating && floorView == null, "Reception opens existing seating screen");
+                    break;
                 case "v4-seat":
                     Check(session.Guests.Length == 2 && service.Phase == ServicePhase.Waiting, "Only customers enter service");
                     Click("次の客を迎える");

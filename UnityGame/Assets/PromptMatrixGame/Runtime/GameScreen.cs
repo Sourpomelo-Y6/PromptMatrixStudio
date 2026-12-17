@@ -45,6 +45,7 @@ namespace PromptMatrixGame
             else serviceSaveRoot = Path.Combine(Application.persistentDataPath, "Debug", "SingleSeatService");
             if (!string.IsNullOrEmpty(saveVerification))
             {
+                if (saveVerification == "v4-floor") yield return null;
                 try
                 {
                     Refresh();
@@ -262,6 +263,12 @@ namespace PromptMatrixGame
 
         private void Refresh()
         {
+            if (floorView != null)
+            {
+                floorView.gameObject.SetActive(false);
+                Destroy(floorView.gameObject);
+                floorView = null;
+            }
             Clear(choices); Clear(result);
             loadButton.interactable = !serviceMode || service.CanLeave;
             if (preview.HasPackage && !session.HasPackage)
@@ -293,6 +300,11 @@ namespace PromptMatrixGame
                 }
                 if (service.Phase != ServicePhase.Serving)
                 {
+                    if (service.Phase == ServicePhase.Waiting && service.SaveError == null && serviceLoadError == null)
+                    {
+                        RenderFloor();
+                        return;
+                    }
                     RenderService();
                     return;
                 }
@@ -571,18 +583,18 @@ namespace PromptMatrixGame
             File.WriteAllText(PackageReader.Resolve(reportPath), JsonUtility.ToJson(new UIReport { allPassed = true, checks = checks.ToArray() }, true));
         }
 
-        private void Capture(string path)
+        private void Capture(string path, int width = 1400, int height = 900)
         {
             if (string.IsNullOrWhiteSpace(path)) return;
             // Render the same camera and Canvas to a target even when the native window is hidden.
             Canvas.ForceUpdateCanvases();
             var previous = cameraView.targetTexture; var active = RenderTexture.active;
-            var target = new RenderTexture(1400, 900, 24);
-            var image = new Texture2D(1400, 900, TextureFormat.RGB24, false);
+            var target = new RenderTexture(width, height, 24);
+            var image = new Texture2D(width, height, TextureFormat.RGB24, false);
             try
             {
                 cameraView.targetTexture = target; cameraView.Render(); RenderTexture.active = target;
-                image.ReadPixels(new Rect(0, 0, 1400, 900), 0, 0); image.Apply();
+                image.ReadPixels(new Rect(0, 0, width, height), 0, 0); image.Apply();
                 File.WriteAllBytes(PackageReader.Resolve(path), ImageConversion.EncodeToPNG(image));
             }
             finally { cameraView.targetTexture = previous; RenderTexture.active = active; target.Release(); Destroy(target); Destroy(image); }
