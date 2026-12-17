@@ -3,11 +3,16 @@
     <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF"/>
     <SolidColorBrush x:Key="ControlBrush" Color="#FFFFFF"/>
     <SolidColorBrush x:Key="TextBrush" Color="#20242B"/>
-    <SolidColorBrush x:Key="MutedBrush" Color="#687382"/>
+    <SolidColorBrush x:Key="MutedBrush" Color="#566477"/>
     <SolidColorBrush x:Key="BorderBrush" Color="#ADB7C4"/>
     <SolidColorBrush x:Key="HoverBrush" Color="#E7EDF5"/>
     <SolidColorBrush x:Key="SelectedBrush" Color="#D8E8FC"/>
     <SolidColorBrush x:Key="AccentBrush" Color="#2463A6"/>
     <SolidColorBrush x:Key="DisabledBrush" Color="#E8EBEF"/>
-    <SolidColorBrush x:Key="DisabledTextBrush" Color="#737D89"/>
+    <SolidColorBrush x:Key="DisabledTextBrush" Color="#586473"/>
+    <SolidColorBrush x:Key="AdoptedBrush" Color="#F0FAF7"/>
+    <SolidColorBrush x:Key="SuccessBrush" Color="#086B62"/>
+    <SolidColorBrush x:Key="WarningBrush" Color="#934413"/>
+    <SolidColorBrush x:Key="PrimaryBrush" Color="#08776E"/>
+    <SolidColorBrush x:Key="PrimaryTextBrush" Color="#FFFFFF"/>
 </ResourceDictionary>

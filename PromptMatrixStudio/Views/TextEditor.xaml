@@ -1,6 +1,6 @@
 <UserControl x:Class="PromptMatrixStudio.Views.TextEditor"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    Background="#F1F5F8" Foreground="#213345" FontSize="14" UseLayoutRounding="True"
+    Background="{DynamicResource WindowBrush}" Foreground="{DynamicResource TextBrush}" FontSize="14" UseLayoutRounding="True"
     xmlns:local="clr-namespace:PromptMatrixStudio.Views"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:sys="clr-namespace:System;assembly=mscorlib">
@@ -16,30 +16,31 @@
                 </DockPanel>
             </Expander>
         </DataTemplate>
-        <Style TargetType="Button">
+        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Padding" Value="10,5"/>
             <Setter Property="Margin" Value="3"/>
         </Style>
         <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Background" Value="#08776E"/>
-            <Setter Property="Foreground" Value="White"/>
-            <Setter Property="BorderBrush" Value="#08776E"/>
+            <Setter Property="Background" Value="{DynamicResource PrimaryBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/>
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Foreground" Value="#173548"/>
+                    <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Foreground" Value="{DynamicResource DisabledTextBrush}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
                 </Trigger>
             </Style.Triggers>
         </Style>
-        <Style TargetType="TextBox">
+        <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
             <Setter Property="MinHeight" Value="48"/>
             <Setter Property="AcceptsReturn" Value="True"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
-            <Setter Property="BorderBrush" Value="#BACAD5"/>
             <Setter Property="Padding" Value="6"/>
         </Style>
-        <Style TargetType="GroupBox">
-            <Setter Property="Background" Value="White"/>
-            <Setter Property="BorderBrush" Value="#CBD9E2"/>
+        <Style TargetType="GroupBox" BasedOn="{StaticResource {x:Type GroupBox}}">
             <Setter Property="Padding" Value="10"/>
             <Setter Property="Margin" Value="4"/>
         </Style>
@@ -70,7 +71,7 @@
                         <TextBlock Text="{Binding SelectionSummary}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                         <local:ConfirmButton Style="{StaticResource Primary}" Prompt="表示画像と選択したセリフを採用して保存しますか？ 以前の採用内容は置き換わります。" Content="{Binding AdoptLabel}" Command="{Binding Adopt}"/>
                     </WrapPanel>
-                    <TextBlock Text="{Binding Reason}" Foreground="#934413" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding Reason}" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap"/>
                 </StackPanel>
             </GroupBox>
         </DataTemplate>
@@ -89,7 +90,7 @@
                             <DataTemplate>
                                 <StackPanel Margin="0,4">
                                     <DockPanel Margin="0,0,0,3">
-                                        <TextBlock DockPanel.Dock="Right" Foreground="DimGray" Text="{Binding Status}"/>
+                                        <TextBlock DockPanel.Dock="Right" Foreground="{DynamicResource MutedBrush}" Text="{Binding Status}"/>
                                         <ContentControl Content="{Binding (ItemsControl.AlternationIndex), RelativeSource={RelativeSource AncestorType=ContentPresenter}, Converter={StaticResource DraftNumbers}}"/>
                                     </DockPanel>
                                     <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="生成候補の本文"/>
@@ -126,11 +127,11 @@
             </GroupBox>
         </DataTemplate>
         <DataTemplate x:Key="TextAdoptionPanel">
-            <GroupBox Header="採用済みの文章" Background="#F0FAF7">
+            <GroupBox Header="採用済みの文章" Background="{DynamicResource AdoptedBrush}">
                 <StackPanel>
-                    <TextBlock Text="未採用" Foreground="DimGray">
+                    <TextBlock Text="未採用" Foreground="{DynamicResource MutedBrush}">
                         <TextBlock.Style>
-                            <Style TargetType="TextBlock">
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
                                 <Setter Property="Visibility" Value="Collapsed"/>
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding Adopted.Length}" Value="0">
@@ -180,7 +181,7 @@
                     </DockPanel>
                     <TextBlock Text="{Binding Settings.ModelListMessage}" TextWrapping="Wrap">
                         <TextBlock.Style>
-                            <Style TargetType="TextBlock">
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
                                 <Style.Triggers>
                                     <Trigger Property="Text" Value="">
                                         <Setter Property="Visibility" Value="Collapsed"/>
@@ -201,7 +202,7 @@
                                             <Button Content="選択…" Click="ChooseReference" AutomationProperties.Name="{Binding Label}"/>
                                             <Button Content="解除" Command="{Binding Clear}"/>
                                         </WrapPanel>
-                                        <TextBlock Text="{Binding Selected.Source}" Foreground="DimGray" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding Selected.Source}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
                                         <TextBlock Text="{Binding Selected.Text}" TextWrapping="Wrap"/>
                                     </StackPanel>
                                 </DataTemplate>
@@ -248,7 +249,7 @@
                                        AutomationProperties.Name="生成画像一覧で選択した参照画像"/>
                                 <StackPanel>
                                     <TextBlock Text="画像は「生成画像一覧」で選択します。採用すると表示画像とチェックした文章の組を保存します。" TextWrapping="Wrap"/>
-                                    <TextBlock Text="{Binding Gallery.SelectedCandidate.AdoptionLabel}" Foreground="#08776E"/>
+                                    <TextBlock Text="{Binding Gallery.SelectedCandidate.AdoptionLabel}" Foreground="{DynamicResource SuccessBrush}"/>
                                     <TextBlock Text="{Binding Gallery.PreviewMessage}" TextWrapping="Wrap"/>
                                     <TextBlock Text="版1～3の出力には各案の発言後の描写も必要です。" TextWrapping="Wrap"/>
                                 </StackPanel>

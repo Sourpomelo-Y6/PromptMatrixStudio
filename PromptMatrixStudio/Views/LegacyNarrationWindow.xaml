@@ -1,4 +1,5 @@
 <Window x:Class="PromptMatrixStudio.Views.LegacyNarrationWindow"
+        Style="{DynamicResource {x:Type Window}}"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="旧版の発言後の描写を編集（版1～3）" Width="640" Height="620" WindowStartupLocation="CenterOwner">

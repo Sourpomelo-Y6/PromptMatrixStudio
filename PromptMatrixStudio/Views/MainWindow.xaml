@@ -1,5 +1,6 @@
 <Window xmlns:views="clr-namespace:PromptMatrixStudio.Views"
         x:Class="PromptMatrixStudio.Views.MainWindow"
+        Style="{DynamicResource {x:Type Window}}"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="PromptMatrixStudio" Height="900" Width="1500" MinHeight="500" MinWidth="800">
@@ -21,7 +22,7 @@
                                 <StackPanel>
                                     <TextBlock Text="場面に合わせる文章" FontWeight="SemiBold" Margin="0,10,0,2">
                                         <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
                                                 <Setter Property="Visibility" Value="Collapsed"/>
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding (ItemsControl.AlternationIndex), RelativeSource={RelativeSource AncestorType=ContentPresenter}}" Value="2">
@@ -36,7 +37,7 @@
                                         <Button Content="選択…" Click="ChooseReference" Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Padding="10,4" AutomationProperties.Name="{Binding Label}"/>
                                         <Button Content="解除" Command="{Binding Clear}" Padding="10,4" Margin="6,0,12,0"/>
                                         <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Selected.Source, FallbackValue=未選択}" TextWrapping="Wrap" Foreground="DimGray"/>
+                                            <TextBlock Text="{Binding Selected.Source, FallbackValue=未選択}" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
                                             <TextBlock Text="{Binding Selected.Text}" TextWrapping="Wrap"/>
                                         </StackPanel>
                                     </DockPanel>
@@ -69,7 +70,7 @@
                             <DockPanel Margin="4,2">
                                 <Button DockPanel.Dock="Right" Content="失敗した応答を確認" Click="OpenGenerationFailure" Padding="10,4" Margin="8,0,0,0">
                                     <Button.Style>
-                                        <Style TargetType="Button">
+                                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding Failed}" Value="False">
                                                     <Setter Property="Visibility" Value="Collapsed"/>
@@ -89,7 +90,7 @@
             <StackPanel Width="76" VerticalAlignment="Center">
                 <TextBlock FontWeight="SemiBold">
                     <TextBlock.Style>
-                        <Style TargetType="TextBlock">
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
                             <Setter Property="Text" Value="第1案"/>
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding (ItemsControl.AlternationIndex), RelativeSource={RelativeSource AncestorType=ContentPresenter, AncestorLevel=2}}" Value="1">
@@ -134,7 +135,7 @@
                                           SelectedValuePath="Key" SelectedValue="{Binding SelectedCharacter.StudioRole, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                           Margin="0,4,0,16" AutomationProperties.Name="キャラクターの種類">
                                     <ComboBox.ItemContainerStyle>
-                                        <Style TargetType="ComboBoxItem">
+                                        <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding Key}" Value="customer_or_player">
                                                     <Setter Property="IsEnabled" Value="False"/>
@@ -330,7 +331,7 @@
                         <TextBlock Text="{Binding SelectedCharacter.Name}" VerticalAlignment="Center" Margin="0,0,16,0"/>
                         <TextBlock Text="{Binding InteractionList.SelectedInteraction.Name}" VerticalAlignment="Center" Margin="0,0,16,0"/>
                         <TextBlock Text="{Binding Matrix.SelectedCell.Label}" VerticalAlignment="Center"/>
-                        <TextBlock Text="（対象の変更は交流Matrixから）" VerticalAlignment="Center" Foreground="DimGray"/>
+                        <TextBlock Text="（対象の変更は交流Matrixから）" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
                     </WrapPanel>
                     <Grid>
                         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -371,7 +372,7 @@
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Margin="0,0,8,0">
                                             <TextBlock.Style>
-                                                <Style TargetType="TextBlock">
+                                                <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
                                                     <Setter Property="Text" Value="お客"/>
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding PartnerRole}" Value="player">
@@ -418,7 +419,7 @@
                                 <TextBox Text="{Binding TextInstruction, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap"
                                          AcceptsReturn="True" MinHeight="44" Margin="0,4,0,8" AutomationProperties.Name="相手のセリフへの追加指示">
                                     <TextBox.Style>
-                                        <Style TargetType="TextBox">
+                                        <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding}" Value="{x:Null}">
                                                     <Setter Property="IsEnabled" Value="False"/>
@@ -502,7 +503,7 @@
                         <ComboBox ItemsSource="{Binding Characters}" SelectedItem="{Binding SelectedCharacter}" DisplayMemberPath="Name"
                                   Width="200" Margin="8,0,16,0" AutomationProperties.Name="語りの従業員">
                             <ComboBox.ItemContainerStyle>
-                                <Style TargetType="ComboBoxItem">
+                                <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding CharacterType}" Value="customer_or_player">
                                             <Setter Property="IsEnabled" Value="False"/>
@@ -553,7 +554,7 @@
                     </DockPanel>
                     <TextBlock DockPanel.Dock="Top" Text="従業員と交流、行動・反応を選択してください。">
                         <TextBlock.Style>
-                            <Style TargetType="TextBlock">
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
                                 <Setter Property="Visibility" Value="Collapsed"/>
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding InteractionText.NarrationEditors.Length}" Value="0">
@@ -923,7 +924,7 @@
                                                               IsEnabled="{Binding HasText}" Width="84" AutomationProperties.Name="{Binding Label}"/>
                                                     <CheckBox Content="表示" AutomationProperties.Name="{Binding Label, StringFormat={}{0}を表示}" IsChecked="{Binding Show}" IsEnabled="{Binding HasText}" Margin="12,0" VerticalAlignment="Center">
                                                         <CheckBox.Style>
-                                                            <Style TargetType="CheckBox">
+                                                            <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
                                                                 <Setter Property="Visibility" Value="Collapsed"/>
                                                                 <Style.Triggers>
                                                                     <DataTrigger Binding="{Binding IsNarration}" Value="True">
@@ -1016,7 +1017,7 @@
                                     <DockPanel Margin="0,3">
                                         <Button DockPanel.Dock="Right" Content="旧版の発言後の描写を編集" Click="EditLegacyNarration" Padding="8,4" Margin="8,0,0,0" VerticalAlignment="Center">
                                             <Button.Style>
-                                                <Style TargetType="Button">
+                                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                                                     <Setter Property="Visibility" Value="Collapsed"/>
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding CanEditNarration}" Value="True">

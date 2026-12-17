@@ -1,4 +1,5 @@
 <Window x:Class="PromptMatrixStudio.Views.BatchReferenceWindow"
+        Style="{DynamicResource {x:Type Window}}"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="一括生成の参考文と対象を確認" Width="1040" Height="760" MinWidth="720" MinHeight="550"
@@ -36,7 +37,7 @@
                             <TextBlock Text="{Binding Warning}" TextWrapping="Wrap" FontWeight="SemiBold"/>
                             <CheckBox Content="変更後の参考文設定を確認しました" IsChecked="{Binding Confirmed}">
                                 <CheckBox.Style>
-                                    <Style TargetType="CheckBox">
+                                    <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
                                         <Setter Property="Visibility" Value="Collapsed"/>
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding NeedsConfirmation}" Value="True">

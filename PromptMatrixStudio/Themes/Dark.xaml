@@ -10,4 +10,9 @@
     <SolidColorBrush x:Key="AccentBrush" Color="#8FC4FF"/>
     <SolidColorBrush x:Key="DisabledBrush" Color="#2A3039"/>
     <SolidColorBrush x:Key="DisabledTextBrush" Color="#9BA6B6"/>
+    <SolidColorBrush x:Key="AdoptedBrush" Color="#203E3C"/>
+    <SolidColorBrush x:Key="SuccessBrush" Color="#77E0CD"/>
+    <SolidColorBrush x:Key="WarningBrush" Color="#FFBE83"/>
+    <SolidColorBrush x:Key="PrimaryBrush" Color="#116D65"/>
+    <SolidColorBrush x:Key="PrimaryTextBrush" Color="#FFFFFF"/>
 </ResourceDictionary>
