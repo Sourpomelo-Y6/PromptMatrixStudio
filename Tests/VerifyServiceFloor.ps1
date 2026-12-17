@@ -1,5 +1,5 @@
 # Run after VerifyUnityGame.ps1 with the ID of its TestResults/UnityVerification-* folder.
-param([Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{32}$')][string]$RunId)
+param([Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{32}$')][string]$RunId, [switch]$Exchange)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $base = Join-Path $repo "TestResults/UnityVerification-$RunId"
@@ -47,14 +47,46 @@ foreach ($row in $data.partner_dialogues) { $row.lines[0].ja = 'この動きに�
 foreach ($row in $data.narrations) {
     $row.lines[0].ja = if ($row.position -eq 'before') { 'カウンター越しに手を上げた。' } else { '二人の手がゆっくりと動いた。' }
 }
+# Stage 7-C uses two actions and repeated cells. Keep the original floor cases unchanged.
+if ($Exchange) {
+    $type = $data.interaction_types[0]
+    $type.actions += @{id='move_intensely';name='激しく動かす'}
+    $data.scenes[0].variants[1].dialogue.ja = '今度はうまく合わせられましたね。'
+    $after = $data.narrations | Where-Object position -eq 'after'
+    $after.lines[1].ja = '花音はほっとして、手をゆっくり下ろした。'
+    foreach ($reaction in 'normal','confused') {
+        $file = "move-intensely-$reaction.png"
+        Copy-Item (Join-Path $repo "Docs/MaterialComparison/NormalPlay/$file") (Join-Path $demo "images/$file") -Force
+    }
+    foreach ($scene in @($data.scenes | Where-Object interaction_type_id -eq $type.interaction_type_id)) {
+        $cell = @{character_id=$scene.character_id;interaction_type_id=$type.interaction_type_id
+                  action_id='move_intensely';reaction_id=$scene.reaction_id}
+        $data.scope.cells += $cell
+        $variants = ($scene | ConvertTo-Json -Depth 20 | ConvertFrom-Json).variants
+        foreach ($variant in $variants) {
+            $variant.id = [guid]::NewGuid().ToString('N')
+            if ($scene.reaction_id -in 'normal','confused') {
+                $variant.image = "images/move-intensely-$($scene.reaction_id).png"
+                if ($variant -ne $variants[0]) { continue }
+                $variant.dialogue.ja = if ($scene.reaction_id -eq 'normal') { 'このくらいの速さですね。' } else { 'えっ、もう少しゆっくりお願いできますか？' }
+            }
+        }
+        $data.scenes += $cell + @{variants=$variants}
+        if ($scene.reaction_id -eq 'confused') {
+            $data.narrations += $cell + @{position='after';lines=@(@{ja='花音は動きに追いつけず、指先を止めた。'})}
+        }
+    }
+}
 $data | ConvertTo-Json -Depth 40 | Set-Content $manifest -Encoding utf8NoBOM
 
+$stages = if ($Exchange) { 'solo-art','v4-art' } else { 'v4-floor','v4-seating','v4-visit','v4-counter' }
+$expectedImages = if ($Exchange) { 31 } else { 15 }
 $summary = foreach ($size in '1600x900','1024x768','1400x900','1280x720','1920x1080') {
     $w,$h = $size.Split('x')
     $dir = Join-Path $root $size
     New-Item -ItemType Directory $dir | Out-Null
     $checks = 0
-    foreach ($stage in 'v4-floor','v4-seating','v4-visit','v4-counter') {
+    foreach ($stage in $stages) {
         $package = if ($stage -eq 'v4-floor') { Join-Path $source 'manifest.json' } else { $manifest }
         $save = if ($stage -eq 'v4-counter') { 'v4-visit' } else { $stage }
         $report = Join-Path $dir "$stage.json"
@@ -70,7 +102,7 @@ $summary = foreach ($size in '1600x900','1024x768','1400x900','1280x720','1920x1
         $checks += $result.checks.Count
     }
     $captures = @(Get-ChildItem $dir -File -Filter '*.png')
-    if ($captures.Count -ne 15) { throw "Unexpected screenshot count in $dir" }
+    if ($captures.Count -ne $expectedImages) { throw "Unexpected screenshot count in $dir" }
     foreach ($file in $captures) {
         $bitmap = [Drawing.Bitmap]::new($file.FullName)
         try {
