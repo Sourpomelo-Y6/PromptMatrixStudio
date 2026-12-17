@@ -53,7 +53,7 @@ namespace PromptMatrixGame
             }
 
             using var session = new DemoSession();
-            Check(session.Load(Manifest("single")) && session.Independent && !session.SupportsService, session.Message);
+            Check(session.Load(Manifest("single")) && session.Independent && session.SupportsService, session.Message);
             var player = session.Customers.Single(c => c.partner_role == "player");
             Check(session.Select(session.Employee, player, session.Interaction) && session.IsPlayer
                 && !session.SelectRole(false) && session.MatchingFeatures == "Tea" && session.Start(), "Player selection");

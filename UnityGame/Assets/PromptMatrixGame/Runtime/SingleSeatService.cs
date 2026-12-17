@@ -46,7 +46,8 @@ namespace PromptMatrixGame
 
     internal sealed class SingleSeatService
     {
-        private readonly DemoSession play;
+        private DemoSession play;
+        internal DemoSession Session => play;
         private readonly Dictionary<Guid, ServiceReceipt> receipts = new Dictionary<Guid, ServiceReceipt>();
         private readonly ServiceSaveStore store;
         private readonly List<ServiceReceipt> history = new List<ServiceReceipt>();
@@ -65,7 +66,7 @@ namespace PromptMatrixGame
 
         public SingleSeatService(DemoSession play, ServiceSaveStore store)
         {
-            this.play = play;
+            this.play = play.Independent ? play.NewSelection() : play;
             this.store = store;
             var saved = store.Load();
             if (saved == null) return;
@@ -73,17 +74,25 @@ namespace PromptMatrixGame
             nextCustomer = saved.NextCustomer;
             history.AddRange(saved.Receipts);
             foreach (var receipt in history) receipts.Add(receipt.Id, receipt);
-            LastReceipt = history[history.Count - 1];
+            LastReceipt = history.LastOrDefault();
             Phase = ServicePhase.Complete;
+            if (saved.Active != null)
+            {
+                try { saved.Active.Restore(this.play); }
+                catch { this.play.Dispose(); throw; }
+                activeId = Guid.ParseExact(saved.Active.id, "N");
+                Phase = ServicePhase.Serving;
+                PrepareCheckout();
+            }
         }
 
         public bool ReceiveCustomer()
         {
-            if (!CanLeave || !play.SupportsService || play.Customers.Length == 0) return false;
+            if (!CanLeave || !play.SupportsService || play.Guests.Length == 0) return false;
             play.ChooseParticipants();
-            var customer = play.Customers[nextCustomer];
+            var customer = play.Guests[nextCustomer];
             play.Select(play.Employee, customer, play.Interaction);
-            nextCustomer = (nextCustomer + 1) % play.Customers.Length;
+            nextCustomer = (nextCustomer + 1) % play.Guests.Length;
             Phase = ServicePhase.Seating;
             return true;
         }
@@ -91,15 +100,68 @@ namespace PromptMatrixGame
         public bool TurnAway()
         {
             if (Phase != ServicePhase.Seating) return false;
+            SaveError = null;
             Phase = ServicePhase.Waiting;
             return true;
         }
 
         public bool Seat()
         {
-            if (Phase != ServicePhase.Seating || !play.Start()) return false;
+            if (Phase != ServicePhase.Seating) return false;
+            if (play.Independent) return Commit(Guid.NewGuid(), candidate => candidate.Start());
+            if (!play.Start()) return false;
             activeId = Guid.NewGuid();
             Phase = ServicePhase.Serving;
+            return true;
+        }
+
+        // Each successful checkpoint replaces the session. A stale button therefore
+        // cannot advance a later turn, even if the same action is available again.
+        internal bool Advance(DemoSession expected, Func<DemoSession, bool> operation)
+        {
+            if (Phase != ServicePhase.Serving || expected != play || !activeId.HasValue) return false;
+            if (play.Independent) return Commit(activeId.Value, operation);
+            if (!operation(play)) return false;
+            PrepareCheckout();
+            return true;
+        }
+
+        private bool Commit(Guid id, Func<DemoSession, bool> operation)
+        {
+            if (ReloadRequired) return false;
+            SaveError = null;
+            var candidate = play.NewSelection();
+            var saved = false;
+            try
+            {
+                if (activeId.HasValue)
+                    ServiceSaveStore.ActiveVisit.Capture(id, play).Restore(candidate);
+                if (!operation(candidate))
+                {
+                    SaveError = candidate.Message;
+                    return false;
+                }
+                store.Save(generation, play.Guests[nextCustomer].character_id, history,
+                    ServiceSaveStore.ActiveVisit.Capture(id, candidate));
+                saved = true;
+            }
+            catch (Exception ex) when (PackageReader.IsDataError(ex))
+            {
+                ReloadRequired = ex is ServiceSaveConflictException;
+                SaveError = "接客を保存できません：" + ex.Message;
+                return false;
+            }
+            finally
+            {
+                if (!saved) candidate.Dispose();
+            }
+            play.Dispose();
+            play = candidate;
+            generation++;
+            activeId = id;
+            Phase = ServicePhase.Serving;
+            SaveError = null;
+            PrepareCheckout();
             return true;
         }
 
@@ -120,7 +182,7 @@ namespace PromptMatrixGame
             if (receipts.TryGetValue(id, out var recorded)) return recorded;
             if (Phase != ServicePhase.Checkout || Pending?.Id != id || activeId != id) return null;
             var receipt = Pending;
-            try { store.Save(generation, play.Customers[nextCustomer].character_id, history.Append(receipt)); }
+            try { store.Save(generation, play.Guests[nextCustomer].character_id, history.Append(receipt)); }
             catch (Exception ex) when (PackageReader.IsDataError(ex))
             {
                 ReloadRequired = ex is ServiceSaveConflictException;

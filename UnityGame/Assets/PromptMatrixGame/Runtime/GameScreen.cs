@@ -10,7 +10,8 @@ namespace PromptMatrixGame
 {
     public sealed partial class GameScreen : MonoBehaviour
     {
-        private readonly DemoSession session = new DemoSession();
+        private readonly DemoSession standalone = new DemoSession();
+        private DemoSession session => serviceMode ? service.Session : standalone;
         private Font font;
         private InputField manifest;
         private Text title, loadedPath, notice;
@@ -198,6 +199,7 @@ namespace PromptMatrixGame
         {
             if (serviceMode && !service.CanLeave) return;
             serviceMode = false;
+            if (service?.Session.Independent == true) service.Session.Dispose();
             service = null;
             serviceLoadError = null;
             preview.Dispose();
@@ -233,7 +235,9 @@ namespace PromptMatrixGame
             {
                 if (!Application.isEditor && !Debug.isDebugBuild)
                     throw new InvalidOperationException("営業セーブにはDebugビルドが必要です。");
-                service = new SingleSeatService(session, new ServiceSaveStore(session, serviceSaveRoot));
+                var restored = new SingleSeatService(standalone, new ServiceSaveStore(standalone, serviceSaveRoot));
+                if (service?.Session.Independent == true) service.Session.Dispose();
+                service = restored;
                 serviceLoadError = null;
                 return true;
             }
@@ -247,6 +251,11 @@ namespace PromptMatrixGame
         private void LeaveService()
         {
             if (!service.CanLeave) return;
+            if (session.Independent)
+            {
+                session.Dispose();
+                service = null;
+            }
             serviceMode = false;
             session.ChooseParticipants();
         }
@@ -270,7 +279,18 @@ namespace PromptMatrixGame
                 : session.IsNormalPlay ? "通常交流　最大3ターン" : "検証用　収録セルの固定反応を1回再生";
             if (serviceMode)
             {
-                notice.text = "1席営業　来客から精算まで";
+                title.text = "PromptMatrixGame　1席営業";
+                notice.text = session.Independent ? "配席から精算まで自動保存します。" : "1席営業　来客から精算まで";
+                if (service.Phase != ServicePhase.Checkout)
+                {
+                    if (service.SaveError != null) RowText(choices, service.SaveError);
+                    if (serviceLoadError != null) RowText(choices, serviceLoadError);
+                    if (service.ReloadRequired)
+                    {
+                        RowButton(choices, "保存済みの営業を読み直す", () => TryLoadService(), true);
+                        return;
+                    }
+                }
                 if (service.Phase != ServicePhase.Serving)
                 {
                     RenderService();
@@ -327,14 +347,24 @@ namespace PromptMatrixGame
 
         private void RenderExchange(bool choosing)
         {
+            var expected = session;
+            var owner = serviceMode ? service : null;
+            void Apply(Func<DemoSession, bool> operation)
+            {
+                if (owner != null)
+                {
+                    if (serviceMode && owner == service) owner.Advance(expected, operation);
+                }
+                else if (!serviceMode && expected == session) operation(expected);
+            }
             foreach (var action in session.AvailableActions)
             {
                 var caption = session.IsNormalPlay ? $"{action.name}（消費体力 {NormalPlayRules.StaminaCost(action.id)}）" : action.name;
-                RowButton(choices, caption, () => session.Play(action.id), session.State == PlayState.Playing, name: "DemoAction:" + action.id);
+                RowButton(choices, caption, () => Apply(s => s.Play(action.id)), session.State == PlayState.Playing, name: "DemoAction:" + action.id);
             }
             RowButton(choices, "交流を終える", () =>
             {
-                if (session.Finish() && serviceMode) service.PrepareCheckout();
+                Apply(s => s.Finish());
             }, session.CanFinish);
             if (!serviceMode)
             {
@@ -367,7 +397,7 @@ namespace PromptMatrixGame
             else RowText(result, "行動を選ぶと採用画像と文章を表示します。");
             if (session.CanContinue) RowButton(result, "読み終えた", () =>
             {
-                if (session.AdvanceResult() && serviceMode) service.PrepareCheckout();
+                Apply(s => s.AdvanceResult());
             }, true);
             if (session.IsNormalPlay && session.State == PlayState.Finished)
             {
@@ -385,9 +415,9 @@ namespace PromptMatrixGame
             {
                 case ServicePhase.Waiting:
                 case ServicePhase.Complete:
-                    RowButton(choices, "次の客を迎える", () => service.ReceiveCustomer(), session.Customers.Length > 0);
+                    RowButton(choices, "次の客を迎える", () => service.ReceiveCustomer(), session.Guests.Length > 0);
                     RowButton(choices, "単独交流へ戻る", LeaveService, true);
-                    if (session.Customers.Length == 0) RowText(choices, "パッケージに客が登録されていません。");
+                    if (session.Guests.Length == 0) RowText(choices, "パッケージに客が登録されていません。");
                     if (service.Phase == ServicePhase.Complete) RenderReceipt(service.LastReceipt, true);
                     else RowText(result, "来客待ち", 24);
                     break;
@@ -557,6 +587,6 @@ namespace PromptMatrixGame
             }
             finally { cameraView.targetTexture = previous; RenderTexture.active = active; target.Release(); Destroy(target); Destroy(image); }
         }
-        private void OnDestroy() { preview.Dispose(); session.Dispose(); if (font != null) Destroy(font); }
+        private void OnDestroy() { preview.Dispose(); service?.Session.Dispose(); standalone.Dispose(); if (font != null) Destroy(font); }
     }
 }

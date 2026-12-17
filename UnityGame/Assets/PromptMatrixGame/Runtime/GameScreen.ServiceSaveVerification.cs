@@ -39,10 +39,79 @@ namespace PromptMatrixGame
                 }
             }
 
+            if (preview.HasPackage) Click("通常交流へ");
             var store = new ServiceSaveStore(session, serviceSaveRoot);
             Click("1席営業へ");
             switch (stage)
             {
+                case "v4-seat":
+                    Check(session.Guests.Length == 2 && service.Phase == ServicePhase.Waiting, "Only customers enter service");
+                    Click("次の客を迎える");
+                    Check(session.Customer.name == "guest", "Skip player");
+                    Click("配席して開始");
+                    Check(service.SeatOccupied && session.State == PlayState.Playing && session.TurnCount == 0, "Seat checkpoint");
+                    break;
+                case "v4-result":
+                    Check(service.SeatOccupied && session.RemainingStamina == 5 && session.NormalPlaySeed == 1077, "Restore initial seat");
+                    var before = Verification.Hash(store.SavePath);
+                    var action = transformCanvas.GetComponentsInChildren<Button>().Single(b => b.name == "DemoAction:match_partner");
+                    using (new FileStream(store.LockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                        action.onClick.Invoke();
+                    Check(service.SaveError != null && session.TurnCount == 0 && session.RemainingStamina == 5
+                        && session.NormalPlaySeed == 1077 && Verification.Hash(store.SavePath) == before, "Turn write rollback");
+                    var images = Path.Combine(Path.GetDirectoryName(session.ManifestPath), "images");
+                    Directory.Move(images, images + ".off");
+                    try
+                    {
+                        action.onClick.Invoke();
+                        Check(session.TurnCount == 0 && session.NormalPlaySeed == 1077 && Verification.Hash(store.SavePath) == before,
+                            "Missing image rollback");
+                    }
+                    finally { Directory.Move(images + ".off", images); }
+                    action.onClick.Invoke();
+                    Check(session.State == PlayState.Result && session.NormalPlaySeed == 2806597648 && session.RemainingStamina == 4
+                        && session.ResultLines.First() == ("客", "p1"), "Retry the same turn");
+                    break;
+                case "v4-read":
+                    Check(session.State == PlayState.Result && session.TurnCount == 1 && session.Image != null
+                        && session.NormalPlaySeed == 2806597648 && session.ResultLines.First() == ("客", "p1"), "Restore unread result");
+                    Click("読み終えた");
+                    break;
+                case "v4-final":
+                    Check(session.State == PlayState.Playing && session.TurnCount == 1 && session.RemainingStamina == 4, "Restore action selection");
+                    var secondAction = transformCanvas.GetComponentsInChildren<Button>().Single(b => b.name == "DemoAction:match_partner");
+                    secondAction.onClick.Invoke();
+                    Check(session.ResultLines.First() == ("客", "p2"), "Resume repeated cell with independent second partner line");
+                    Click("読み終えた");
+                    secondAction.onClick.Invoke();
+                    Check(session.TurnCount == 2 && session.State == PlayState.Playing, "Stale action ignored");
+                    Click("相手に合わせる（消費体力 1）");
+                    Check(session.TurnCount == 3 && session.ResultLines.Count() == 4, "Final independent lines");
+                    break;
+                case "v4-checkout":
+                    Check(service.Phase == ServicePhase.Serving && session.State == PlayState.Result && session.TurnCount == 3
+                        && session.ResultLines.Count() == 4 && session.RemainingStamina == 2, "Final result still unread");
+                    Click("読み終えた");
+                    Check(service.Pending.Fee == 500 && service.Pending.Satisfaction == 40, "Checkout prepared");
+                    break;
+                case "v4-settle":
+                    Check(service.Phase == ServicePhase.Checkout && service.Pending.Fee == 500 && service.Sales == 0, "Restore checkout");
+                    var checkoutId = service.Pending.Id;
+                    Click("精算する");
+                    Check(service.Settle(checkoutId).Id == checkoutId && service.Sales == 500 && service.CompletedCount == 1, "Settle once");
+                    break;
+                case "v4-cancel":
+                    Check(service.Sales == 500 && !service.SeatOccupied && service.CompletedCount == 1, "Restore empty seat");
+                    Receive("guest2");
+                    Click("交流を終える");
+                    break;
+                case "v4-resume":
+                    Check(service.Pending.Cancelled && service.Pending.Customer == "guest2", "Resume cancellation");
+                    Click("取消を確定");
+                    Check(service.Sales == 500 && !service.SeatOccupied, "Cancellation keeps sales");
+                    Click("次の客を迎える");
+                    Check(session.Customer.name == "guest", "Wrap customer queue");
+                    break;
                 case "first":
                     Check(service.Phase == ServicePhase.Waiting && service.Sales == 0, "Start with no save");
                     Receive("客A");

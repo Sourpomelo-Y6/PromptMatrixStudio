@@ -135,7 +135,7 @@ namespace PromptMatrixGame
             Click(Named("Partner:" + row.partner_id));
             Click(Named("EnterNormalFromPreview"));
             if (!session.IsPlayer || Named("DemoRole:customer").interactable || Named("DemoRole:player").interactable
-                || Buttons().Any(b => b.GetComponentInChildren<Text>().text == "1席営業へ"))
+                || !Buttons().Any(b => b.GetComponentInChildren<Text>().text == "1席営業へ"))
                 throw new InvalidOperationException("Version 4 participant or service controls");
             Click(Buttons().Single(b => b.GetComponentInChildren<Text>().text == "開始"));
             foreach (var turn in suite.turns)

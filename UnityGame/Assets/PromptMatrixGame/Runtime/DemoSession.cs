@@ -45,7 +45,16 @@ namespace PromptMatrixGame
         public bool HasPackage => package != null;
         public bool IsNormalPlay => NormalPlayPackage.Supports(package);
         public bool IsFullInteraction => package?.FullInteraction == true;
-        internal bool SupportsService => package?.schema_version == 2 && IsNormalPlay;
+        internal bool SupportsService => (package?.schema_version == 2 || Independent) && IsNormalPlay;
+        internal Character[] Guests => Independent ? Customers.Where(c => c.partner_role == "customer").ToArray() : Customers;
+
+        internal DemoSession NewSelection()
+        {
+            var copy = new DemoSession(normalPlaySeed);
+            copy.Open(package, ManifestPath, ManifestFingerprint);
+            copy.Select(Employee, Customer, Interaction);
+            return copy;
+        }
         public bool CanFinish => IsNormalPlay ? State == PlayState.Playing : State == PlayState.Result;
         public bool CanContinue => IsNormalPlay && State == PlayState.Result;
         public int RemainingStamina => normalSession?.Stamina ?? 0;
