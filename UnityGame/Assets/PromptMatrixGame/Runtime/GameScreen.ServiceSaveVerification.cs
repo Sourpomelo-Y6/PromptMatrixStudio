@@ -18,6 +18,11 @@ namespace PromptMatrixGame
                 if (!passed) throw new InvalidOperationException(label + ": " + serviceLoadError + " " + service?.SaveError);
                 checks.Add(label);
             }
+            void ReadResult()
+            {
+                if (hasNextPage) Click("次へ");
+                Click(ReadCaption);
+            }
             void Click(string caption)
             {
                 var button = transformCanvas.GetComponentsInChildren<Button>().Single(b => b.GetComponentInChildren<Text>().text == caption);
@@ -35,7 +40,7 @@ namespace PromptMatrixGame
                 for (var i = 0; i < 3; i++)
                 {
                     Click("相手に合わせる（消費体力 1）");
-                    Click("読み終えた");
+                    ReadResult();
                 }
             }
 
@@ -156,8 +161,25 @@ namespace PromptMatrixGame
                         Check(session.CanContinue && session.TurnCount == n && session.RemainingStamina == remaining, "Turn " + n);
                         RoundTrip("turn" + n, n != 2);
                         if (n == 1) Snap("exchange");
+                        if (stage == "v4-art" && hasNextPage)
+                        {
+                            var checkpoint = Verification.Hash(store.SavePath);
+                            var seed = session.NormalPlaySeed;
+                            Check(messagePage == 0, "New result starts on first page");
+                            Snap("page1-" + n);
+                            var body = exchangeView.Find("Message").GetComponent<Button>();
+                            body.OnPointerClick(new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left });
+                            body.onClick.Invoke();
+                            Check(messagePage == 1 && !hasNextPage && session.CanContinue &&
+                                session.NormalPlaySeed == seed && session.TurnCount == n && session.RemainingStamina == remaining &&
+                                Verification.Hash(store.SavePath) == checkpoint, "Page click preserves result and save");
+                            RoundTrip("page2-store-" + n, true);
+                            Check(messagePage == 1, "Page survives floor visit");
+                            Canvas.ForceUpdateCanvases();
+                            Snap("page2-" + n);
+                        }
                         if (stage == "v4-art" && n == 2) InspectArt("result");
-                        Click("読み終えた");
+                        ReadResult();
                         if (stage == "v4-art" && n == 1) InspectArt("selection");
                         if (n == 1) RoundTrip("read", true);
                     }
@@ -235,14 +257,14 @@ namespace PromptMatrixGame
                 case "v4-read":
                     Check(session.State == PlayState.Result && session.TurnCount == 1 && session.Image != null
                         && session.NormalPlaySeed == 2806597648 && session.ResultLines.First() == ("客", "p1"), "Restore unread result");
-                    Click("読み終えた");
+                    ReadResult();
                     break;
                 case "v4-final":
                     Check(session.State == PlayState.Playing && session.TurnCount == 1 && session.RemainingStamina == 4, "Restore action selection");
                     var secondAction = transformCanvas.GetComponentsInChildren<Button>().Single(b => b.name == "DemoAction:match_partner");
                     secondAction.onClick.Invoke();
                     Check(session.ResultLines.First() == ("客", "p2"), "Resume repeated cell with independent second partner line");
-                    Click("読み終えた");
+                    ReadResult();
                     secondAction.onClick.Invoke();
                     Check(session.TurnCount == 2 && session.State == PlayState.Playing, "Stale action ignored");
                     Click("相手に合わせる（消費体力 1）");
@@ -251,7 +273,7 @@ namespace PromptMatrixGame
                 case "v4-checkout":
                     Check(service.Phase == ServicePhase.Serving && session.State == PlayState.Result && session.TurnCount == 3
                         && session.ResultLines.Count() == 4 && session.RemainingStamina == 2, "Final result still unread");
-                    Click("読み終えた");
+                    ReadResult();
                     Check(service.Pending.Fee == 500 && service.Pending.Satisfaction == 40, "Checkout prepared");
                     break;
                 case "v4-settle":

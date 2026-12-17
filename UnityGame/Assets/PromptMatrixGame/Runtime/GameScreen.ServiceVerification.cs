@@ -14,6 +14,11 @@ namespace PromptMatrixGame
         private void VerifyServiceButtons(string reportPath)
         {
             var checks = new List<string>();
+            void ReadResult()
+            {
+                if (hasNextPage) Click("次へ");
+                Click(ReadCaption);
+            }
             Button Click(string caption)
             {
                 var button = transformCanvas.GetComponentsInChildren<Button>().Single(item => item.GetComponentInChildren<Text>().text == caption);
@@ -26,7 +31,7 @@ namespace PromptMatrixGame
                 if (!valid) throw new InvalidOperationException(label + ": " + session.Message);
                 checks.Add(label);
             }
-            void Play(string caption) { Click(caption); Click("読み終えた"); }
+            void Play(string caption) { Click(caption); ReadResult(); }
             void MatchThree() { for (var i = 0; i < 3; i++) Play("相手に合わせる（消費体力 1）"); }
             void ReceiveAndSeat() { Click("次の客を迎える"); Click("配席して開始"); }
 

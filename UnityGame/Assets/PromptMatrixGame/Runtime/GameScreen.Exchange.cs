@@ -56,7 +56,7 @@ namespace PromptMatrixGame
                     play.ActionName + "\n↓\n" + play.ReactionName, new Color32(248, 229, 183, 255));
                 Caption(Area(panel, "Progress", .06f, .73f, .88f, .073f),
                     play.EndReason == "" ? VisitTurns : play.EndReason, 20, Ink);
-                Sign(Area(panel, "Read", .065f, .83f, .87f, .13f), "読み終えた", Pine, () => Advance(s => s.AdvanceResult()));
+                Caption(Area(panel, "Hint", .04f, .83f, .92f, .13f), "本文クリックで進む", 19, Pine);
                 return;
             }
 
@@ -71,10 +71,72 @@ namespace PromptMatrixGame
             Sign(Area(panel, "End", .11f, .86f, .78f, .093f), "交流を終える", Paper, () => Advance(s => s.Finish()));
         }
 
+        private int messagePage;
+        private DemoSession messageSession;
+        private int messageTurn;
+        private bool hasNextPage;
+        private string ReadCaption => session.EndReason == "" ? "読み終えた" : "精算へ進む";
+
+        private static (string speaker, string speech, string description)[] ConversationPages(DemoSession play)
+        {
+            var pages = new System.Collections.Generic.List<(string, string, string)>(2);
+            void Add(string name, string speech, string description)
+            {
+                if (!string.IsNullOrWhiteSpace(speech) || !string.IsNullOrWhiteSpace(description))
+                    pages.Add((name, speech, description));
+            }
+            var variant = play.ResultVariant;
+            if (variant != null)
+            {
+                if (play.IsFullInteraction)
+                    Add(play.IsPlayer ? "プレイヤー" : play.Customer.name,
+                        play.IsPlayer ? variant.player_dialogue?.ja : variant.customer_dialogue?.ja,
+                        variant.pre_dialogue_narration?.ja);
+                Add(play.Employee.name, variant.dialogue?.ja, variant.narration?.ja);
+            }
+            if (pages.Count == 0)
+                pages.Add((null, null, variant == null ? "右の行動を選ぶと、ここにセリフと描写が表示されます。" : null));
+            return pages.ToArray();
+        }
+
         private void RenderConversation(RectTransform panel)
         {
             Fill(panel, Paper);
-            var viewport = Area(panel, "Viewport", .025f, .05f, .95f, .9f);
+            var play = session;
+            var owner = service;
+            var pages = ConversationPages(play);
+            if (messageSession != play || messageTurn != play.TurnCount)
+            {
+                messageSession = play;
+                messageTurn = play.TurnCount;
+                messagePage = 0;
+            }
+            if (!play.CanContinue) messagePage = pages.Length - 1;
+            hasNextPage = play.CanContinue && messagePage + 1 < pages.Length;
+            var page = pages[messagePage];
+            bool speaking = !string.IsNullOrWhiteSpace(page.speech);
+            if (speaking)
+            {
+                var plate = Area(panel, "Speaker", .025f, .045f, .21f, .225f);
+                Fill(plate, Pine);
+                Caption(Area(plate, "Name", .04f, 0, .92f, 1), page.speaker, 22, Paper, true);
+            }
+            if (play.CanContinue)
+            {
+                Caption(Area(panel, "Page", .81f, .12f, .18f, .24f),
+                    $"{messagePage + 1} / {pages.Length}", 20, Pine, true);
+                var next = Area(panel, "Next", .815f, .51f, .17f, .38f);
+                Sign(next, hasNextPage ? "次へ" : ReadCaption, Pine, () =>
+                {
+                    if (hasNextPage) messagePage++;
+                    else owner.Advance(play, s => s.AdvanceResult());
+                });
+                var body = panel.gameObject.AddComponent<Button>();
+                body.transition = Selectable.Transition.None;
+                body.onClick.AddListener(() => next.GetComponent<Button>().onClick.Invoke());
+            }
+            var viewport = Area(panel, "Viewport", .03f, speaking ? .31f : .1f,
+                play.CanContinue ? .755f : .94f, speaking ? .64f : .82f);
             viewport.gameObject.AddComponent<RectMask2D>();
             var content = Area(viewport, "Lines", 0, 0, 1, 1);
             content.anchorMin = new Vector2(0, 1);
@@ -90,40 +152,15 @@ namespace PromptMatrixGame
             scroll.movementType = ScrollRect.MovementType.Clamped;
             scroll.scrollSensitivity = 36;
 
-            void Line(string speaker, string body)
+            void Line(string value, bool dialogue)
             {
-                if (string.IsNullOrWhiteSpace(body)) return;
-                var row = Rect("Line", content, 0, 0, 0, 0);
-                var group = row.gameObject.AddComponent<HorizontalLayoutGroup>();
-                group.childControlHeight = group.childControlWidth = true;
-                group.childForceExpandWidth = group.childForceExpandHeight = false;
-                group.spacing = 12;
-                if (!string.IsNullOrEmpty(speaker))
-                {
-                    var plate = Rect("Speaker", row, 0, 0, 0, 0);
-                    var size = plate.gameObject.AddComponent<LayoutElement>();
-                    size.minWidth = 110;
-                    size.minHeight = 33;
-                    Fill(plate, Pine);
-                    Caption(Area(plate, "Name", .04f, 0, .92f, 1), speaker, 19, Paper, true);
-                }
-                else group.padding.left = 12;
-                var text = Label(Rect("Body", row, 0, 0, 0, 0), body, speaker == null ? 18 : 23);
-                text.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1;
-                text.color = speaker == null ? Ink : Pine;
-                text.fontStyle = speaker == null ? FontStyle.Normal : FontStyle.Bold;
+                if (string.IsNullOrWhiteSpace(value)) return;
+                var text = Label(Rect("Body", content, 0, 0, 0, 0), value, dialogue ? 25 : 21);
+                text.color = dialogue ? Pine : Ink;
+                text.fontStyle = dialogue ? FontStyle.Bold : FontStyle.Normal;
             }
-            if (!session.Image) Line(null, "右の行動を選ぶと、ここにセリフと描写が表示されます。");
-            else if (session.IsFullInteraction)
-            {
-                foreach (var line in session.ResultLines)
-                    Line(line.Speaker == "発言前の描写" || line.Speaker == "発言後の描写" ? null : line.Speaker, line.Text);
-            }
-            else
-            {
-                Line(session.Employee.name, session.ResultVariant.dialogue.ja);
-                Line(null, session.ResultVariant.narration.ja);
-            }
+            Line(page.speech, true);
+            Line(page.description, false);
         }
     }
 }
