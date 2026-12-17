@@ -45,7 +45,7 @@ namespace PromptMatrixGame
             else serviceSaveRoot = Path.Combine(Application.persistentDataPath, "Debug", "SingleSeatService");
             if (!string.IsNullOrEmpty(saveVerification))
             {
-                if (saveVerification == "v4-floor" || saveVerification == "v4-visit") yield return null;
+                if (saveVerification == "v4-floor" || saveVerification == "v4-visit" || saveVerification == "v4-art") yield return null;
                 try
                 {
                     Refresh();
@@ -265,6 +265,14 @@ namespace PromptMatrixGame
 
         private void Refresh()
         {
+            CloseZoom();
+            if (exchangeView != null)
+            {
+                exchangeView.gameObject.SetActive(false);
+                Destroy(exchangeView.gameObject);
+                exchangeView = null;
+            }
+            manifest.interactable = !serviceMode;
             if (!serviceMode || service.Phase != ServicePhase.Serving) viewingStore = false;
             if (!serviceMode || service.Phase != ServicePhase.Seating) employeePage = null;
             if (floorView != null)
@@ -308,26 +316,15 @@ namespace PromptMatrixGame
                     RenderFloor();
                     return;
                 }
-                if (service.SaveError != null) RowText(choices, service.SaveError);
-                if (serviceLoadError != null) RowText(choices, serviceLoadError);
+                RenderServiceExchange();
+                return;
             }
             var choosing = session.State == PlayState.Selection;
-            if (!serviceMode)
+            RenderDemoSelection(choosing);
+            if (choosing && session.SupportsService)
             {
-                RenderDemoSelection(choosing);
-                if (choosing && session.SupportsService)
-                {
-                    RowButton(choices, "1席営業へ", EnterService, true);
-                    if (serviceLoadError != null) RowText(choices, serviceLoadError);
-                }
-            }
-            else
-            {
-                RowText(choices, "接客中", 23);
-                RowButton(choices, "店内へ戻る", () => viewingStore = true, true);
-                RowText(choices, session.Employee.name + " ／ " + session.Customer.name);
-                RowText(choices, session.Interaction.name);
-                RowText(choices, "好みと一致した特徴：" + session.MatchingFeatures);
+                RowButton(choices, "1席営業へ", EnterService, true);
+                if (serviceLoadError != null) RowText(choices, serviceLoadError);
             }
             RenderExchange(choosing);
         }
@@ -363,14 +360,9 @@ namespace PromptMatrixGame
         private void RenderExchange(bool choosing)
         {
             var expected = session;
-            var owner = serviceMode ? service : null;
             void Apply(Func<DemoSession, bool> operation)
             {
-                if (owner != null)
-                {
-                    if (serviceMode && !viewingStore && owner == service) owner.Advance(expected, operation);
-                }
-                else if (!serviceMode && expected == session) operation(expected);
+                if (!serviceMode && expected == session) operation(expected);
             }
             foreach (var action in session.AvailableActions)
             {

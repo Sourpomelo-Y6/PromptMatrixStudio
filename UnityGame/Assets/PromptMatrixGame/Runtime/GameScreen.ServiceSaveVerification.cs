@@ -88,12 +88,35 @@ namespace PromptMatrixGame
                     Shot("total");
                     break;
                 }
+                case "v4-art":
                 case "v4-visit":
                 {
                     Canvas.ForceUpdateCanvases();
                     var bounds = ((RectTransform)transformCanvas).rect;
                     Check(bounds.width >= 1399.9f && bounds.height >= 899.9f, "Exchange layout fits the Canvas");
                     void Snap(string suffix) => Capture(Path.ChangeExtension(reportPath, suffix + ".png"), Screen.width, Screen.height);
+                    void InspectArt(string suffix)
+                    {
+                        Canvas.ForceUpdateCanvases();
+                        Snap(suffix);
+                        var texture = session.Image;
+                        var state = session.State;
+                        var seed = session.NormalPlaySeed;
+                        var checkpoint = Verification.Hash(store.SavePath);
+                        var originalArt = (RectTransform)exchangeView.Find("Scene/Artwork");
+                        Click("＋ 拡大");
+                        Canvas.ForceUpdateCanvases();
+                        var expanded = (RectTransform)zoomView.Find("Frame/Artwork");
+                        Check(expanded.GetComponent<RawImage>().texture == texture && expanded.rect.height > originalArt.rect.height
+                            && Mathf.Abs(expanded.rect.width / expanded.rect.height - (float)texture.width / texture.height) < .001f,
+                            suffix + " zoom fits the original texture");
+                        Check(!exchangeView.gameObject.activeInHierarchy, suffix + " modal blocks exchange controls");
+                        Snap(suffix + "-zoom");
+                        Click("× 閉じる  Esc");
+                        Check(zoomView == null && exchangeView.gameObject.activeInHierarchy && session.State == state
+                            && session.NormalPlaySeed == seed && session.Image == texture && Verification.Hash(store.SavePath) == checkpoint,
+                            suffix + " zoom restored without saving");
+                    }
                     void RoundTrip(string suffix, bool viaSeat)
                     {
                         var checkpoint = Verification.Hash(store.SavePath);
@@ -124,13 +147,18 @@ namespace PromptMatrixGame
                     Click("次の客を迎える");
                     Click("配席して開始");
                     RoundTrip("start", false);
+                    if (stage == "v4-art") Snap("opening");
                     for (int n = 1; n <= 3; n++)
                     {
-                        Click("相手に合わせる（消費体力 1）");
-                        Check(session.CanContinue && session.TurnCount == n && session.RemainingStamina == 5-n, "Turn " + n);
+                        bool intense = stage == "v4-art" && n == 2 && session.AvailableActions.Any(a => a.id == "move_intensely");
+                        int remaining = session.RemainingStamina - (intense ? 2 : 1);
+                        Click(intense ? "激しく動かす（消費体力 2）" : "相手に合わせる（消費体力 1）");
+                        Check(session.CanContinue && session.TurnCount == n && session.RemainingStamina == remaining, "Turn " + n);
                         RoundTrip("turn" + n, n != 2);
                         if (n == 1) Snap("exchange");
+                        if (stage == "v4-art" && n == 2) InspectArt("result");
                         Click("読み終えた");
+                        if (stage == "v4-art" && n == 1) InspectArt("selection");
                         if (n == 1) RoundTrip("read", true);
                     }
                     Check(service.Phase == ServicePhase.Checkout && floorView != null
@@ -186,21 +214,21 @@ namespace PromptMatrixGame
                 case "v4-result":
                     Check(service.SeatOccupied && session.RemainingStamina == 5 && session.NormalPlaySeed == 1077, "Restore initial seat");
                     var before = Verification.Hash(store.SavePath);
-                    var action = transformCanvas.GetComponentsInChildren<Button>().Single(b => b.name == "DemoAction:match_partner");
+                    Button CurrentAction() => transformCanvas.GetComponentsInChildren<Button>().Single(b => b.name == "DemoAction:match_partner");
                     using (new FileStream(store.LockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
-                        action.onClick.Invoke();
+                        CurrentAction().onClick.Invoke();
                     Check(service.SaveError != null && session.TurnCount == 0 && session.RemainingStamina == 5
                         && session.NormalPlaySeed == 1077 && Verification.Hash(store.SavePath) == before, "Turn write rollback");
                     var images = Path.Combine(Path.GetDirectoryName(session.ManifestPath), "images");
                     Directory.Move(images, images + ".off");
                     try
                     {
-                        action.onClick.Invoke();
+                        CurrentAction().onClick.Invoke();
                         Check(session.TurnCount == 0 && session.NormalPlaySeed == 1077 && Verification.Hash(store.SavePath) == before,
                             "Missing image rollback");
                     }
                     finally { Directory.Move(images + ".off", images); }
-                    action.onClick.Invoke();
+                    CurrentAction().onClick.Invoke();
                     Check(session.State == PlayState.Result && session.NormalPlaySeed == 2806597648 && session.RemainingStamina == 4
                         && session.ResultLines.First() == ("客", "p1"), "Retry the same turn");
                     break;
