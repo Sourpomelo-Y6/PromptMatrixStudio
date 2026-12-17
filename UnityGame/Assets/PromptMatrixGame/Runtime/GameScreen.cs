@@ -97,6 +97,9 @@ namespace PromptMatrixGame
                         Verification.RunNormalV3(previewRoot, Path.Combine(folder, "unity-normal-v3-player-report.json"));
                         VerifyNormalV3Buttons(previewRoot, Path.Combine(folder, "unity-normal-v3-ui-report.json"));
                     }
+                    var normalFixtures = Argument(args, "--normal-root");
+                    if (!string.IsNullOrEmpty(normalFixtures))
+                        VerifyIndependentButtons(Path.Combine(normalFixtures, "independent"));
                     captured = true;
                 }
                 catch (Exception ex) { Debug.LogException(ex); Application.Quit(1); }
@@ -202,7 +205,7 @@ namespace PromptMatrixGame
             {
                 var path = PackageReader.Resolve(manifest.text);
                 var package = PackageReader.Load(path, out var fingerprint);
-                if (package.schema_version == PackageReader.PreviewVersion)
+                if (package.FullInteraction)
                 {
                     session.ClearPackage();
                     preview.Open(package, path, fingerprint);
@@ -262,8 +265,8 @@ namespace PromptMatrixGame
             }
             title.text = "PromptMatrixGame　単独交流";
             loadedPath.text = session.ManifestPath ?? "manifest.jsonのパスを入力して読込してください。";
-            notice.text = !session.HasPackage ? "版1は固定反応、版2・版3は通常交流に対応します。"
-                : session.IsFullInteraction ? "版3の通常交流　最大3ターン"
+            notice.text = !session.HasPackage ? "版1は固定反応、版2～4は通常交流に対応します。"
+                : session.IsFullInteraction ? (session.Independent ? "版4" : "版3") + "の通常交流　最大3ターン"
                 : session.IsNormalPlay ? "通常交流　最大3ターン" : "検証用　収録セルの固定反応を1回再生";
             if (serviceMode)
             {
@@ -313,8 +316,8 @@ namespace PromptMatrixGame
             if (session.IsFullInteraction)
             {
                 RowText(choices, "相手役", 23);
-                RowButton(choices, "客", () => session.SelectRole(false), choosing, !session.IsPlayer, "DemoRole:customer");
-                RowButton(choices, "プレイヤー", () => session.SelectRole(true), choosing, session.IsPlayer, "DemoRole:player");
+                RowButton(choices, "客", () => session.SelectRole(false), choosing && !session.Independent, !session.IsPlayer, "DemoRole:customer");
+                RowButton(choices, "プレイヤー", () => session.SelectRole(true), choosing && !session.Independent, session.IsPlayer, "DemoRole:player");
             }
             RowText(choices, "好みと一致した特徴：" + session.MatchingFeatures);
             RowText(choices, session.SelectionStatus);

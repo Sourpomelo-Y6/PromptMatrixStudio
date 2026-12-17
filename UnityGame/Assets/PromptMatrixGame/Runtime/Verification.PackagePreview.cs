@@ -10,6 +10,7 @@ namespace PromptMatrixGame
     [Serializable] internal class PreviewFixture { public string folder, mode; public int scene_count; public PreviewRow[] rows; }
     [Serializable] internal class PreviewRow : Cell
     {
+        public string partner_id;
         public bool is_player;
         public int variant_index, width, height;
         public string candidate_id, image_sha256;
@@ -24,8 +25,60 @@ namespace PromptMatrixGame
         public string[] modes;
     }
 
+    [Serializable] internal class IndependentSuite { public PreviewRow[] rows; public NormalV3Turn[] turns; }
+
     public static partial class Verification
     {
+        public static void VerifyIndependent(string root)
+        {
+            Check(Application.isEditor, "Editor required.");
+            var suite = JsonUtility.FromJson<IndependentSuite>(File.ReadAllText(Path.Combine(root, "wpf.json")));
+            string Manifest(string folder) => Path.Combine(root, folder, "manifest.json");
+            using var preview = new PackagePreview();
+            preview.Open(PackageReader.Load(Manifest("empty")), Manifest("empty"));
+            Check(preview.Partners.Length == 0 && preview.Lines().Count() == 1, "Employee only");
+            preview.Open(PackageReader.Load(Manifest("all")), Manifest("all"));
+            foreach (var row in suite.rows)
+            {
+                var type = preview.Interactions.Single(i => i.interaction_type_id == row.interaction_type_id);
+                preview.SelectCell(preview.Employees.Single(e => e.character_id == row.character_id), type,
+                    type.actions.Single(a => a.id == row.action_id), type.reactions.Single(r => r.id == row.reaction_id));
+                preview.SelectPartner(preview.Partners.Single(p => p.character_id == row.partner_id));
+                preview.SelectVariant(row.variant_index);
+                Check(preview.IsPlayer == row.is_player && preview.VariantIndex == row.variant_index
+                    && preview.Variant.id == row.candidate_id && preview.Image != null
+                    && Hash(preview.ImagePath).Equals(row.image_sha256, StringComparison.OrdinalIgnoreCase)
+                    && preview.Lines().SequenceEqual(row.lines.Select(line => (line.speaker, line.text))),
+                    "Version 4 preview differs from WPF: " + row.Key);
+            }
+
+            using var session = new DemoSession();
+            Check(session.Load(Manifest("single")) && session.Independent && !session.SupportsService, session.Message);
+            var player = session.Customers.Single(c => c.partner_role == "player");
+            Check(session.Select(session.Employee, player, session.Interaction) && session.IsPlayer
+                && !session.SelectRole(false) && session.MatchingFeatures == "Tea" && session.Start(), "Player selection");
+            var first = suite.turns.First();
+            var images = Path.Combine(root, "single", "images");
+            var seed = session.NormalPlaySeed;
+            var stamina = session.RemainingStamina;
+            Directory.Move(images, images + ".off");
+            try
+            {
+                Check(!session.Play(first.action_id) && session.TurnCount == 0 && session.NormalPlaySeed == seed
+                    && session.RemainingStamina == stamina && session.NormalPlayHistory.Count == 0, "Failed image advanced session");
+            }
+            finally { Directory.Move(images + ".off", images); }
+            foreach (var turn in suite.turns)
+                Check(session.Play(turn.action_id) && MatchesNormalV3Turn(session, turn) && session.AdvanceResult(),
+                    "Version 4 turn differs from WPF: " + turn.number);
+            Check(session.Replay() && session.Play(first.action_id) && MatchesNormalV3Turn(session, first), "Version 4 replay");
+            session.ChooseParticipants();
+            Check(session.Select(session.Employee, session.Customers.First(c => c.partner_role == "customer"), session.Interaction)
+                && !session.IsPlayer && session.MatchingFeatures == "なし" && session.Start() && session.Play(first.action_id)
+                && session.ResultLines.All(line => line.Speaker != "客"), "Missing partner line or preference mismatch");
+            Debug.Log($"PROMPT_MATRIX_INDEPENDENT_OK: {suite.rows.Length} previews, {suite.turns.Length} turns");
+        }
+
         internal static PreviewSuite ReadPreviewSuite(string root) => JsonUtility.FromJson<PreviewSuite>(
             File.ReadAllText(PackageReader.Resolve(Path.Combine(root, "preview-wpf-oracle.json"))));
 

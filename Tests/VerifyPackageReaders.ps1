@@ -108,7 +108,7 @@ $lastAdoption = $vm.InteractionText.Current.Adoption
 $lastNarration = $lastAdoption.Narration
 $lastAdoption.Narration = ' '
 Assert-Export (-not $export.TryPrepareNormalPlay($true) -and $export.Message.Contains('激しく動かす × 戸惑い') -and
-    $export.Message.Contains('発言後の描写が不足')) 'Missing adopted text names the cell'
+    $export.Message.Contains('発言後の描写がありません')) 'Missing adopted text names the cell'
 $lastAdoption.Narration = $lastNarration
 
 $candidateImage = $store.ImagePath($candidate)
@@ -235,6 +235,7 @@ Read-WpfPackage 'outside-image' $fixture '画像パス'
 Copy-Item (Join-Path $PSScriptRoot 'NormalPlayCases.json') $root
 & (Join-Path $PSScriptRoot 'VerifyNormalPlay.ps1') -Root $root
 & (Join-Path $PSScriptRoot 'VerifyNormalDemo.ps1') -Root $root
+& (Join-Path $PSScriptRoot 'VerifyIndependentExport.ps1') -RunDirectory (Join-Path $root 'independent')
 if ($FixtureOnly) { return }
 $env:PROMPT_MATRIX_READER_FIXTURES = $root
 $project = Join-Path $repo 'UnityGame'
@@ -250,6 +251,9 @@ try {
     }
     if (-not (Select-String -LiteralPath $log -SimpleMatch 'PROMPT_MATRIX_NORMAL_PLAY_OK')) {
         throw "Unity normal play verification failed. See $log"
+    }
+    if (-not (Select-String -LiteralPath $log -SimpleMatch 'PROMPT_MATRIX_INDEPENDENT_OK')) {
+        throw "Unity independent text verification failed. See $log"
     }
     Write-Output "WPF and Unity Editor passed $($cases.Count) shared package reader cases and the normal play scenarios."
 }

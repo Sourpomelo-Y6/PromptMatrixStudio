@@ -21,7 +21,9 @@ namespace PromptMatrixGame
         public Character Employee { get; private set; }
         public Character Customer { get; private set; }
         public Interaction Interaction { get; private set; }
-        public bool IsPlayer { get; private set; }
+        private bool playerRole;
+        public bool IsPlayer => Independent ? Customer?.partner_role == "player" : playerRole;
+        public bool Independent => package?.Independent == true;
         public Label[] AvailableActions => package == null || Employee == null || Interaction == null ? Array.Empty<Label>()
             : IsNormalPlay ? NormalActions.Where(a => !MissingReactions(a).Any()).ToArray()
             : Interaction.actions.Where(a => package.scenes.Any(s => s.character_id == Employee.character_id && s.interaction_type_id == Interaction.interaction_type_id && s.action_id == a.id)).ToArray();
@@ -42,7 +44,7 @@ namespace PromptMatrixGame
         public string Message { get; private set; } = "出力済みのmanifest.jsonを指定してください。";
         public bool HasPackage => package != null;
         public bool IsNormalPlay => NormalPlayPackage.Supports(package);
-        public bool IsFullInteraction => package?.schema_version == PackageReader.PreviewVersion;
+        public bool IsFullInteraction => package?.FullInteraction == true;
         internal bool SupportsService => package?.schema_version == 2 && IsNormalPlay;
         public bool CanFinish => IsNormalPlay ? State == PlayState.Playing : State == PlayState.Result;
         public bool CanContinue => IsNormalPlay && State == PlayState.Result;
@@ -101,7 +103,7 @@ namespace PromptMatrixGame
             Interactions = loaded.interaction_types;
             Employee = Employees.FirstOrDefault(c => recordedEmployees.Contains(c.character_id)) ?? Employees.FirstOrDefault();
             Customer = Customers.FirstOrDefault(); Interaction = Interactions.FirstOrDefault();
-            Message = IsFullInteraction ? "版3パッケージを読み込みました。通常交流はルール版1を使用します。"
+            Message = IsFullInteraction ? $"版{package.schema_version}パッケージを読み込みました。通常交流はルール版1を使用します。"
                 : IsNormalPlay ? "通常交流パッケージを読み込みました。" : "1セル部分パッケージを読み込みました。";
         }
         internal void ClearPackage()
@@ -109,7 +111,7 @@ namespace PromptMatrixGame
             Dispose(); package = null; directory = null; ManifestPath = null; ManifestFingerprint = null;
             Employees = Array.Empty<Character>(); Customers = Array.Empty<Character>(); Interactions = Array.Empty<Interaction>();
             Employee = null; Customer = null; Interaction = null; State = PlayState.Selection;
-            IsPlayer = false;
+            playerRole = false;
         }
         internal void RejectLoad(string path, Exception exception)
         {
@@ -124,8 +126,8 @@ namespace PromptMatrixGame
         }
         public bool SelectRole(bool isPlayer)
         {
-            if (!IsFullInteraction || State != PlayState.Selection) return false;
-            IsPlayer = isPlayer;
+            if (!IsFullInteraction || Independent || State != PlayState.Selection) return false;
+            playerRole = isPlayer;
             return true;
         }
         public bool Start()
@@ -159,7 +161,8 @@ namespace PromptMatrixGame
             {
                 if (IsNormalPlay)
                     normalSession = NormalPlayPackage.Start(package, directory, Employee.character_id, Customer.character_id,
-                        Interaction.interaction_type_id, seed: normalPlaySeed, receiveImage: image => decodedImage = image);
+                        Interaction.interaction_type_id, seed: normalPlaySeed, receiveImage: image => decodedImage = image,
+                        receiveVariant: variant => ResultVariant = variant);
                 State = PlayState.Playing;
                 Message = confirmation;
                 return true;
@@ -185,7 +188,6 @@ namespace PromptMatrixGame
             Image = decodedImage;
             decodedImage = null;
             ResultCell = FindCell(action, turn.Draw.ReactionId);
-            ResultVariant = ResultCell.variants.Single(variant => variant.id == turn.Asset.CandidateId);
             ResultImagePath = turn.Asset.ImagePath;
             ActionName = ActionLabel(action);
             ReactionName = ReactionLabel(turn.Draw.ReactionId);

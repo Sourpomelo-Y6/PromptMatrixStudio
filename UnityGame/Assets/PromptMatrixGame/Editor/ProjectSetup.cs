@@ -41,7 +41,10 @@ namespace PromptMatrixGame.Editor
                     Environment.GetEnvironmentVariable("PROMPT_MATRIX_ORACLE"), report, session);
                 var normalRoot = Environment.GetEnvironmentVariable("PROMPT_MATRIX_NORMAL_ROOT");
                 if (!string.IsNullOrEmpty(normalRoot))
+                {
                     Verification.RunNormal(normalRoot, Path.Combine(Path.GetDirectoryName(report), "unity-normal-editor-report.json"), session);
+                    Verification.VerifyIndependent(Path.Combine(normalRoot, "independent"));
+                }
                 var previewRoot = Environment.GetEnvironmentVariable("PROMPT_MATRIX_PREVIEW_ROOT");
                 if (!string.IsNullOrEmpty(previewRoot))
                 {
@@ -86,6 +89,7 @@ namespace PromptMatrixGame.Editor
             }
             Debug.Log("PROMPT_MATRIX_READER_OK: " + suite.cases.Length);
             VerifyNormalPlay(root);
+            Verification.VerifyIndependent(Path.Combine(root, "independent"));
         }
 
         private static void VerifyNormalPlay(string root)

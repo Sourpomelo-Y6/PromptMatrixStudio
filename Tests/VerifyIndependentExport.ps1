@@ -1,6 +1,7 @@
+param([string]$RunDirectory)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
-$dir = Join-Path $repo ('TestResults/IndependentExport-' + [guid]::NewGuid().ToString('N'))
+$dir = if ($RunDirectory) { $RunDirectory } else { Join-Path $repo ('TestResults/IndependentExport-' + [guid]::NewGuid().ToString('N')) }
 New-Item -ItemType Directory $dir | Out-Null
 Add-Type -AssemblyName WindowsBase,PresentationFramework
 Add-Type -Path (Join-Path $repo 'PromptMatrixStudio/bin/Debug/net5.0-windows/PromptMatrixStudio.dll')
@@ -136,6 +137,28 @@ Assert ($preview.Lines.Count -eq 2 -and $preview.Lines[0].Text -eq 'p2' -and $pr
 $preview.SelectedPartnerIndex = $preview.Partners.Id.IndexOf($guest2.Id)
 Assert ($preview.Lines[0].Text -eq 'guest2-one' -and $preview.VariantNames.Count -eq 1) 'Switch partner by ID'
 
+if ($RunDirectory) {
+    $rows = foreach ($scene in $all.Scenes) {
+        $preview.SelectedEmployeeIndex = $preview.Employees.Id.IndexOf($scene.CharacterId)
+        $preview.SelectedInteractionIndex = $preview.Interactions.Id.IndexOf($scene.InteractionId)
+        $preview.SelectedReactionIndex = $preview.Reactions.Id.IndexOf($scene.ReactionId)
+        foreach ($partner in $preview.Partners) {
+            $preview.SelectedPartnerIndex = $preview.Partners.Id.IndexOf($partner.Id)
+            for ($i = 0; $i -lt $preview.VariantNames.Count; $i++) {
+                $preview.SelectedVariantIndex = $i
+                $variant = $scene.Variants[$i % $scene.Variants.Count]
+                @{
+                    character_id=$scene.CharacterId; interaction_type_id=$scene.InteractionId
+                    action_id=$scene.ActionId; reaction_id=$scene.ReactionId; partner_id=$partner.Id
+                    variant_index=$i; candidate_id=$variant.Id; is_player=$preview.IsPlayer
+                    image_sha256=(Get-FileHash (Join-Path $dir "all/$($variant.Image)")).Hash
+                    lines=@($preview.Lines | ForEach-Object { @{speaker=$_.Speaker; text=$_.Text} })
+                }
+            }
+        }
+    }
+}
+
 # Use the same exported cells with a playable action and three partner lines per reaction.
 $path = Join-Path $dir 'single/manifest.json'
 $data = (Get-Content $path -Raw).Replace('"start"','"match_partner"') | ConvertFrom-Json
@@ -161,12 +184,26 @@ try {
     Assert (!$demo.TryPlay($action) -and $demo.TurnCount -eq 0 -and $demo.RemainingStamina -eq $stamina) 'No commit on image failure'
 } finally { Rename-Item -LiteralPath (Join-Path $dir 'single/temporarily-missing') -NewName 'images' }
 $seen = @{}
+$turns = @()
+$engine = $demo.GetType().GetField('normalSession',[Reflection.BindingFlags]'Instance,NonPublic').GetValue($demo)
 while ($demo.IsPlaying) {
     Assert ($demo.TryPlay($action)) "Play $($demo.Message)"
     $key = $demo.ResultReaction
     $expected = 1 + ($seen[$key] % 3)
     Assert ($demo.ResultLines[0].Text -eq "p$expected" -and $demo.ResultImage) 'Independent per-cell visits'
     $seen[$key]++
+    if ($RunDirectory) {
+        $turn = $engine.History[$demo.TurnCount - 1]
+        $turns += @{
+            character_id=$demo.SelectedEmployee.Id; interaction_type_id=$demo.SelectedInteraction.Id
+            action_id=$turn.ActionId; reaction_id=$turn.Draw.ReactionId; candidate_id=$demo.ResultCandidateId
+            width=$demo.ResultImage.PixelWidth; height=$demo.ResultImage.PixelHeight
+            image_sha256=(Get-FileHash -LiteralPath $turn.Asset.ImagePath).Hash
+            number=$demo.TurnCount; stamina=$demo.RemainingStamina; roll=$turn.Draw.Roll; seed=$engine.Seed
+            end_reason=$turn.End.ToString()
+            lines=@($demo.ResultLines | ForEach-Object { @{speaker=$_.Speaker; text=$_.Text} })
+        }
+    }
     Assert ($demo.AdvanceResult()) 'Advance'
 }
 Assert (($seen.Values | Measure-Object -Maximum).Maximum -ge 2) 'Repeated reaction'
@@ -183,4 +220,7 @@ Assert (!$export.TryPrepareAll($true) -and $export.AllIssues.Count -eq 1 -and !$
 $cell.Adoption.Dialogue = 'restored'
 $export.UseIndependentText = $false
 Assert (!$export.TryPrepareInteraction($false) -and $export.InteractionInspection -match '版3') 'Legacy requirement unchanged'
+if ($RunDirectory) {
+    @{rows=$rows; turns=$turns} | ConvertTo-Json -Depth 12 | Set-Content (Join-Path $dir 'wpf.json')
+}
 'Independent export checks passed'

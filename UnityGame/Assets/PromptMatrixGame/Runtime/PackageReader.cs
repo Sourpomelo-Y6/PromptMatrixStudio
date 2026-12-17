@@ -7,20 +7,28 @@ using UnityEngine;
 namespace PromptMatrixGame
 {
     // Field names follow the package export contract. Only Japanese is supported in this slice.
-    [Serializable] public class Package { public int schema_version, rule_version; public Scene FindScene(Cell cell) => scenes.SingleOrDefault(scene => scene.Identity == cell.Identity); public string default_language; public Scope scope; public Feature[] features; public Character[] characters; public Interaction[] interaction_types; public Scene[] scenes; }
+    [Serializable] public class Package { public int schema_version, rule_version; public Scene FindScene(Cell cell) => scenes.SingleOrDefault(scene => scene.Identity == cell.Identity); public string default_language; public Scope scope; public Feature[] features; public Character[] characters; public Interaction[] interaction_types; public Scene[] scenes;
+        public TextTrack[] partner_dialogues;
+        public Narration[] narrations;
+        public bool Independent => schema_version == PackageReader.IndependentVersion;
+        public bool FullInteraction => Independent || schema_version == PackageReader.PreviewVersion;
+    }
+    [Serializable] public class TextTrack : Cell { public Japanese[] lines; }
+    [Serializable] public class Narration : TextTrack { public string position; }
     [Serializable] public class Scope { public string mode; public Cell[] cells; }
     [Serializable] public class Cell { public string character_id, interaction_type_id, action_id, reaction_id; public (string, string, string, string) Identity => (character_id, interaction_type_id, action_id, reaction_id); public string Key => JsonUtility.ToJson(this); }
     [Serializable] public class Scene : Cell { public Variant[] variants; }
     [Serializable] public class Variant { public string id, image; public Japanese dialogue, narration, customer_dialogue, player_dialogue, pre_dialogue_narration; }
     [Serializable] public class Japanese { public string ja; }
     [Serializable] public class Feature { public string feature_id, name; }
-    [Serializable] public class Character { public string character_id, name, character_type; public string[] feature_ids, preferred_feature_ids; }
+    [Serializable] public class Character { public string character_id, name, character_type, partner_role; public string[] feature_ids, preferred_feature_ids; }
     [Serializable] public class Interaction { public string interaction_type_id, name; public Label[] actions, reactions; }
     [Serializable] public class Label { public string id, name; }
 
     public static class PackageReader
     {
         public const int PreviewVersion = 3;
+        public const int IndependentVersion = 4;
         public const string InteractionScope = "interaction";
         public const string AllScope = "all";
         private static readonly string[] Actions = { "start", "move_directly", "match_partner", "move_intensely", "feint_stop", "capture_heart", "open_heart", "capture_and_open" };
@@ -59,9 +67,9 @@ namespace PromptMatrixGame
         }
         public static void Validate(Package p)
         {
-            Require(p != null && (p.schema_version == 1 || p.schema_version == 2 || p.schema_version == PreviewVersion)
+            Require(p != null && (p.schema_version == 1 || p.schema_version == 2 || p.FullInteraction)
                 && p.default_language == "ja", "未対応の版または言語です。");
-            var preview = p.schema_version == PreviewVersion;
+            var preview = p.FullInteraction;
             Require((p.schema_version != 2 && !preview) || NormalPlayPackage.Supports(p), "未対応の通常交流ルール版です。");
             var mode = p.scope?.mode;
             var all = preview && mode == AllScope;
@@ -108,6 +116,7 @@ namespace PromptMatrixGame
                     "セルの交流・行動・反応が未登録です。");
                 ValidateVariants(p.schema_version, scene);
             }
+            if (p.Independent) ValidateIndependent(p);
             if (preview)
             {
                 var employees = p.characters.Where(c => c.character_type == "employee").Select(c => c.character_id).ToHashSet();
@@ -127,11 +136,53 @@ namespace PromptMatrixGame
             return keys;
         }
 
+        private static void ValidateIndependent(Package p)
+        {
+            Require(p.partner_dialogues != null && p.narrations != null, "版4の文章一覧がありません。");
+            foreach (var c in p.characters)
+                Require(c.character_type == "employee" ? string.IsNullOrEmpty(c.partner_role)
+                    : c.partner_role == "customer" || c.partner_role == "player", "相手役が不正です。");
+            var partners = p.characters.Where(c => c.character_type == "customer_or_player").Select(c => c.character_id).ToHashSet();
+            var coordinates = p.scenes.Select(s => (s.interaction_type_id, s.action_id, s.reaction_id)).ToHashSet();
+            CellKeys(p.partner_dialogues, "相手のセリフ");
+            foreach (var row in p.partner_dialogues)
+            {
+                Require(partners.Contains(row.character_id) && coordinates.Contains((row.interaction_type_id, row.action_id, row.reaction_id)),
+                    "相手のセリフが収録範囲外です。");
+                ValidateLines(row.lines);
+            }
+            var cells = p.scenes.Select(s => s.Identity).ToHashSet();
+            var seen = new System.Collections.Generic.HashSet<((string, string, string, string), string)>();
+            foreach (var row in p.narrations)
+            {
+                Require(row != null && cells.Contains(row.Identity) && (row.position == "before" || row.position == "after")
+                    && seen.Add((row.Identity, row.position)), "語りの対象セル・挿入位置が不正、または重複しています。");
+                ValidateLines(row.lines);
+            }
+        }
+
+        private static void ValidateLines(Japanese[] lines)
+        {
+            Require(lines != null && (lines.Length == 1 || lines.Length == 3)
+                && lines.All(line => !string.IsNullOrWhiteSpace(line?.ja))
+                && lines.Select(line => line.ja.Trim()).Distinct().Count() == lines.Length,
+                "異なる日本語の文章が1案または3案必要です。");
+        }
+
         private static void ValidateVariants(int version, Scene scene)
         {
             Unique(scene.variants, v => v?.id, "採用候補");
             Require(scene.variants.Length == 1 || (version != 1 && scene.variants.Length == 3),
-                "採用した画像・文章が必要です。版2・版3では1案または3案を収録できます。");
+                "採用した画像・文章が必要です。版2～4では1案または3案を収録できます。");
+            if (version == IndependentVersion)
+            {
+                ValidateLines(scene.variants.Select(v => v.dialogue).ToArray());
+                foreach (var v in scene.variants)
+                    Require(!string.IsNullOrWhiteSpace(v.image) && v.image == scene.variants[0].image
+                        && new[] { v.narration, v.customer_dialogue, v.player_dialogue, v.pre_dialogue_narration }
+                            .All(text => string.IsNullOrEmpty(text?.ja)), "版4の採用画像が不一致、または旧形式の文章が含まれています。");
+                return;
+            }
             foreach (var variant in scene.variants)
             {
                 Require(!string.IsNullOrWhiteSpace(variant.dialogue?.ja) && !string.IsNullOrWhiteSpace(variant.narration?.ja),

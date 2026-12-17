@@ -62,6 +62,7 @@ try{
  $exe=Join-Path $repo 'TestResults/UnityBuild/Latest/PromptMatrixGame.exe'
  $serviceRoot=Join-Path $run 'service-ui-saves'
  Run-Process $exe @('-screen-fullscreen','0','-screen-width','1400','-screen-height','900','-logFile',('"'+(Join-Path $run 'player.log')+'"'),'--manifest',('"'+$manifest+'"'),'--oracle',('"'+$oracle+'"'),'--verify-report',('"'+(Join-Path $run 'unity-player-report.json')+'"'),'--capture',('"'+(Join-Path $run 'unity-player.png')+'"'),'--normal-root',('"'+$normalRoot+'"'),'--preview-root',('"'+$previewRoot+'"'),'--service-save-root',('"'+$serviceRoot+'"')) 90
+ if(-not (Select-String -LiteralPath (Join-Path $run 'player.log') -SimpleMatch 'PROMPT_MATRIX_INDEPENDENT_UI_OK')){throw 'Debug Player version 4 Canvas verification failed'}
  $player=Get-Content (Join-Path $run 'unity-player-report.json') -Raw|ConvertFrom-Json
  if(-not $player.allPassed -or -not (Test-Path (Join-Path $run 'unity-player.png'))){throw 'Player verification or screenshot failed'}
  $ui=Get-Content (Join-Path $run 'unity-ui-report.json') -Raw|ConvertFrom-Json

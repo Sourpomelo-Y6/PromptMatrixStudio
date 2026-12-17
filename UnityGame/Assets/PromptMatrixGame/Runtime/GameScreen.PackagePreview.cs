@@ -15,7 +15,7 @@ namespace PromptMatrixGame
         private void EnterNormalFromPreview()
         {
             session.Open(preview.Package, preview.ManifestPath, preview.ManifestFingerprint);
-            session.Select(preview.Employee, session.Customer, preview.Interaction);
+            session.Select(preview.Employee, preview.Partner ?? session.Customer, preview.Interaction);
             choices.anchoredPosition = result.anchoredPosition = Vector2.zero;
         }
 
@@ -34,6 +34,13 @@ namespace PromptMatrixGame
                     () => preview.SelectCell(employee, preview.Interaction, preview.Action, preview.Reaction), true,
                     employee == preview.Employee, "Employee:" + employee.character_id);
 
+            if (preview.Package.Independent)
+            {
+                RowText(choices, "客、またはプレイヤー", 23);
+                foreach (var partner in preview.Partners)
+                    RowButton(choices, partner.name, () => preview.SelectPartner(partner), true,
+                        partner == preview.Partner, "Partner:" + partner.character_id);
+            }
             RowText(choices, "交流", 23);
             foreach (var interaction in preview.Interactions)
                 RowButton(choices, interaction.name, () =>
@@ -57,13 +64,16 @@ namespace PromptMatrixGame
             RowText(result, $"{preview.Employee.name}／{preview.Interaction.name}／{preview.Action.name} × {preview.Reaction.name}", 22);
             var options = Rect("PreviewOptions", result, 0, 0, 884, 40);
             options.gameObject.AddComponent<LayoutElement>().preferredHeight = 40;
-            Button(Rect("Role:customer", options, 0, 0, 108, 40), "客", () => preview.IsPlayer = false, true, !preview.IsPlayer);
-            Button(Rect("Role:player", options, 116, 0, 108, 40), "プレイヤー", () => preview.IsPlayer = true, true, preview.IsPlayer);
-            var variants = preview.Cell?.variants.Length ?? 0;
+            if (!preview.Package.Independent)
+            {
+                Button(Rect("Role:customer", options, 0, 0, 108, 40), "客", () => preview.IsPlayer = false, true, !preview.IsPlayer);
+                Button(Rect("Role:player", options, 116, 0, 108, 40), "プレイヤー", () => preview.IsPlayer = true, true, preview.IsPlayer);
+            }
+            var variants = preview.VariantCount;
             for (var index = 0; index < variants; index++)
             {
                 var choice = index;
-                Button(Rect("Variant:" + choice, options, 256 + choice * 102, 0, 94, 40), $"{choice + 1}案目",
+                Button(Rect("Variant:" + choice, options, (preview.Package.Independent ? 0 : 256) + choice * 102, 0, 94, 40), $"{choice + 1}案目",
                     () => preview.SelectVariant(choice), true, choice == preview.VariantIndex);
             }
             if (preview.Image != null)
@@ -89,6 +99,53 @@ namespace PromptMatrixGame
             var aspect = image.gameObject.AddComponent<AspectRatioFitter>();
             aspect.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
             aspect.aspectRatio = (float)texture.width / texture.height;
+        }
+
+        private void VerifyIndependentButtons(string root)
+        {
+            var suite = JsonUtility.FromJson<IndependentSuite>(File.ReadAllText(PackageReader.Resolve(Path.Combine(root, "wpf.json"))));
+            Button[] Buttons() => transformCanvas.GetComponentsInChildren<Button>();
+            Button Named(string name) => Buttons().Single(b => b.name == name);
+            void Click(Button button)
+            {
+                if (!button.interactable) throw new InvalidOperationException("Button unavailable: " + button.name);
+                button.onClick.Invoke();
+            }
+            void CheckLines(string prefix, PreviewText[] expected)
+            {
+                var labels = result.GetComponentsInChildren<Text>();
+                if (!labels.Where(t => t.name == prefix + "Speaker").Select(t => t.text).SequenceEqual(expected.Select(t => t.speaker))
+                    || !labels.Where(t => t.name == prefix + "Line").Select(t => t.text).SequenceEqual(expected.Select(t => t.text)))
+                    throw new InvalidOperationException(prefix + " version 4 text differs from WPF");
+            }
+
+            manifest.text = Path.Combine(root, "all", "manifest.json");
+            Click(loadButton);
+            var row = suite.rows.First(r => r.is_player && r.variant_index == 2 && r.lines.Length == 4);
+            Click(Named("Employee:" + row.character_id));
+            Click(Named("Interaction:" + row.interaction_type_id));
+            Click(Named("Action:" + row.action_id));
+            Click(Named("Reaction:" + row.reaction_id));
+            Click(Named("Partner:" + row.partner_id));
+            Click(Named("Variant:2"));
+            CheckLines("Preview", row.lines);
+
+            manifest.text = Path.Combine(root, "single", "manifest.json");
+            Click(loadButton);
+            Click(Named("Partner:" + row.partner_id));
+            Click(Named("EnterNormalFromPreview"));
+            if (!session.IsPlayer || Named("DemoRole:customer").interactable || Named("DemoRole:player").interactable
+                || Buttons().Any(b => b.GetComponentInChildren<Text>().text == "1席営業へ"))
+                throw new InvalidOperationException("Version 4 participant or service controls");
+            Click(Buttons().Single(b => b.GetComponentInChildren<Text>().text == "開始"));
+            foreach (var turn in suite.turns)
+            {
+                Click(Named("DemoAction:" + turn.action_id));
+                CheckLines("Demo", turn.lines);
+                if (!Verification.MatchesNormalV3Turn(session, turn)) throw new InvalidOperationException("Version 4 Canvas turn");
+                Click(Buttons().Single(b => b.GetComponentInChildren<Text>().text == "読み終えた"));
+            }
+            Debug.Log("PROMPT_MATRIX_INDEPENDENT_UI_OK");
         }
 
         private void VerifyPreviewButtons(string root, string reportPath)
