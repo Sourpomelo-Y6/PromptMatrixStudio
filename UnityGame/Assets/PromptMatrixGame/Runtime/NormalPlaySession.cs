@@ -15,8 +15,12 @@ namespace PromptMatrixGame.Rules
         public string Narration { get; }
 
         public NormalPlayAsset(string candidateId, string imagePath, string dialogue, string narration)
+            : this(candidateId, imagePath, dialogue, narration, false) { }
+
+        internal NormalPlayAsset(string candidateId, string imagePath, string dialogue, string narration, bool allowMissingNarration)
         {
-            if (new[] { candidateId, imagePath, dialogue, narration }.Any(string.IsNullOrWhiteSpace))
+            if (new[] { candidateId, imagePath, dialogue }.Any(string.IsNullOrWhiteSpace)
+                || (!allowMissingNarration && string.IsNullOrWhiteSpace(narration)))
                 throw new InvalidDataException("採用候補・画像・日本語文章が不足しています。");
             CandidateId = candidateId;
             ImagePath = imagePath;

@@ -20,7 +20,7 @@ namespace PromptMatrixStudio.ViewModels
         private string directory;
         private string packageStatus;
         private string manifestPath = "";
-        private string message = "版3パッケージのmanifest.jsonを開いてください。";
+        private string message = "版3・版4パッケージのmanifest.jsonを開いてください。";
         private int selectedEmployeeIndex = -1;
         private int selectedInteractionIndex = -1;
         private int selectedActionIndex = -1;
@@ -28,6 +28,24 @@ namespace PromptMatrixStudio.ViewModels
         private IReadOnlyList<PackageVariant> variants = Array.Empty<PackageVariant>();
         private int selectedVariantIndex = -1;
         private bool isPlayer;
+        private GamePackage current;
+        private int selectedPartnerIndex = -1;
+        public bool IsIndependent => current?.SchemaVersion == GamePackageStorage.IndependentTextVersion;
+        public bool CanChooseRole => !IsIndependent;
+        public IReadOnlyList<PackageCharacter> Partners { get; private set; } = Array.Empty<PackageCharacter>();
+        private PackageCharacter SelectedPartner => Partners.ElementAtOrDefault(selectedPartnerIndex);
+        public int SelectedPartnerIndex
+        {
+            get => selectedPartnerIndex;
+            set
+            {
+                if (value == selectedPartnerIndex || value < 0 || value >= Partners.Count) return;
+                selectedPartnerIndex = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(IsPlayer));
+                SelectScene();
+            }
+        }
 
         public string ManifestPath { get => manifestPath; set { manifestPath = value; OnPropertyChanged(); } }
         public string Message { get => message; private set { message = value; OnPropertyChanged(); } }
@@ -109,10 +127,10 @@ namespace PromptMatrixStudio.ViewModels
 
         public bool IsPlayer
         {
-            get => isPlayer;
+            get => IsIndependent ? SelectedPartner?.PartnerRole == Character.PlayerRole : isPlayer;
             set
             {
-                if (isPlayer == value) return;
+                if (IsIndependent || isPlayer == value) return;
                 isPlayer = value;
                 OnPropertyChanged();
                 UpdateLines();
@@ -128,7 +146,7 @@ namespace PromptMatrixStudio.ViewModels
             {
                 var dialog = new OpenFileDialog
                 {
-                    Title = "版3パッケージのmanifest.jsonを開く", Filter = "manifest.json|manifest.json", CheckFileExists = true
+                    Title = "版3・版4パッケージのmanifest.jsonを開く", Filter = "manifest.json|manifest.json", CheckFileExists = true
                 };
                 if (dialog.ShowDialog() == true) TryLoad(dialog.FileName);
             });
@@ -146,8 +164,8 @@ namespace PromptMatrixStudio.ViewModels
                     throw new InvalidDataException("パッケージのmanifest.jsonを指定してください。");
                 var root = Path.GetDirectoryName(fullPath);
                 var package = GamePackageStorage.Load(root);
-                if (package.SchemaVersion != GamePackageStorage.FullInteractionVersion)
-                    throw new InvalidDataException("収録素材の確認には版3が必要です。版1・版2はデモプレイで開いてください。");
+                if (package.SchemaVersion is not (GamePackageStorage.FullInteractionVersion or GamePackageStorage.IndependentTextVersion))
+                    throw new InvalidDataException("収録素材の確認には版3または版4が必要です。版1・版2はデモプレイで開いてください。");
                 SetPackage(package, root);
                 return true;
             }
@@ -166,12 +184,22 @@ namespace PromptMatrixStudio.ViewModels
             OnPropertyChanged(nameof(SelectedInteractionIndex));
 
             directory = root;
+            current = package;
+            selectedPartnerIndex = -1;
+            OnPropertyChanged(nameof(SelectedPartnerIndex));
+            Partners = IsIndependent ? package.Characters.Where(c => c.CharacterType == Character.CustomerOrPlayerType).ToArray()
+                : Array.Empty<PackageCharacter>();
+            OnPropertyChanged(nameof(Partners));
+            selectedPartnerIndex = Partners.Count == 0 ? -1 : 0;
+            OnPropertyChanged(nameof(SelectedPartnerIndex));
+            OnPropertyChanged(nameof(IsIndependent));
+            OnPropertyChanged(nameof(CanChooseRole));
             var employeeIds = package?.Scenes.Select(scene => scene.CharacterId).ToHashSet();
             Employees = package?.Characters.Where(character => employeeIds.Contains(character.Id)).ToArray() ?? Array.Empty<PackageCharacter>();
             Interactions = package?.Interactions.ToArray() ?? Array.Empty<PackageInteraction>();
             scenes = package?.Scenes.ToDictionary(scene => scene.Key) ?? new Dictionary<string, PackageScene>();
             var scope = package?.Scope.Mode == GamePackageStorage.AllInteractionsScope ? "全件出力" : "交流全セル出力";
-            packageStatus = $"{scope}（版3）／収録 {scenes.Count} セル";
+            packageStatus = $"{scope}（版{package?.SchemaVersion}）／収録 {scenes.Count} セル";
             isPlayer = false;
             OnPropertyChanged(nameof(Employees));
             OnPropertyChanged(nameof(Interactions));
@@ -211,7 +239,7 @@ namespace PromptMatrixStudio.ViewModels
             };
             if (scenes.TryGetValue(key.Key, out var scene))
             {
-                variants = scene.Variants;
+                variants = PackageSceneText.Resolve(current, scene, SelectedPartner);
                 var label = $"{SelectedEmployee.Name}／{SelectedInteraction.Name}／{SelectedAction.Name} × {SelectedReaction.Name}";
                 try
                 {

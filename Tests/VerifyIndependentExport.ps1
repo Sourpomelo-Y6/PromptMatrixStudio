@@ -124,7 +124,57 @@ Assert-Rejected { param($p) $p.Narrations[0].Position = 'unknown' } 'Unknown pos
 Assert-Rejected { param($p) $p.Narrations[1].Lines.RemoveAt(1) } 'Two lines'
 Assert-Rejected { param($p) $p.PartnerDialogues[0].ActionId = 'disabled' } 'Out of scope'
 Assert-Rejected { param($p) $p.Scenes[0].Variants[0].Dialogue['ja'] = ' ' } 'Empty employee'
-Assert (!$vm.DemoPlay.TryLoad((Join-Path $dir 'single/manifest.json'))) 'No legacy playback for version 4'
+$preview = $vm.PackagePreview
+Assert ($preview.TryLoad((Join-Path $dir 'empty/manifest.json')) -and $preview.Lines.Count -eq 1) 'Employee only'
+Assert ($preview.TryLoad((Join-Path $dir 'all/manifest.json'))) 'Open all in preview'
+$preview.SelectedPartnerIndex = $preview.Partners.Id.IndexOf($player.Id)
+$preview.SelectedVariantIndex = 2
+Assert (($preview.Lines.Text -join '/') -eq 'p3/before/third/after3' -and $preview.Lines[0].Speaker -eq 'プレイヤー') 'Player tracks'
+$preview.SelectedEmployeeIndex = $preview.Employees.Id.IndexOf($second.Id)
+$preview.SelectedVariantIndex = 1
+Assert ($preview.Lines.Count -eq 2 -and $preview.Lines[0].Text -eq 'p2' -and $preview.Lines[1].Speaker -eq 'Bob') 'Three partner lines with one employee line'
+$preview.SelectedPartnerIndex = $preview.Partners.Id.IndexOf($guest2.Id)
+Assert ($preview.Lines[0].Text -eq 'guest2-one' -and $preview.VariantNames.Count -eq 1) 'Switch partner by ID'
+
+# Use the same exported cells with a playable action and three partner lines per reaction.
+$path = Join-Path $dir 'single/manifest.json'
+$data = (Get-Content $path -Raw).Replace('"start"','"match_partner"') | ConvertFrom-Json
+$template = $data.partner_dialogues | Where-Object character_id -eq $player.Id
+$data.partner_dialogues = foreach ($scene in $data.scenes) {
+    $row = $template.PSObject.Copy()
+    $row.reaction_id = $scene.reaction_id
+    $row
+}
+$data.features = @(@{feature_id='tea';name='Tea'})
+($data.characters | Where-Object character_id -eq $first.Id).feature_ids = @('tea')
+($data.characters | Where-Object character_id -eq $player.Id).preferred_feature_ids = @('tea')
+$data | ConvertTo-Json -Depth 20 | Set-Content $path
+$demo = $vm.DemoPlay
+Assert ($demo.TryLoad($path)) "Open v4 $($demo.Message)"
+$demo.SelectedCustomer = $demo.Customers | Where-Object Id -eq $player.Id
+Assert ($demo.IsPlayer -and !$demo.CanChooseRole -and $demo.MatchingFeatures -eq 'Tea' -and $demo.TryStart()) 'Role and preference'
+$action = $demo.AvailableActions[0]
+$stamina = $demo.RemainingStamina
+$images = Join-Path $dir 'single/images'
+Rename-Item -LiteralPath $images -NewName 'temporarily-missing'
+try {
+    Assert (!$demo.TryPlay($action) -and $demo.TurnCount -eq 0 -and $demo.RemainingStamina -eq $stamina) 'No commit on image failure'
+} finally { Rename-Item -LiteralPath (Join-Path $dir 'single/temporarily-missing') -NewName 'images' }
+$seen = @{}
+while ($demo.IsPlaying) {
+    Assert ($demo.TryPlay($action)) "Play $($demo.Message)"
+    $key = $demo.ResultReaction
+    $expected = 1 + ($seen[$key] % 3)
+    Assert ($demo.ResultLines[0].Text -eq "p$expected" -and $demo.ResultImage) 'Independent per-cell visits'
+    $seen[$key]++
+    Assert ($demo.AdvanceResult()) 'Advance'
+}
+Assert (($seen.Values | Measure-Object -Maximum).Maximum -ge 2) 'Repeated reaction'
+Assert ($demo.ReplaySession() -and $demo.TryPlay($action) -and $demo.ResultLines[0].Text -eq 'p1') 'Replay resets visits'
+$demo.ResetParticipants()
+$demo.SelectedCustomer = $demo.Customers | Where-Object Id -eq $guest.Id
+Assert (!$demo.IsPlayer -and $demo.MatchingFeatures -eq 'なし' -and $demo.TryStart() -and $demo.TryPlay($action) -and $demo.ResultLines[0].Speaker -ne '客') 'Missing partner omitted'
+
 $guest2.StudioRole = 'employee'
 Assert (!$export.TryPrepareInteraction($true) -and $export.InteractionInspection -match '役割不一致') 'Reject invalid speaker before publishing'
 $guest2.StudioRole = 'customer'

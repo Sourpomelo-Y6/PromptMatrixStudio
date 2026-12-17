@@ -402,7 +402,7 @@ try {
  $tabs.SelectedItem=$tabs.Items | Where-Object Header -eq '収録素材の確認'
  $panel.Measure([System.Windows.Size]::new(1450,1100)); $panel.Arrange([System.Windows.Rect]::new(0,0,1450,1100)); $panel.UpdateLayout()
  $window.Dispatcher.Invoke([Action]{},[System.Windows.Threading.DispatcherPriority]::ApplicationIdle)
- $previewPath=Find-PreviewElement $panel '版3パッケージのmanifest.json'
+ $previewPath=Find-PreviewElement $panel '版3・版4パッケージのmanifest.json'
  $loadPreview=Find-ExportButton $panel '読込'
  $employeeChoice=Find-PreviewElement $panel '収録セルの従業員'
  $interactionChoice=Find-PreviewElement $panel '収録セルの交流'

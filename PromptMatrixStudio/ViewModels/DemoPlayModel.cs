@@ -50,7 +50,8 @@ namespace PromptMatrixStudio.ViewModels
         public string Message { get => message; private set { message = value; OnPropertyChanged(); } }
         public string State => state;
         public bool IsNormalPlay => NormalPlayPackage.Supports(package);
-        public bool IsFullInteraction => package?.SchemaVersion == GamePackageStorage.FullInteractionVersion;
+        public bool IsFullInteraction => CanChooseRole || package?.SchemaVersion == GamePackageStorage.IndependentTextVersion;
+        public bool CanChooseRole => package?.SchemaVersion == GamePackageStorage.FullInteractionVersion;
         public bool CanContinue => IsNormalPlay && IsShowingResult;
         public int RemainingStamina => normalSession?.Stamina ?? 0;
         public string StaminaStatus => normalSession == null ? "" : $"残り体力：{RemainingStamina}";
@@ -73,7 +74,7 @@ namespace PromptMatrixStudio.ViewModels
         public PackageCharacter SelectedCustomer
         {
             get => selectedCustomer;
-            set { if (SessionActive) return; selectedCustomer = value; OnPropertyChanged(); SelectionChanged(); }
+            set { if (SessionActive) return; selectedCustomer = value; OnPropertyChanged(nameof(IsPlayer)); OnPropertyChanged(); SelectionChanged(); }
         }
         public PackageInteraction SelectedInteraction
         {
@@ -83,10 +84,11 @@ namespace PromptMatrixStudio.ViewModels
         public IReadOnlyList<KeyValuePair<bool, string>> Roles => PackageSceneText.Roles;
         public bool IsPlayer
         {
-            get => isPlayer;
+            get => package?.SchemaVersion == GamePackageStorage.IndependentTextVersion
+                ? SelectedCustomer?.PartnerRole == Character.PlayerRole : isPlayer;
             set
             {
-                if (SessionActive || isPlayer == value) return;
+                if (SessionActive || !CanChooseRole || isPlayer == value) return;
                 isPlayer = value;
                 OnPropertyChanged();
             }
@@ -175,8 +177,6 @@ namespace PromptMatrixStudio.ViewModels
                     throw new InvalidDataException("パッケージのmanifest.jsonを指定してください。");
                 var root = Path.GetDirectoryName(fullPath);
                 var loaded = GamePackageStorage.Load(root);
-                if (loaded.SchemaVersion == GamePackageStorage.IndependentTextVersion)
-                    throw new InvalidDataException("版4のデモプレイは未対応です。版1～3を選択してください。");
                 package = loaded;
                 packageDirectory = root;
                 LoadedManifestPath = fullPath;
@@ -190,7 +190,7 @@ namespace PromptMatrixStudio.ViewModels
                 SelectedEmployee = Employees.FirstOrDefault(c => recordedEmployees.Contains(c.Id)) ?? Employees.FirstOrDefault();
                 SelectedCustomer = Customers.FirstOrDefault();
                 SelectedInteraction = Interactions.FirstOrDefault();
-                Message = IsFullInteraction ? "版3パッケージを読み込みました。通常交流はルール版1を使用します。"
+                Message = IsFullInteraction ? $"版{loaded.SchemaVersion}パッケージを読み込みました。通常交流はルール版1を使用します。"
                     : IsNormalPlay ? "通常交流パッケージを読み込みました。" : "1セル部分パッケージを読み込みました。";
                 return true;
             }
@@ -268,7 +268,7 @@ namespace PromptMatrixStudio.ViewModels
         private void NotifyState()
         {
             foreach (var name in new[] { nameof(State), nameof(IsChoosing), nameof(IsPlaying), nameof(IsShowingResult), nameof(IsFinished),
-                nameof(CanStart), nameof(SessionStatus), nameof(IsNormalPlay), nameof(IsFullInteraction), nameof(CanContinue), nameof(HistorySummary) }) OnPropertyChanged(name);
+                nameof(CanStart), nameof(SessionStatus), nameof(IsNormalPlay), nameof(IsFullInteraction), nameof(CanChooseRole), nameof(CanContinue), nameof(HistorySummary) }) OnPropertyChanged(name);
             CommandManager.InvalidateRequerySuggested();
         }
         public bool TryStart()

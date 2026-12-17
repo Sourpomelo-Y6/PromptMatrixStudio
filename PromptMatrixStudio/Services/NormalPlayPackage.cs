@@ -14,6 +14,7 @@ namespace PromptMatrixStudio.Services
         {
             2 => package.RuleVersion == 1,
             GamePackageStorage.FullInteractionVersion => package.RuleVersion is 0 or 1,
+            GamePackageStorage.IndependentTextVersion => package.RuleVersion == 0,
             _ => false
         };
 
@@ -30,7 +31,7 @@ namespace PromptMatrixStudio.Services
             string interactionId, int stamina, uint seed, Action<BitmapImage, PackageVariant> receiveAsset)
         {
             if (!Supports(package))
-                throw new InvalidDataException("通常交流にはパッケージ版2または版3と、対応するルール版が必要です。");
+                throw new InvalidDataException("通常交流にはパッケージ版2～4と、対応するルール版が必要です。");
             var employee = package.Characters.SingleOrDefault(c => c.Id == employeeId && c.CharacterType == Character.EmployeeType);
             var customer = package.Characters.SingleOrDefault(c => c.Id == customerId && c.CharacterType == Character.CustomerOrPlayerType);
             var interaction = package.Interactions.SingleOrDefault(i => i.Id == interactionId);
@@ -46,7 +47,8 @@ namespace PromptMatrixStudio.Services
                 interaction.Actions.Select(action => action.Id), (action, reaction) => Find(action, reaction) != null,
                 (action, reaction, visits) =>
                 {
-                    var variants = Find(action, reaction)?.Variants;
+                    var scene = Find(action, reaction);
+                    var variants = scene == null ? null : PackageSceneText.Resolve(package, scene, customer);
                     if (variants == null || variants.Count == 0) throw new InvalidDataException("採用素材がありません。");
                     var variant = variants[visits % variants.Count];
                     try
@@ -55,7 +57,8 @@ namespace PromptMatrixStudio.Services
                         var image = GamePackageStorage.ReadImage(path);
                         var dialogue = variant.Dialogue?.GetValueOrDefault("ja");
                         var narration = variant.Narration?.GetValueOrDefault("ja");
-                        var asset = new NormalPlayAsset(variant.Id, path, dialogue, narration);
+                        var asset = new NormalPlayAsset(variant.Id, path, dialogue, narration,
+                            allowMissingNarration: package.SchemaVersion == GamePackageStorage.IndependentTextVersion);
                         receiveAsset?.Invoke(image, variant);
                         return asset;
                     }
