@@ -120,7 +120,7 @@ namespace PromptMatrixStudio.ViewModels
                         return;
                     var row = GetOrCreateEntry(employee.Id, interaction.Id, cell);
                     var scene = DescribeScene(employee, interaction, cell, row) + prompt;
-                    targets.Add((cell.Label + (before ? " 地の文" : " 描写文"), scene, before,
+                    targets.Add((cell.Label + (before ? " 発言前の描写" : " 発言後の描写"), scene, before,
                         before ? row.BeforeSpeech : row.AfterSpeech, row, prompt.Length > 0, plan));
                 }
                 if (batch ? NarrationMode != "after" : editor.BeforeSpeech) AddTarget(true, beforePlan);

@@ -105,9 +105,9 @@ namespace PromptMatrixStudio.ViewModels
                     if (!string.IsNullOrWhiteSpace(text)) lines.Add(new PackageSceneLine(speaker, text));
                 }
                 Add(Partner?.Person?.Name, PartnerLine.Text);
-                Add("地の文", Before.Text);
+                Add("発言前の描写", Before.Text);
                 Add(Employee?.Name, EmployeeLine.Text);
-                Add("描写文", After.Text);
+                Add("発言後の描写", After.Text);
                 return lines;
             }
         }
@@ -117,9 +117,9 @@ namespace PromptMatrixStudio.ViewModels
             this.owner = owner;
             void Refresh() => OnPropertyChanged(nameof(Lines));
             PartnerLine = new PreviewTextChoice("相手のセリフ", false, Refresh);
-            Before = new PreviewTextChoice("地の文", true, Refresh);
+            Before = new PreviewTextChoice("発言前の描写", true, Refresh);
             EmployeeLine = new PreviewTextChoice("従業員のセリフ", false, Refresh);
-            After = new PreviewTextChoice("描写文", true, Refresh);
+            After = new PreviewTextChoice("発言後の描写", true, Refresh);
             Choices = new[] { PartnerLine, Before, EmployeeLine, After };
             Employees = owner.Characters.Where(c => c.CharacterType == Character.EmployeeType).ToArray();
             Interactions = owner.InteractionList.Interactions.ToArray();

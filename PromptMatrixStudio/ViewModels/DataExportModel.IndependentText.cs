@@ -94,7 +94,7 @@ namespace PromptMatrixStudio.ViewModels
             var after = package.Narrations.Count - before;
             var count = (long)employees.Count * cells.Count;
             return $"任意素材の未採用　相手のセリフ {(long)partners.Count * cells.Count - package.PartnerDialogues.Count} 件"
-                + $"・地の文 {count - before} 件・描写文 {count - after} 件"
+                + $"・発言前の描写 {count - before} 件・発言後の描写 {count - after} 件"
                 + (excluded > 0 ? $"。役割未設定の人物 {excluded} 人を除外しました。" : "")
                 + (partners.Count == 0 ? " 通常交流にはお客またはプレイヤーが1人以上必要です。" : "");
         }

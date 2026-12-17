@@ -45,7 +45,7 @@ namespace PromptMatrixStudio.ViewModels
             TryBuildPrompt(editor, DialogueGuidance,
                 $"生成するのは対象{speaker}のセリフのみです。", out prompt, out error);
 
-        internal const string NarrationGuidance = "場面の順序は相手の発言、地の文、従業員の発言、描写文です。固有名や発言の引用は避けてください。";
+        internal const string NarrationGuidance = "場面の順序は相手の発言、発言前の描写、従業員の発言、発言後の描写です。固有名や発言の引用は避けてください。";
         internal static string NarrationOutput(bool before) =>
             before ? "生成するのは従業員の発言直前の地の文のみです。" : "生成するのは従業員の発言直後の描写文のみです。";
 
@@ -106,8 +106,8 @@ namespace PromptMatrixStudio.ViewModels
         private readonly DialogueReference voice = new("口調の見本", "本人の一人称・語尾・敬語だけを参考にし、出来事は引き継がない。", sharedSample: true);
         private readonly DialogueReference response = new("応じ方の見本", "別の従業員の応じ方を本人の性格・口調で言い換える。");
         private readonly DialogueReference partner = new("相手の発言", "相手の発言に自然に応じる。");
-        private readonly DialogueReference before = new("地の文", "発言直前の仕草や感情に合わせる。");
-        private readonly DialogueReference after = new("描写文", "発言後の描写につなげ、まだ起きていないことを先取りしない。");
+        private readonly DialogueReference before = new("発言前の描写", "発言直前の仕草や感情に合わせる。");
+        private readonly DialogueReference after = new("発言後の描写", "発言後の描写につなげ、まだ起きていないことを先取りしない。");
 
         public DialogueReference[] References => new[] { voice, response, partner, before, after };
 

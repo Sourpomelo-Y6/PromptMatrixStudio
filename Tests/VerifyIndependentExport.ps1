@@ -69,9 +69,9 @@ try {
     $toggle.SetCurrentValue([Windows.Controls.Primitives.ToggleButton]::IsCheckedProperty,$true)
     Assert ($export.UseIndependentText) 'Version switch binding'
 } finally { $window.Close() }
-Assert (!$export.TryPrepareAll($true) -and $export.AllInspection -match '描写文 6 件' -and $export.AllIssues.Count -eq 6 -and !(Test-Path $export.OutputDirectory)) 'Missing images block publication'
+Assert (!$export.TryPrepareAll($true) -and $export.AllInspection -match '発言後の描写 6 件' -and $export.AllIssues.Count -eq 6 -and !(Test-Path $export.OutputDirectory)) 'Missing images block publication'
 Set-Scenes $first $tea
-Assert ($export.TryPrepareInteraction($false) -and $export.InteractionInspection -match '地の文 6 件' -and !(Test-Path $export.OutputDirectory)) 'Optional count without publishing'
+Assert ($export.TryPrepareInteraction($false) -and $export.InteractionInspection -match '発言前の描写 6 件' -and !(Test-Path $export.OutputDirectory)) 'Optional count without publishing'
 Assert ($export.TryPrepareInteraction($true)) 'Allow no partner or narration'
 $empty = Read-Moved 'empty'
 Assert ($empty.PartnerDialogues.Count -eq 0 -and $empty.Narrations.Count -eq 0 -and $empty.Scenes.Count -eq 6) 'Empty optional lists'

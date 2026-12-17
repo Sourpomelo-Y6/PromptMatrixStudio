@@ -368,7 +368,7 @@
                                         <Button Content="不足分の従業員セリフを生成" Command="{Binding InteractionText.GenerateDrafts}" Padding="12,6"/>
                                         <Button Content="このセルの候補のセリフを消去" Command="{Binding InteractionText.ClearDrafts}" Padding="12,6" Margin="8,0,0,0"/>
                                     </StackPanel>
-                                    <TextBlock Text="生成するのは従業員のセリフのみです（各セル3案）。候補の反映・消去は従業員のセリフだけが対象です。画像と従業員のセリフだけで採用できます。版1～3への出力には、収録する各案の描写文も必要です。" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                                    <TextBlock Text="生成するのは従業員のセリフのみです（各セル3案）。候補の反映・消去は従業員のセリフだけが対象です。画像と従業員のセリフだけで採用できます。版1～3への出力には、収録する各案の発言後の描写も必要です。" TextWrapping="Wrap" Margin="0,8,0,0"/>
                                     <TextBlock Text="{Binding InteractionText.BatchScope}" TextWrapping="Wrap" Margin="0,8,0,4"/>
                                     <WrapPanel>
                                         <Button Content="参考文と対象を事前確認" Tag="Employee" Click="PreviewBatchReferences" IsEnabled="{Binding IsEnabled, ElementName=EmployeeBatchButton}" Padding="10,5" Margin="0,0,8,0"/>
@@ -563,9 +563,9 @@
                     </ScrollViewer>
                 </DockPanel>
             </TabItem>
-            <TabItem x:Name="NarrationTab" Header="地の文・描写文" Selector.Selected="NarrationTabSelected">
+            <TabItem x:Name="NarrationTab" Header="発言前の描写・発言後の描写" Selector.Selected="NarrationTabSelected">
                 <DockPanel Margin="16">
-                    <TextBlock DockPanel.Dock="Top" Text="地の文・描写文" FontSize="20" Margin="0,0,0,8"/>
+                    <TextBlock DockPanel.Dock="Top" Text="発言前の描写・発言後の描写" FontSize="20" Margin="0,0,0,8"/>
                     <TextBlock DockPanel.Dock="Top" Text="交流Matrixと選択を共有します。前後の文章はそれぞれ任意です。候補を編集しても再採用するまで採用本文は変わりません。" TextWrapping="Wrap"/>
                     <WrapPanel DockPanel.Dock="Top" Margin="0,12">
                         <TextBlock Text="従業員" VerticalAlignment="Center"/>
@@ -604,9 +604,9 @@
                                 <TextBlock Text="一括生成の対象" VerticalAlignment="Center"/>
                                 <ComboBox SelectedValuePath="Tag" SelectedValue="{Binding NarrationMode, Mode=TwoWay}"
                                           IsEnabled="{Binding CanSelectNarrationMode}" Width="160" Margin="8,0" AutomationProperties.Name="語りの一括生成対象">
-                                    <ComboBoxItem Tag="before">地の文のみ</ComboBoxItem>
-                                    <ComboBoxItem Tag="after">描写文のみ</ComboBoxItem>
-                                    <ComboBoxItem Tag="both">地の文と描写文の両方</ComboBoxItem>
+                                    <ComboBoxItem Tag="before">発言前の描写のみ</ComboBoxItem>
+                                    <ComboBoxItem Tag="after">発言後の描写のみ</ComboBoxItem>
+                                    <ComboBoxItem Tag="both">発言前の描写と発言後の描写の両方</ComboBoxItem>
                                 </ComboBox>
                                 <Button Content="参考文と対象を事前確認" Tag="Narration" Click="PreviewBatchReferences" IsEnabled="{Binding IsEnabled, ElementName=NarrationBatchButton}" Padding="10,5" Margin="0,0,8,0"/>
                                 <Button Content="全セル再生成・再開" Tag="Narration" Click="ReviewRegeneration" Padding="10,5" Margin="0,0,8,0"/>
@@ -618,7 +618,7 @@
                         </StackPanel>
                     </GroupBox>
                     <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
-                        <Button DockPanel.Dock="Right" Content="従業員のセリフと地の文・描写文を保存" Command="{Binding InteractionText.SaveTexts}" Padding="12,6"/>
+                        <Button DockPanel.Dock="Right" Content="従業員のセリフと発言前の描写・発言後の描写を保存" Command="{Binding InteractionText.SaveTexts}" Padding="12,6"/>
                         <TextBlock Text="{Binding InteractionText.Message}" VerticalAlignment="Center" TextWrapping="Wrap"/>
                     </DockPanel>
                     <TextBlock DockPanel.Dock="Top" Text="従業員と交流、行動・反応を選択してください。">
@@ -740,7 +740,7 @@
                             <DataGridTextColumn Header="依頼日時" Binding="{Binding LocalTime}" Width="160"/>
                             <DataGridTextColumn Header="生成" Binding="{Binding Mode}" Width="55"/>
                             <DataGridTextColumn Header="処理結果" Binding="{Binding Result}" Width="120"/>
-                            <DataGridTextColumn Header="文章の種類" Binding="{Binding Kind}" Width="145"/>
+                            <DataGridTextColumn Header="文章の種類" Binding="{Binding DisplayKind}" Width="145"/>
                             <DataGridTextColumn Header="人物" Binding="{Binding Person}" Width="*" MinWidth="90"/>
                             <DataGridTextColumn Header="交流 / 行動・反応" Binding="{Binding Scene}" Width="3*" MinWidth="180"/>
                             <DataGridTextColumn Header="モデル" Binding="{Binding Model}" Width="2*" MinWidth="90"/>
@@ -908,9 +908,9 @@
                                 <ComboBox ItemsSource="{Binding InteractionText.Current.Dialogues}" SelectedItem="{Binding ImageGallery.SelectedDialogue}"
                                           DisplayMemberPath="Text" Margin="0,4,0,8" AutomationProperties.Name="採用するセリフ"/>
                                 <TextBox Text="{Binding ImageGallery.SelectedDialogue.Text, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="60" AutomationProperties.Name="選択中の採用セリフ"/>
-                                <TextBlock Text="採用する描写文（任意）" Margin="0,8,0,4"/>
-                                <TextBox Text="{Binding InteractionText.Current.Narration, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="60" AutomationProperties.Name="選択中の採用描写文"/>
-                                <TextBlock Text="画像と従業員のセリフ1案または異なる3案で採用できます。版1～3用の描写文は採用後に「データ出力」で編集できます。" TextWrapping="Wrap" Margin="0,6,0,8"/>
+                                <TextBlock Text="採用する発言後の描写（任意）" Margin="0,8,0,4"/>
+                                <TextBox Text="{Binding InteractionText.Current.Narration, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="60" AutomationProperties.Name="選択中の採用文（発言後の描写）"/>
+                                <TextBlock Text="画像と従業員のセリフ1案または異なる3案で採用できます。版1～3用の発言後の描写は採用後に「データ出力」で編集できます。" TextWrapping="Wrap" Margin="0,6,0,8"/>
                                 <WrapPanel>
                                     <Button Content="選択画像と文章を採用" Command="{Binding ImageGallery.AdoptCandidate}" Padding="12,6" Margin="0,0,8,0"/>
                                     <Button Content="選択画像と文章3案を採用" Command="{Binding ImageGallery.AdoptThreeDrafts}" Padding="12,6" Margin="0,0,8,0"/>
@@ -925,10 +925,10 @@
                                 <TextBlock Text="{Binding ImageGallery.Adoption.CustomerDialogue}" TextWrapping="Wrap"/>
                                 <TextBlock Text="採用済みのプレイヤーのセリフ" Margin="0,6,0,0"/>
                                 <TextBlock Text="{Binding ImageGallery.Adoption.PlayerDialogue}" TextWrapping="Wrap"/>
-                                <TextBlock Text="採用済みのセリフ直前の地の文" Margin="0,6,0,0"/>
+                                <TextBlock Text="採用済みの発言前の描写" Margin="0,6,0,0"/>
                                 <TextBlock Text="{Binding ImageGallery.Adoption.PreDialogueNarration}" TextWrapping="Wrap"/>
-                                <TextBlock Text="採用済みの描写文" Margin="0,6,0,0"/>
-                                <TextBox Text="{Binding ImageGallery.Adoption.Narration, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="50" Margin="0,4,0,0" AutomationProperties.Name="保存済みの採用描写文"/>
+                                <TextBlock Text="採用済みの発言後の描写" Margin="0,6,0,0"/>
+                                <TextBox Text="{Binding ImageGallery.Adoption.Narration, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="50" Margin="0,4,0,0" AutomationProperties.Name="保存済みの採用文（発言後の描写）"/>
                             </StackPanel>
                             <StackPanel IsEnabled="{Binding ImageGallery.HasSelection}" Margin="0,12,0,0">
                                 <TextBlock Text="元の文章候補と画像プロンプト" Margin="0,0,0,4"/>
@@ -1020,14 +1020,14 @@
                             <TextBlock Text="{Binding InteractionList.SelectedInteraction.Name}" Margin="0,0,20,0"/>
                             <TextBlock Text="{Binding Matrix.SelectedCell.Label}"/>
                         </WrapPanel>
-                        <TextBlock Text="交流Matrixで選択した1セルの、採用時に保存した画像・セリフ・描写文を出力します。" TextWrapping="Wrap"/>
+                        <TextBlock Text="交流Matrixで選択した1セルの、採用時に保存した画像・セリフ・発言後の描写を出力します。" TextWrapping="Wrap"/>
                         <TextBlock Text="登録済みの全キャラクターの種類・特徴・好みと、選択した交流の有効な行動・反応を含みます。未収録セルとゲームの進行ルールは含みません。" TextWrapping="Wrap" Margin="0,4,0,12"/>
                         <Image Source="{Binding DataExport.Preview}" MaxHeight="320" Stretch="Uniform" HorizontalAlignment="Left" AutomationProperties.Name="出力する採用画像"/>
                         <TextBlock Text="採用済みセリフ" Margin="0,12,0,4"/>
                         <TextBox Text="{Binding DataExport.Adoption.Dialogue, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="60" AutomationProperties.Name="出力する採用セリフ"/>
-                        <TextBlock Text="採用済み描写文" Margin="0,12,0,4"/>
-                        <TextBox Text="{Binding DataExport.Adoption.Narration, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="60" AutomationProperties.Name="出力する採用描写文"/>
-                        <Button Content="旧版の描写文を編集" Click="EditLegacyNarration" IsEnabled="{Binding ImageGallery.CanRelease}" HorizontalAlignment="Left" Padding="12,6" Margin="0,8,0,0"/>
+                        <TextBlock Text="採用済みの発言後の描写" Margin="0,12,0,4"/>
+                        <TextBox Text="{Binding DataExport.Adoption.Narration, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="60" AutomationProperties.Name="出力する採用文（発言後の描写）"/>
+                        <Button Content="旧版の発言後の描写を編集" Click="EditLegacyNarration" IsEnabled="{Binding ImageGallery.CanRelease}" HorizontalAlignment="Left" Padding="12,6" Margin="0,8,0,0"/>
                         <TextBlock Text="出力先フォルダー" Margin="0,16,0,4"/>
                         <DockPanel>
                             <Button DockPanel.Dock="Right" Content="参照…" Command="{Binding DataExport.ChooseDirectory}" Padding="12,6" Margin="8,0,0,0"/>
@@ -1050,7 +1050,7 @@
                         </WrapPanel>
                         <TextBlock Text="{Binding DataExport.Message}" TextWrapping="Wrap" Margin="0,12,0,0"/>
                         <TextBlock Text="全セル・全件出力の形式" FontSize="20" Margin="0,22,0,8"/>
-                        <CheckBox x:Name="IndependentTextExport" Content="版4で出力する（相手別のセリフ・地の文・描写文を独立して収録）"
+                        <CheckBox x:Name="IndependentTextExport" Content="版4で出力する（相手別のセリフ・発言前の描写・発言後の描写を独立して収録）"
                                   IsChecked="{Binding DataExport.UseIndependentText, Mode=TwoWay}"/>
                         <TextBlock Text="オフは従来の版3です。版4は画像と従業員のセリフが必須です。任意の文章は採用分のみ収録します。版4のゲーム再生は未対応です。" TextWrapping="Wrap" Margin="0,6,0,0"/>
                         <TextBlock Text="この交流の全セル出力" FontSize="18" Margin="0,20,0,8"/>
@@ -1080,7 +1080,7 @@
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
                                     <DockPanel Margin="0,3">
-                                        <Button DockPanel.Dock="Right" Content="旧版の描写文を編集" Click="EditLegacyNarration" Padding="8,4" Margin="8,0,0,0" VerticalAlignment="Center">
+                                        <Button DockPanel.Dock="Right" Content="旧版の発言後の描写を編集" Click="EditLegacyNarration" Padding="8,4" Margin="8,0,0,0" VerticalAlignment="Center">
                                             <Button.Style>
                                                 <Style TargetType="Button">
                                                     <Setter Property="Visibility" Value="Collapsed"/>
@@ -1164,7 +1164,7 @@
                             </StackPanel.Style>
                             <TextBlock Text="{Binding DemoPlay.SpeakerName}" FontSize="16" Margin="0,12,0,4"/>
                             <TextBox Text="{Binding DemoPlay.ResultDialogue, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="55" AutomationProperties.Name="デモのセリフ"/>
-                            <TextBox Text="{Binding DemoPlay.ResultNarration, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="55" Margin="0,8,0,0" AutomationProperties.Name="デモの描写文"/>
+                            <TextBox Text="{Binding DemoPlay.ResultNarration, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="55" Margin="0,8,0,0" AutomationProperties.Name="デモの発言後の描写"/>
                         </StackPanel>
                         <ItemsControl ItemsSource="{Binding DemoPlay.ResultLines}" ItemTemplate="{StaticResource PackageSceneLineTemplate}"
                                       Visibility="{Binding DemoPlay.IsFullInteraction, Converter={StaticResource DemoVisibility}}"

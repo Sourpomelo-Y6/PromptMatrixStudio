@@ -31,7 +31,7 @@ namespace PromptMatrixStudio.ViewModels
         internal static string HeldSummary(BatchReferencePreview[] previews) =>
             string.Join("　", previews.Select(p => (p.BeforeSpeech switch
             {
-                true => "地の文", false => "描写文", null => ""
+                true => "発言前の描写", false => "発言後の描写", null => ""
             }) + $"保留 {p.Rows.Count(r => r.Held)} セル"));
         private bool loadFailed;
         private bool confirmed;

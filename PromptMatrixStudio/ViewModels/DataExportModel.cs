@@ -195,7 +195,7 @@ namespace PromptMatrixStudio.ViewModels
                 if (string.IsNullOrWhiteSpace(dialogue))
                     throw new InvalidDataException($"採用済みの{number}案目に従業員のセリフがありません。");
                 if (version != GamePackageStorage.IndependentTextVersion && string.IsNullOrWhiteSpace(narration))
-                    throw new InvalidDataException($"採用済みの{number}案目に描写文がありません。版{version}用に「データ出力」で該当セルの「旧版の描写文を編集」を開き、再採用してください。");
+                    throw new InvalidDataException($"採用済みの{number}案目に発言後の描写がありません。版{version}用に「データ出力」で該当セルの「旧版の発言後の描写を編集」を開き、再採用してください。");
             }
 
             CheckText(1, adoption.Dialogue, adoption.Narration);
@@ -512,7 +512,7 @@ namespace PromptMatrixStudio.ViewModels
             {
                 Prepare(out _);
                 Preview = GamePackageStorage.ReadImage(storage.ImagePath(storage.Load(Adoption.CandidateId)));
-                Message = CellDescription + "：画像・セリフ・描写文と参照IDを確認しました。1セルを部分出力できます。";
+                Message = CellDescription + "：画像・セリフ・発言後の描写と参照IDを確認しました。1セルを部分出力できます。";
                 return true;
             }
             catch (Exception ex) when (IsDataError(ex))

@@ -59,7 +59,7 @@ Assert ($both.Count -eq 2 -and $both[1].Rows[0].Missing -eq 2) 'Narration counts
 $both[0].Slots[3].Selected = $both[0].Slots[3].Options[1]
 Assert ($both[0].Rows[0].Detail -match 'customer-a' -and $both[1].Rows[0].Status -eq '参考なし') 'Independent narration settings'
 $model.NarrationMode = 'after'
-Assert ($model.PreviewBatchReferences($true)[0].Title -match '描写文') 'Narration scope'
+Assert ($model.PreviewBatchReferences($true)[0].Title -match '発言後の描写') 'Narration scope'
 $window = [PromptMatrixStudio.Views.BatchReferenceWindow]::new($preview)
 try {
     $window.Content.Measure([Windows.Size]::new(1040,760))

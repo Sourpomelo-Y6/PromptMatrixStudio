@@ -26,7 +26,7 @@ namespace PromptMatrixStudio.Views
             CellLabel.Text = model.DataExport.CellDescription;
             rows = Enumerable.Range(0, scene.TextCount).Select(i => new Row
             {
-                Label = $"{i + 1}案目の描写文",
+                Label = $"{i + 1}案目の発言後の描写",
                 Dialogue = i == 0 ? scene.Dialogue : scene.AdditionalText[i - 1].EmployeeDialogue,
                 Narration = i == 0 ? scene.Narration : scene.AdditionalText[i - 1].Narration
             }).ToArray();

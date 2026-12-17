@@ -189,14 +189,14 @@ namespace PromptMatrixStudio.ViewModels
                 if (values[i] == previous) continue;
                 if (string.IsNullOrWhiteSpace(values[i]))
                 {
-                    AdoptionMessage = $"{i + 1}案目の描写文を空白に変更できません。";
+                    AdoptionMessage = $"{i + 1}案目の発言後の描写を空白に変更できません。";
                     return false;
                 }
                 changed = true;
             }
             if (!changed)
             {
-                AdoptionMessage = "描写文に変更がありません。";
+                AdoptionMessage = "発言後の描写に変更がありません。";
                 return false;
             }
             try
@@ -212,7 +212,7 @@ namespace PromptMatrixStudio.ViewModels
                 AdoptionMessage = "採用画像を確認できません：" + ex.Message;
                 return false;
             }
-            return SaveAdoption(next, "旧版用の描写文を再採用して保存しました。");
+            return SaveAdoption(next, "旧版用の発言後の描写を再採用して保存しました。");
         }
 
         public bool TryReleaseAdoption()

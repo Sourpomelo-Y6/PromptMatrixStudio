@@ -9,8 +9,8 @@ namespace PromptMatrixStudio.ViewModels
         private readonly DialogueReference voiceSample = new("口調の見本", "本人の一人称・語尾・敬語だけを参考にし、出来事は引き継がない。", sharedSample: true);
         private readonly DialogueReference intentSample = new("別の相手の発言", "別のお客やプレイヤーの発言の意図を本人の性格と口調で言い換える。");
         private readonly DialogueReference employeeLine = new("従業員のセリフ", "この後に従業員がこう答えられるような発言を作る。返答を知っているようには話さない。");
-        private readonly DialogueReference beforeLine = new("地の文", "相手の発言後、従業員が話す直前の様子。すでに起きたこととして扱わない。");
-        private readonly DialogueReference afterLine = new("描写文", "従業員の発言後の展開。流れを合わせ、結果は先取りしない。");
+        private readonly DialogueReference beforeLine = new("発言前の描写", "相手の発言後、従業員が話す直前の様子。すでに起きたこととして扱わない。");
+        private readonly DialogueReference afterLine = new("発言後の描写", "従業員の発言後の展開。流れを合わせ、結果は先取りしない。");
         private string referenceRole;
 
         public DialogueReference[] References => new[] { voiceSample, intentSample, employeeLine, beforeLine, afterLine };

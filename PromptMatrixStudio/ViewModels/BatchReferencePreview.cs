@@ -181,7 +181,7 @@ namespace PromptMatrixStudio.ViewModels
             return NarrationEditors.Where(e => NarrationMode != (e.BeforeSpeech ? "after" : "before"))
                 .Select(e =>
                 {
-                    var preview = new BatchReferencePreview(prefix + (e.BeforeSpeech ? "地の文" : "描写文"),
+                    var preview = new BatchReferencePreview(prefix + (e.BeforeSpeech ? "発言前の描写" : "発言後の描写"),
                         e, owner.Matrix.Cells, (cell, i) => (e.BeforeSpeech ? Find(cell)?.BeforeSpeech : Find(cell)?.AfterSpeech)?.Drafts[i].Text);
                     preview.Restore(EmployeeSettingsPath(e.BeforeSpeech ? "before" : "after"));
                     return preview;

@@ -54,7 +54,7 @@ $window = [PromptMatrixStudio.Views.MainWindow]::new($vm)
 try {
     $panel = $window.Content
     $tabs = $panel.Children | Where-Object { $_ -is [Windows.Controls.TabControl] }
-    $tabs.SelectedItem = $tabs.Items | Where-Object Header -eq '地の文・描写文'
+    $tabs.SelectedItem = $tabs.Items | Where-Object Header -eq '発言前の描写・発言後の描写'
     $panel.Measure([Windows.Size]::new(1450,1100))
     $panel.Arrange([Windows.Rect]::new(0,0,1450,1100))
     $panel.UpdateLayout()
@@ -85,7 +85,7 @@ try {
     Assert ($refPanel.DataContext -eq $before -and $refPanel.Header -match '参考なし') 'Before speech reference panel'
     $refPanel.IsExpanded = $true
     $panel.UpdateLayout()
-    $chooseBefore = Find-Control $refPanel ([Windows.Controls.Button]) '地の文の文体'
+    $chooseBefore = Find-Control $refPanel ([Windows.Controls.Button]) '発言前の描写の文体'
     $refSlot = $chooseBefore.DataContext
     Assert ($chooseBefore.Tag -eq $before -and $refSlot -eq $before.References[0]) 'Picker targets narration editor'
     $options = $before.ReferenceOptions($refSlot)
@@ -119,10 +119,10 @@ try {
     Assert (!$references.IsExpanded -and $references.Header -match '参考なし') 'No reference by default'
     $references.IsExpanded = $true
     $panel.UpdateLayout()
-    $choose = Find-Control $panel ([Windows.Controls.Button]) '地の文'
+    $choose = Find-Control $panel ([Windows.Controls.Button]) '発言前の描写'
     $slot = $model.References[3]
     Assert ($choose.DataContext -eq $slot -and $model.SelectReference($slot,$model.ReferenceOptions($slot)[0])) 'Choose before text in reference panel'
-    Assert ($references.Header -match '地の文' -and $slot.Selected.Text -eq 'before') 'Selected source and summary'
+    Assert ($references.Header -match '発言前の描写' -and $slot.Selected.Text -eq 'before') 'Selected source and summary'
     $slot.Clear.Execute($null)
     Assert ($references.Header -match '参考なし') 'Clear reference'
     $references.IsExpanded = $false
@@ -161,7 +161,7 @@ try {
     $savedCell = ([PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)).InteractionText.Current
     Assert ($savedCell.TextDrafts[0].Narration -eq 'draft after' -and $savedCell.Dialogues[0].Text -eq 'new employee line' -and $savedCell.AfterSpeech.Drafts[0].Text -eq $after.Drafts[0].Text) 'Reload after employee edit and clear'
     $model.Current.Narration = 'changed after'
-    $tabs.SelectedItem = $tabs.Items | Where-Object Header -eq '地の文・描写文'
+    $tabs.SelectedItem = $tabs.Items | Where-Object Header -eq '発言前の描写・発言後の描写'
     Assert ($after.LegacyLines[0].Text -eq 'changed after') 'Refresh on tab return'
     $model.Current.Narration = 'legacy after'
     $after.CopyLegacy.Execute($after.LegacyLines[0])
@@ -186,7 +186,7 @@ try {
     Assert (!$model.NarrationEditors[0].LegacyLines.Count) "Source follows employee"
     $model.NarrationEditors[0].Drafts[0].Text = "other employee"
     $employee.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,0)
-    $save = Find-Control $panel ([Windows.Controls.Button]) '従業員のセリフと地の文・描写文を保存'
+    $save = Find-Control $panel ([Windows.Controls.Button]) '従業員のセリフと発言前の描写・発言後の描写を保存'
     $save.Command.Execute($null)
     $tabs.SelectedItem = $window.FindName('EmployeeTab')
     foreach ($role in 'customer','player') {

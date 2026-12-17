@@ -138,7 +138,7 @@ namespace PromptMatrixGame
                     "採用した日本語文章が不足しています。");
                 Require(version != PreviewVersion || (variant.image == scene.variants[0].image
                     && ValidOptional(variant.customer_dialogue) && ValidOptional(variant.player_dialogue) && ValidOptional(variant.pre_dialogue_narration)),
-                    "採用案の画像参照、または相手役のセリフ・地の文が不正です。");
+                    "採用案の画像参照、または相手役のセリフ・発言前の描写が不正です。");
             }
         }
         // JsonUtility can represent an omitted nested field as an empty Japanese object.

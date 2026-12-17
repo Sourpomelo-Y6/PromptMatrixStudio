@@ -163,7 +163,7 @@ namespace PromptMatrixStudio.Services
                 if (row == null || !keys.Contains(row.Key) || row.Position is not ("before" or "after")
                     || !seen.Add((row.Key, row.Position)))
                     throw new InvalidDataException("語りの対象セル・挿入位置が不正、または重複しています。");
-                ValidateLines(row.Lines, row.Position == "before" ? "地の文" : "描写文");
+                ValidateLines(row.Lines, row.Position == "before" ? "発言前の描写" : "発言後の描写");
             }
         }
 
@@ -201,11 +201,11 @@ namespace PromptMatrixStudio.Services
             foreach (var variant in scene.Variants)
             {
                 if (!HasJapaneseText(variant.Dialogue) || !HasJapaneseText(variant.Narration))
-                    throw new InvalidDataException("採用済みの日本語のセリフまたは描写文が不足しています。");
+                    throw new InvalidDataException("採用済みの日本語のセリフまたは発言後の描写が不足しています。");
                 if (version == FullInteractionVersion && (variant.Image != scene.Variants[0].Image
                     || new[] { variant.CustomerDialogue, variant.PlayerDialogue, variant.PreDialogueNarration }
                         .Any(text => text != null && !HasJapaneseText(text))))
-                    throw new InvalidDataException("採用案の画像参照、または相手役のセリフ・地の文が不正です。");
+                    throw new InvalidDataException("採用案の画像参照、または相手役のセリフ・発言前の描写が不正です。");
             }
         }
 

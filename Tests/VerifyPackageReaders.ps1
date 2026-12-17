@@ -108,7 +108,7 @@ $lastAdoption = $vm.InteractionText.Current.Adoption
 $lastNarration = $lastAdoption.Narration
 $lastAdoption.Narration = ' '
 Assert-Export (-not $export.TryPrepareNormalPlay($true) -and $export.Message.Contains('激しく動かす × 戸惑い') -and
-    $export.Message.Contains('描写文が不足')) 'Missing adopted text names the cell'
+    $export.Message.Contains('発言後の描写が不足')) 'Missing adopted text names the cell'
 $lastAdoption.Narration = $lastNarration
 
 $candidateImage = $store.ImagePath($candidate)

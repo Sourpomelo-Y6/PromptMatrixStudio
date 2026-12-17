@@ -22,9 +22,9 @@ namespace PromptMatrixStudio.Models
             }
 
             Add(isPlayer ? "プレイヤー" : "客", isPlayer ? variant.PlayerDialogue : variant.CustomerDialogue);
-            Add("地の文", variant.PreDialogueNarration);
+            Add("発言前の描写", variant.PreDialogueNarration);
             Add(employeeName, variant.Dialogue);
-            Add("描写文", variant.Narration);
+            Add("発言後の描写", variant.Narration);
             return lines;
         }
     }

@@ -40,7 +40,7 @@ function Read-SavedAdoption {
 }
 $saved = Read-SavedAdoption
 Assert ($saved.Dialogue -eq 'single' -and !$saved.Narration -and $saved.CandidateId -eq $candidate.Id) 'Reload dialogue-only adoption'
-Assert (!$vm.DataExport.TryCheck() -and $vm.DataExport.Message -match '1案目に描写文がありません。版1') 'Version 1 requires narration'
+Assert (!$vm.DataExport.TryCheck() -and $vm.DataExport.Message -match '1案目に発言後の描写がありません。版1') 'Version 1 requires narration'
 $single = $text.Adoption
 Assert ($vm.ImageGallery.TryReadoptNarrations($single,@('legacy')) -and $vm.DataExport.TryCheck()) 'Repair version 1 without new selection'
 Assert ((Read-SavedAdoption).Narration -eq 'legacy' -and !$text.Narration) 'Repair persists independently of old input'
@@ -60,8 +60,8 @@ Assert ($saved.TextCount -eq 3 -and $saved.Dialogue -eq 'one' -and ($saved.Addit
 $text.TextDrafts[0].Narration = 'main description'
 Assert ($vm.ImageGallery.TryAdoptThreeDrafts() -and $vm.DataExport.TryCheck()) 'Version 1 needs only first narration'
 $vm.DataExport.IncludeMatchPartner = $true
-Assert (!$vm.DataExport.TryPrepareNormalPlay($false) -and $vm.DataExport.Message -match '相手に合わせる × 戸惑い：採用済みの2案目に描写文がありません。版2') 'Version 2 identifies missing second narration'
-Assert (!$vm.DataExport.TryPrepareInteraction($false) -and $vm.DataExport.InteractionInspection -match '相手に合わせる × 戸惑い：採用済みの2案目に描写文がありません。版3') 'Version 3 identifies missing second narration'
+Assert (!$vm.DataExport.TryPrepareNormalPlay($false) -and $vm.DataExport.Message -match '相手に合わせる × 戸惑い：採用済みの2案目に発言後の描写がありません。版2') 'Version 2 identifies missing second narration'
+Assert (!$vm.DataExport.TryPrepareInteraction($false) -and $vm.DataExport.InteractionInspection -match '相手に合わせる × 戸惑い：採用済みの2案目に発言後の描写がありません。版3') 'Version 3 identifies missing second narration'
 $original = $text.Adoption
 Assert (!$vm.DataExport.TryPrepareAll($false) -and @($vm.DataExport.AllIssues | Where-Object CanEditNarration).Count -eq 1) 'Repair offered for missing adopted narration'
 $dialog = [PromptMatrixStudio.Views.LegacyNarrationWindow]::new($vm,$original)
@@ -137,7 +137,7 @@ $adoption.Dialogue='採用したセリフです。'
 $adoption.Narration=' '
 Assert (-not $vm.DataExport.TryExport()) 'Missing adopted narration rejected'
 $vm.DataExport.CheckInteraction.Execute($null)
-Assert ($vm.DataExport.InteractionInspection -match '採用済み 1 セル、出力可能 0 セル' -and $vm.DataExport.InteractionInspection -match '相手に合わせる × 戸惑い：採用済みの1案目に描写文がありません') 'Full inspection identifies incomplete adopted text'
+Assert ($vm.DataExport.InteractionInspection -match '採用済み 1 セル、出力可能 0 セル' -and $vm.DataExport.InteractionInspection -match '相手に合わせる × 戸惑い：採用済みの1案目に発言後の描写がありません') 'Full inspection identifies incomplete adopted text'
 $adoption.Narration='採用した描写文です。'
 $package.Characters.Add($package.Characters[0])
 Expect-Rejected { [PromptMatrixStudio.Services.GamePackageStorage]::Validate($package) } 'Duplicate character ID rejected'
@@ -247,7 +247,7 @@ $three=$expected['start/normal']
 $thirdNarration=$three.AdditionalText[1].Narration
 $three.AdditionalText[1].Narration=' '
 try {
- Assert (-not $vm.DataExport.TryPrepareInteraction($true) -and $vm.DataExport.InteractionInspection -match '行動開始（切り替え） × 通常：採用済みの3案目に描写文がありません') 'Missing text in a later variant names the cell and blocks publication'
+ Assert (-not $vm.DataExport.TryPrepareInteraction($true) -and $vm.DataExport.InteractionInspection -match '行動開始（切り替え） × 通常：採用済みの3案目に発言後の描写がありません') 'Missing text in a later variant names the cell and blocks publication'
 } finally { $three.AdditionalText[1].Narration=$thirdNarration }
 
 $vm.DataExport.ExportInteraction.Execute($null)
@@ -418,16 +418,16 @@ try {
  Select-PreviewItem $actionChoice 'start'
  Select-PreviewItem $reactionChoice 'normal'
  $firstImage=$previewImage.Source
- Assert ($firstImage.PixelWidth -eq $imageWidths['start/normal'] -and ($previewLines.Items.Speaker -join '|') -eq "客|地の文|$($employee.Name)|描写文" -and ($previewLines.Items.Text -join '|') -eq '客 1|地の文 1|従業員 1|描写 1') 'Preview displays the adopted image and first customer text in scene order'
+ Assert ($firstImage.PixelWidth -eq $imageWidths['start/normal'] -and ($previewLines.Items.Speaker -join '|') -eq "客|発言前の描写|$($employee.Name)|発言後の描写" -and ($previewLines.Items.Text -join '|') -eq '客 1|地の文 1|従業員 1|描写 1') 'Preview displays the adopted image and first customer text in scene order'
  $variantChoice.SetCurrentValue([System.Windows.Controls.Primitives.Selector]::SelectedIndexProperty,1)
  Assert (($previewLines.Items.Text -join '|') -eq '客 2|地の文 2|従業員 2|描写 2') 'Second adopted text variant is available in the selector'
  $variantChoice.SetCurrentValue([System.Windows.Controls.Primitives.Selector]::SelectedIndexProperty,2)
  $roleChoice.SetCurrentValue([System.Windows.Controls.Primitives.Selector]::SelectedValueProperty,$true)
- Assert (($previewLines.Items.Speaker -join '|') -eq "プレイヤー|地の文|$($employee.Name)|描写文" -and ($previewLines.Items.Text -join '|') -eq 'プレイヤー 3|地の文 3|従業員 3|描写 3' -and [object]::ReferenceEquals($firstImage,$previewImage.Source)) 'Third variant in player role keeps the same image and changes the opening speaker and text'
+ Assert (($previewLines.Items.Speaker -join '|') -eq "プレイヤー|発言前の描写|$($employee.Name)|発言後の描写" -and ($previewLines.Items.Text -join '|') -eq 'プレイヤー 3|地の文 3|従業員 3|描写 3' -and [object]::ReferenceEquals($firstImage,$previewImage.Source)) 'Third variant in player role keeps the same image and changes the opening speaker and text'
  Select-PreviewItem $actionChoice 'match_partner'
  Select-PreviewItem $reactionChoice 'confused'
  $window.Dispatcher.Invoke([Action]{},[System.Windows.Threading.DispatcherPriority]::ApplicationIdle)
- Assert ($variantChoice.Items.Count -eq 1 -and $variantChoice.SelectedIndex -eq 0 -and ($previewLines.Items.Speaker -join '|') -eq "$($employee.Name)|描写文" -and ($previewLines.Items.Text -join '|') -eq '採用したセリフです。|採用した描写文です。' -and $previewImage.Source.PixelWidth -eq $imageWidths['match_partner/confused']) 'Changing cell resets the variant and skips blank lines in a legacy adoption'
+ Assert ($variantChoice.Items.Count -eq 1 -and $variantChoice.SelectedIndex -eq 0 -and ($previewLines.Items.Speaker -join '|') -eq "$($employee.Name)|発言後の描写" -and ($previewLines.Items.Text -join '|') -eq '採用したセリフです。|採用した描写文です。' -and $previewImage.Source.PixelWidth -eq $imageWidths['match_partner/confused']) 'Changing cell resets the variant and skips blank lines in a legacy adoption'
 
  $previewPath.Text=Join-Path $allMoved 'manifest.json'
  $onClick.Invoke($loadPreview,@())
@@ -471,7 +471,7 @@ try {
  $demoRole.SetCurrentValue([System.Windows.Controls.Primitives.Selector]::SelectedValueProperty,$true)
  Click-V3Demo '開始'
  Click-V3Demo '激しく動かす（消費体力 2）'
- Assert (-not $demoRole.IsEnabled -and $demo.SelectedEmployee.Id -eq $secondEmployee.Id -and $demo.ResultReaction -eq '戸惑い' -and $demo.RemainingStamina -eq 3 -and ($demoLines.Items.Speaker -join '|') -eq "$($secondEmployee.Name)|描写文" -and ($demoLines.Items.Text -join '|') -eq '補完したセリフ|補完した描写') 'WPF Demo locks the player role and skips the blank player line'
+ Assert (-not $demoRole.IsEnabled -and $demo.SelectedEmployee.Id -eq $secondEmployee.Id -and $demo.ResultReaction -eq '戸惑い' -and $demo.RemainingStamina -eq 3 -and ($demoLines.Items.Speaker -join '|') -eq "$($secondEmployee.Name)|発言後の描写" -and ($demoLines.Items.Text -join '|') -eq '補完したセリフ|補完した描写') 'WPF Demo locks the player role and skips the blank player line'
  Click-V3Demo '参加者を選び直す'
  $demoRole.SetCurrentValue([System.Windows.Controls.Primitives.Selector]::SelectedValueProperty,$false)
  Click-V3Demo '開始'

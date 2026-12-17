@@ -1,16 +1,16 @@
 <Window x:Class="PromptMatrixStudio.Views.LegacyNarrationWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="旧版の描写文を編集（版1～3）" Width="640" Height="620" WindowStartupLocation="CenterOwner">
+        Title="旧版の発言後の描写を編集（版1～3）" Width="640" Height="620" WindowStartupLocation="CenterOwner">
     <DockPanel Margin="20">
         <StackPanel DockPanel.Dock="Top">
             <TextBlock x:Name="CellLabel" FontSize="17" TextWrapping="Wrap"/>
-            <TextBlock Text="版1は1案目、版2・3は全案に描写文が必要です。採用画像とセリフはそのまま、変更した描写文だけを再採用します。旧入力欄・候補や独立した語りには反映しません。" TextWrapping="Wrap" Margin="0,8"/>
+            <TextBlock Text="版1は1案目、版2・3は全案に発言後の描写が必要です。採用画像とセリフはそのまま、変更した発言後の描写だけを再採用します。旧入力欄・候補や独立した語りには反映しません。" TextWrapping="Wrap" Margin="0,8"/>
         </StackPanel>
         <StackPanel DockPanel.Dock="Bottom">
             <TextBlock x:Name="Feedback" TextWrapping="Wrap" Margin="0,8"/>
             <WrapPanel HorizontalAlignment="Right">
-                <Button Content="描写文を再採用して保存" Click="SaveNarrations" Padding="12,6"/>
+                <Button Content="発言後の描写を再採用して保存" Click="SaveNarrations" Padding="12,6"/>
                 <Button Content="キャンセル" IsCancel="True" Padding="12,6" Margin="8,0,0,0"/>
             </WrapPanel>
         </StackPanel>

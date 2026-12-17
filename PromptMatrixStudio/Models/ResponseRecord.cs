@@ -17,6 +17,13 @@ namespace PromptMatrixStudio.Models
         public string LocalTime => Started.ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss");
         public string Model { get; init; }
         public string Kind { get; init; }
+        [JsonIgnore]
+        public string DisplayKind => Kind switch
+        {
+            "地の文" => "発言前の描写",
+            "描写文" => "発言後の描写",
+            _ => Kind
+        };
         public string Person { get; init; }
         public string Scene { get; init; }
         public bool Batch { get; init; }

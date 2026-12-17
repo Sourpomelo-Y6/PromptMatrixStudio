@@ -28,7 +28,7 @@ namespace PromptMatrixStudio.Views
                 var pending = previews.FirstOrDefault(p => !p.Ready);
                 BatchNotice.Text = pending != null ? pending.Title + " の設定を確認してください。"
                     : previews.Length > 1 ? "両タブの生成予定　" + string.Join(" ／ ", previews.Select(p =>
-                        (p.BeforeSpeech == true ? "地の文 " : "描写文 ") + p.Rows.Where(r => !r.Held).Sum(r => r.Missing) + "案"))
+                        (p.BeforeSpeech == true ? "発言前の描写 " : "発言後の描写 ") + p.Rows.Where(r => !r.Held).Sum(r => r.Missing) + "案"))
                     : "";
             }
             foreach (var preview in previews)

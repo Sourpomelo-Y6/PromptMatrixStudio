@@ -76,17 +76,17 @@ try {
     $original = $image.Source
     Assert ($original.PixelWidth -gt 0 -and ($lines.Items.Text -join ',') -eq 'customer1,before1,employee1,after1') 'Adopted lines in order'
     Select-Choice '相手のセリフ' 1
-    Select-Choice '地の文' 2
+    Select-Choice '発言前の描写' 2
     Select-Choice '従業員のセリフ' 1
-    Select-Choice '描写文' 2
+    Select-Choice '発言後の描写' 2
     Assert (($lines.Items.Text -join ',') -eq 'customer2,before3,employee2,after3') 'Independent variants'
     Select-Choice '確認する相手' 1
     Assert (($lines.Items.Text -join ',') -eq 'before3,employee2,after3') 'Omit unadopted customer'
     Select-Choice '確認する相手' 2
     Assert ($image.Source -eq $original -and ($lines.Items.Text -join ',') -eq 'player,before3,employee2,after3') 'Player swap keeps image and selections'
-    Assert (($lines.Items.Speaker -join ',') -eq 'player-5,地の文,employee-1,描写文') 'Speaker labels'
-    $before = Find-Control $panel ([Windows.Controls.CheckBox]) '地の文を表示'
-    $after = Find-Control $panel ([Windows.Controls.CheckBox]) '描写文を表示'
+    Assert (($lines.Items.Speaker -join ',') -eq 'player-5,発言前の描写,employee-1,発言後の描写') 'Speaker labels'
+    $before = Find-Control $panel ([Windows.Controls.CheckBox]) '発言前の描写を表示'
+    $after = Find-Control $panel ([Windows.Controls.CheckBox]) '発言後の描写を表示'
     $before.SetCurrentValue([Windows.Controls.Primitives.ToggleButton]::IsCheckedProperty,$false)
     Update-Panel
     Assert (($lines.Items.Text -join ',') -eq 'player,employee2,after3') 'Hide only before'

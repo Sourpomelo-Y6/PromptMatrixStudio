@@ -165,7 +165,7 @@ try {
         Assert (!$window.FindName('StartBatch').IsEnabled) 'Block combined run until reviewed'
         $plans[0].Confirmed = $true
         Assert ($window.FindName('StartBatch').IsEnabled) 'Allow one active plan'
-        Assert ($window.FindName('BatchNotice').Text -match '地の文 0案.*描写文 141案') 'Show both planned counts'
+        Assert ($window.FindName('BatchNotice').Text -match '発言前の描写 0案.*発言後の描写 141案') 'Show both planned counts'
     } finally { $window.Close() }
     'Partner and narration reference generation checks passed'
 } finally {

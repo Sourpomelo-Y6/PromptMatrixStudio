@@ -111,7 +111,7 @@ namespace PromptMatrixStudio.ViewModels
                 : owner.PartnerDialogue.HistorySlots(record, cell);
             description = "候補データを読み込めないため操作できません。";
             if (slots == null) return null;
-            description = $"{person.Name} / {interaction.Name} / {cell.Label} / {record.Kind}　空き {slots.Free} 枠";
+            description = $"{person.Name} / {interaction.Name} / {cell.Label} / {record.DisplayKind}　空き {slots.Free} 枠";
             return new Destination(person, interaction, cell, slots);
         }
 

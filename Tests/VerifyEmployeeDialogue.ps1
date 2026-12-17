@@ -478,7 +478,7 @@ try {
     New-Item -ItemType Directory (Join-Path $dir 'narration/cell-texts.json.tmp') | Out-Null
     Send-Content $pending @{Narration='unsaved'}
     Wait-ResponseTask $task
-    Assert ($model.NarrationBatchReport.Rows[0].Description -match '地の文.*候補保存失敗' -and $model.NarrationBatchReport.Rows[0].SessionId -eq $vm.ResponseHistory.Items.GetItemAt(0).SessionId) 'Narration rollback report'
+    Assert ($model.NarrationBatchReport.Rows[0].Description -match '発言前の描写.*候補保存失敗' -and $model.NarrationBatchReport.Rows[0].SessionId -eq $vm.ResponseHistory.Items.GetItemAt(0).SessionId) 'Narration rollback report'
     Assert ($model.NarrationStatus -match '保存できない' -and $model.NarrationScope -match '残り 1 案') 'Failed save rollback'
     Assert ($vm.ResponseHistory.Items.GetItemAt(0).Result -eq '候補保存失敗' -and $vm.ResponseHistory.Items.GetItemAt(0).Raw.Contains('unsaved')) 'Rollback history'
     'Narration batch checks passed'

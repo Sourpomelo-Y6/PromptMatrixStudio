@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>文章制作 | PromptMatrixStudio · 5-A</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff3f6;color:#213345;font:14px/1.5 "Yu Gothic UI",Meiryo,sans-serif}
+header,footer,.row,nav,.tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{background:#172f43;color:white;padding:12px 3%;font-size:16px}
+.logo{display:grid;grid-template-columns:repeat(2,9px);gap:3px;transform:rotate(12deg)}i{background:#60dfc9;height:9px;border-radius:2px}i:last-child{background:white}
+main{width:min(95%,1390px);margin:16px auto 90px}
+h1,h2,p{margin:0}h1{font-size:23px;margin-right:20px}h2{font-size:16px}small,.note{font-size:13px;color:#53677a}
+button,textarea,select,input{font:inherit;color:inherit;accent-color:#08776e}
+button,select,textarea,input[type=text]{border:1px solid #c7d3dc;background:white;border-radius:6px;padding:6px 11px}
+button,select,summary,label{cursor:pointer}button{font-weight:600;white-space:nowrap}button:hover:not(:disabled){background:#e5f5f2;border-color:#24837b;color:#07564f}
+button:disabled{opacity:.48;cursor:default}
+.primary,nav [aria-pressed=true]{background:#08776e;color:white;border-color:#08776e}
+nav{gap:3px}nav button{border-color:transparent;background:transparent}
+.push{margin-left:auto}.tag{font-size:12px;color:#11685f;background:#dbf4ee;padding:4px 9px;border-radius:5px;font-weight:600}
+.tools,section{background:white;border:1px solid #d9e2ea;box-shadow:0 2px 4px #24364b06;border-radius:11px;padding:15px 18px;margin-top:12px}
+.tools{padding:10px 16px;gap:16px}.tools select{margin-left:7px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:15px}.grid>div{min-width:0}
+textarea,input[type=text]{width:100%;display:block;resize:vertical;min-height:48px;padding:7px 9px}textarea:focus,input:focus,select:focus,button:focus-visible{outline:2px solid #17a695;outline-offset:1px}
+summary{color:#336077;font-weight:600;margin:8px 0}
+.line{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:9px;margin-top:10px}
+.line textarea{min-height:54px}.num{color:#60758a;font-size:13px;font-weight:600}
+.line:has(:checked) textarea{background:#effaf8;border-color:#71b7ae}
+.line label{display:flex;align-items:center;gap:3px}input[type=checkbox]{width:17px;height:17px}
+.link{background:transparent;border-color:transparent;color:#48667c;font-size:13px;padding:5px}
+.copy{color:#08776e;border-color:#a0d2ca;font-size:13px}
+.accepted{background:#f0faf7;border-color:#b2dfd4}.accepted p,dialog p{margin-top:9px;white-space:pre-wrap;overflow-wrap:anywhere}
+.actions{border-top:1px solid #dee7ec;padding-top:12px;margin-top:14px}
+footer{position:fixed;bottom:0;width:100%;background:white;border-top:1px solid #d5e0e8;padding:10px 3%;box-shadow:0 -3px 16px #10253609;z-index:2}
+#msg{flex:1;color:#11685f}dialog{width:min(92%,550px);border:0;border-radius:14px;padding:24px;color:inherit}dialog::backdrop{background:#0c213975}
+@media(max-width:930px){.grid{grid-template-columns:1fr}main{margin-bottom:155px}.line{gap:5px}.tools{gap:6px}section{padding:12px}.line .row{gap:2px;flex-direction:column}footer{gap:5px}#msg{flex-basis:100%}nav button{padding:6px}}
+</style>
+<header><span class="logo"><i></i><i></i><i></i><i></i></span><b>PromptMatrixStudio</b><span class="tag">5-A　操作モック</span><span class="push" style="font-size:13px">仮データのみ · 外部通信なし</span></header>
+<main>
+<div class="row"><h1>文章制作</h1><nav id="tabs" aria-label="文章の種類"></nav><button class="push" onclick="preview()">組み合わせ確認</button></div>
+<div class="tools" id="tools"></div>
+<div class="grid">
+<div>
+<section>
+<div class="row"><h2>生成設定</h2><span class="tag push">サンプル文で生成</span></div>
+<label style="display:block;margin:10px 0 5px" for="guide">追加プロンプト <small>この人物・セル・文章種類のみ</small></label>
+<textarea id="guide" rows="2" placeholder="例：少し照れた様子で、短めに" oninput="current().guide=this.value;dirty()"></textarea>
+<details><summary>参考にする文章</summary><textarea id="ref" rows="2" aria-label="参考文" placeholder="参考にする文章を入力" oninput="current().ref=this.value;dirty()"></textarea></details>
+<div class="row"><button class="primary" onclick="generate(false)">空欄を生成</button><button onclick="generate(true)">↻ このセルを再生成</button><button class="link" onclick="requestView()">生成内容を確認</button></div>
+<details><summary>一括生成・再生成</summary><p class="note">現在の人物・交流・文章種類の全2セルが対象です。</p><label id="bothLabel"><input type="checkbox" id="both"> 発言前の描写と発言後の描写を両方生成</label><div class="row"><button onclick="generate(false,true)">全セルの空欄を生成</button><button onclick="generate(true,true)">全セルを再生成</button></div></details>
+</section>
+<section><div class="row"><h2>生成候補</h2><button class="copy push" onclick="copyLines(current().drafts)">3案すべてパターンに追加 →</button></div>
+<div id="drafts"></div><details id="extra"><summary id="extraTitle"></summary><div id="extraBody"></div></details></section>
+</div>
+<div>
+<section class="accepted"><div class="row"><h2>採用済みの文章</h2><span class="tag" id="mode"></span><button class="push link" id="clear" onclick="adopt(true)">採用を解除</button></div><div id="accepted"></div></section>
+<section><div class="row"><h2>文章パターン</h2><span class="note" id="count"></span><button class="push" onclick="add()">＋ パターンを追加</button></div>
+<div id="patterns"></div>
+<div class="row actions"><b id="selection"></b><span class="note" id="reason"></span><button id="apply" class="push primary" onclick="adopt(false)">選択した文章を採用</button></div>
+</section>
+</div></div>
+</main>
+<footer><span id="msg" role="status">候補を右のパターンに追加し、1案または3案を選んでください。</span><button class="link" onclick="resetDemo()">初期化</button><button id="undo" disabled onclick="restore()">生成を戻す</button><button class="primary" onclick="save()">全タブを保存</button></footer>
+<dialog id="modal"><div class="row"><h2 id="title"></h2><button class="push" onclick="$('modal').close()">閉じる</button></div><div id="content"></div></dialog>
+<script>
+const $=id=>document.getElementById(id), esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const names=['従業員のセリフ','客・プレイヤーのセリフ','発言前の描写','発言後の描写']
+const samples=[
+['本日のおすすめは、季節のブレンドです。','お好みに合わせてお作りしますね。','どうぞ、ごゆっくり。','少しだけ、お待ちくださいね。','こちらでよろしいですか？','はい、喜んで。','ご希望があれば教えてください。','いつもありがとうございます。','かしこまりました。'],
+['おすすめを教えてもらえますか？','今日はいつものにしようかな。','少し考えてもいいですか？','これをお願いします。','いい香りですね。','今日は空いていますね。','ありがとう。','ここは落ち着きますね。','お任せします。'],
+['客はメニューをゆっくり開いた。','窓際の席に午後の光が差し込む。','客はふと顔を上げた。','カウンター越しに目が合った。','店内に静かな音楽が流れていた。','客は小さく手を上げた。','コーヒーの香りが漂う。','客はカップをそっと置いた。','入口のベルが鳴った。'],
+['彼女は柔らかく微笑んだ。','エプロンの裾を整え、軽く会釈した。','彼女は小さくうなずいた。','そっと視線を戻した。','彼女の頬がほんのり赤くなった。','彼女は姿勢を正した。','手元のメモに目を落とした。','穏やかな表情で返事を待った。','彼女はそっと一歩下がった。']]
+const fields={employee:['従業員','美咲','葵'],partner:['相手','お客・蓮','プレイヤー・凛'],scene:['交流','カフェ接客','休憩中の会話'],cell:['行動 × 反応','声をかける × 笑顔','質問する × 照れる']}
+const key='PromptMatrixStudio.mock.5A.v1'
+let state,backup
+function init(){return {tab:0,employee:0,partner:0,scene:0,cell:0,rows:{}}}
+try{state=JSON.parse(localStorage.getItem(key))||init()}catch{state=init()}
+function current(t=state.tab,c=state.cell){
+ const person=t===1?state.partner:state.employee
+ const id=[t,person,state.scene,c].join('/')
+ const a=samples[t],seed=!(person||state.scene||c)
+ return state.rows[id]??={guide:'',ref:'',drafts:seed?a.slice(0,3):['','',''],patterns:seed?a.slice(3,6):[],checks:seed?[true,false,false]:[],adopted:seed?[a[3]]:[],round:seed?1:0,tags:['','',''],queued:-1}
+}
+function say(s){$('msg').textContent=s}
+function dirty(){say('未保存の変更があります。保存先はこのブラウザのみです。')}
+function switchTo(k,v){state[k]=Number(v);render();say(names[state.tab]+' · '+fields.cell[state.cell+1])}
+function render(){
+ $('tabs').innerHTML=names.map((n,i)=>'<button aria-pressed="'+(state.tab===i)+'" onclick="switchTo(\'tab\','+i+')">'+n+'</button>').join('')
+ $('tools').innerHTML=Object.entries(fields).map(([k,[label,...options]])=>'<label>'+label+'<select onchange="switchTo(\''+k+'\',this.value)">'+options.map((o,i)=>'<option value="'+i+'" '+(state[k]===i?'selected':'')+'>'+o+'</option>').join('')+'</select></label>').join('')
+ const r=current()
+ $('guide').value=r.guide;$('ref').value=r.ref;$('bothLabel').hidden=state.tab<2
+ $('extra').hidden=state.tab>1;$('extraTitle').textContent=state.tab===0?'画像用タグ・生成指定':'旧セリフからコピー'
+ $('extraBody').innerHTML=state.tab===0?r.tags.map((tag,i)=>'<label>候補 '+(i+1)+'<input type="text" placeholder="smile, apron" value="'+esc(tag)+'" oninput="current().tags['+i+']=this.value;dirty()"></label><button onclick="queue('+i+')">'+(r.queued===i?'指定を解除':'画像生成に指定')+'</button>').join(''):'<p>「今日もよろしくね。」</p><button onclick="legacy()">空き候補にコピー</button>'
+ drawDrafts();drawPatterns();drawAccepted()
+}
+function queue(i){let r=current();if(r.queued!==i&&!r.tags[i].trim())return say('画像用タグを入力してください。');r.queued=r.queued===i?-1:i;render();dirty()}
+function legacy(){const a=current().drafts,i=a.findIndex(s=>!s.trim());if(i<0)return say('候補に空きがありません。');a[i]='今日もよろしくね。';drawDrafts();dirty()}
+function drawDrafts(){
+ $('drafts').innerHTML=current().drafts.map((s,i)=>'<div class="line"><span class="num">0'+(i+1)+'</span><textarea rows="2" aria-label="候補'+(i+1)+'" oninput="current().drafts['+i+']=this.value;dirty()">'+esc(s)+'</textarea><div class="row"><button class="copy" onclick="copyLines([current().drafts['+i+']])">追加 →</button><button class="link" onclick="current().drafts['+i+']=\'\';drawDrafts();dirty()">消去</button></div></div>').join('')
+}
+function drawPatterns(){
+ let r=current();$('count').textContent=r.patterns.length+'件'
+ $('patterns').innerHTML=r.patterns.map((s,i)=>'<div class="line"><label class="num"><input type="checkbox" '+(r.checks[i]?'checked':'')+' onchange="current().checks['+i+']=this.checked;validate();dirty()">'+(i+1)+'</label><textarea rows="2" aria-label="パターン'+(i+1)+'" oninput="current().patterns['+i+']=this.value;validate();dirty()">'+esc(s)+'</textarea><button class="link" onclick="removeRow('+i+')">削除</button></div>').join('')||'<p class="note">候補から追加するか、パターンを手入力してください。</p>'
+ validate()
+}
+function add(){let r=current();r.patterns.push('');r.checks.push(false);drawPatterns();$('patterns').querySelector('.line:last-child textarea').focus();dirty()}
+function removeRow(i){let r=current();r.patterns.splice(i,1);r.checks.splice(i,1);drawPatterns();dirty()}
+function copyLines(lines){
+ let r=current(),n=0
+ for(let text of lines.map(s=>s.trim())){
+ if(!text||r.patterns.some(s=>s.trim()===text))continue
+ let i=r.patterns.findIndex(s=>!s.trim());if(i<0)i=r.patterns.length
+ r.patterns[i]=text;r.checks[i]=false;n++
+ }
+ drawPatterns();say(n?n+'件を追加しました。チェックして採用できます（未保存）。':'空欄または追加済みの文章です。')
+}
+function validate(){
+ const r=current(),a=r.patterns.filter((_,i)=>r.checks[i]).map(s=>s.trim())
+ const error=a.includes('')?'空欄を除いてください':new Set(a).size!==a.length?'重複しています':![1,3].includes(a.length)?'1案または3案を選択':''
+ $('selection').textContent=a.length+'案選択中';$('reason').textContent=error||(a.length===1?'固定':'一覧順に循環');$('apply').disabled=!!error
+ return a
+}
+function adopt(clear){const r=current();r.adopted=clear?[]:validate();drawAccepted();say(clear?'文章の採用を解除しました（未保存）。':'選択した文章を採用しました（未保存）。')}
+function drawAccepted(){const a=current().adopted;$('clear').disabled=!a.length;$('mode').textContent=['未採用','1案固定','','3案循環'][a.length];$('accepted').innerHTML=a.map((s,i)=>'<p><b class="num">0'+(i+1)+'　</b>'+esc(s)+'</p>').join('')+(state.tab===0?'<p class="note">採用画像（仮） · 文章の変更や解除後も保持</p>':'')}
+function generate(replace,batch=false){
+ let changed=[],n=0
+ for(let t of batch&&state.tab>=2&&$('both').checked?[2,3]:[state.tab]){
+ for(let c of batch?[0,1]:[state.cell]){
+ const r=current(t,c),a=samples[t],old=r.drafts.slice(),indices=[]
+ for(let i=0;i<3;i++)if(replace||!old[i].trim())indices.push(i)
+ if(!indices.length)continue
+ const base=r.round*3+c+state.scene+(r.guide.length+r.ref.length)%3
+ for(let i of indices){
+ let j=base+i
+ while(r.drafts.includes(a[j%a.length])||old.includes(a[j%a.length]))j++
+ r.drafts[i]=a[j%a.length];n++
+ }
+ changed.push({r,old,after:r.drafts.slice(),indices});r.round++
+ }}
+ if(n){backup=changed;$('undo').disabled=false}
+ drawDrafts();say(n?n+'案を模擬生成しました（未保存）。指示と参考文は文字数で例文を切り替えます。':'空欄がありません。再生成で候補を入れ替えられます。')
+}
+function restore(){
+ if(backup.some(({r,after,indices})=>indices.some(i=>r.drafts[i]!==after[i]))&&!confirm('生成後に編集した候補も元に戻しますか？'))return
+ for(let {r,old,indices} of backup){for(let i of indices)r.drafts[i]=old[i];r.round--}
+ backup=null;$('undo').disabled=true;drawDrafts();say('直前の生成を取り消しました（未保存）。')
+}
+function show(title,body){$('title').textContent=title;$('content').innerHTML=body;$('modal').showModal()}
+function requestView(){const r=current();show('生成内容の確認', [names[state.tab],...Object.entries(fields).filter(([k])=>k!==(state.tab===1?'employee':'partner')).map(([k,a])=>a[state[k]+1]),'追加プロンプト　'+(r.guide||'なし'),'参考文　'+(r.ref||'なし'),'外部送信は行いません。例文の選択には入力文字数のみ使用します。'].map(s=>'<p>'+esc(s)+'</p>').join(''))}
+let visit=0
+function preview(next=0){
+ visit=next
+ let text=[1,2,0,3].map(t=>{let a=current(t).adopted;return a.length?'<p><span class="tag">'+names[t]+'</span></p><p>'+esc(a[visit%a.length])+'</p>':t===0?'<p>従業員のセリフは未採用です。</p>':''}).join('')
+ show('組み合わせ確認 · '+(visit+1)+'回目',text+'<div class="row actions"><button onclick="preview()">最初に戻る</button><button class="primary push" onclick="preview(visit+1)">次の訪問 →</button></div>')
+}
+function save(){try{localStorage.setItem(key,JSON.stringify(state));say('このブラウザに全タブ・全セルを保存しました。')}catch{say('ブラウザの保存領域が使えません。再読み込みすると変更が失われます。')}}
+function resetDemo(){if(!confirm('このモックの保存内容と編集中の文章を初期化しますか？'))return
+try{localStorage.removeItem(key)}catch{}
+state=init();backup=null;$('undo').disabled=true;$('both').checked=false;render();say('初期状態に戻しました。')}
+render()
+</script></html>
