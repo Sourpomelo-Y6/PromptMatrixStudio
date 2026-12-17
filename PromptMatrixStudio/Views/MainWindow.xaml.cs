@@ -145,7 +145,7 @@ namespace PromptMatrixStudio.Views
             if (sender is FrameworkElement { DataContext: ViewModels.ExportCellIssue issue }
                 && !model.DataExport.TryOpenIssue(issue)) return;
             var scene = model.DataExport.Adoption;
-            if (scene == null || scene.AdditionalText?.Any(d => d == null) == true)
+            if (scene?.Complete != true || scene.AdditionalText?.Any(d => d == null) == true)
             {
                 MessageBox.Show(this, "採用案を確認できません。生成画像一覧で採用状態を確認してください。");
                 return;

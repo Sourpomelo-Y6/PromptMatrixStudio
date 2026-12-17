@@ -162,10 +162,11 @@ namespace PromptMatrixStudio.ViewModels
                 {
                     row = owner.InteractionText.FindCellText(key);
                     Message = "このセルの画像と従業員のセリフは未採用です。";
-                    if (row?.Adoption != null)
+                    if (row?.Adoption?.HasDialogue == true) Message = "画像は未採用です。";
+                    if (row?.Adoption?.HasImage == true)
                     {
                         Image = owner.DataExport.ReadAdoptedImage(key, row.Adoption, out _);
-                        Message = "";
+                        Message = row.Adoption.HasDialogue ? "" : "従業員のセリフは未採用です。";
                     }
                 }
                 catch (Exception ex) when (DataExportModel.IsDataError(ex))

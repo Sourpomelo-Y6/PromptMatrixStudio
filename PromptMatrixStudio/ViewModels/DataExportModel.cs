@@ -124,7 +124,7 @@ namespace PromptMatrixStudio.ViewModels
         {
             Preview = null;
             OnPropertyChanged(nameof(Adoption));
-            Message = Adoption == null ? "選択セルは未採用です。生成画像一覧で画像と文章を採用してください。" : "選択セルの採用済みデータを確認してください。";
+            Message = Adoption == null ? "選択セルの画像と従業員のセリフは未採用です。" : "選択セルの採用済みデータを確認してください。";
             if (Adoption != null) TryCheck();
         }
 
@@ -153,6 +153,7 @@ namespace PromptMatrixStudio.ViewModels
 
         private PackageScene PrepareScene(PackageCell key, AdoptedScene adoption, out byte[] png, int version = 1)
         {
+            RequirePair(adoption);
             var image = ReadAdoptedImage(key, adoption, out var candidate);
             png = EncodePng(image);
             return BuildScene(key, adoption, candidate.Id, version);
@@ -221,9 +222,16 @@ namespace PromptMatrixStudio.ViewModels
             };
         }
 
+        private static void RequirePair(AdoptedScene adoption)
+        {
+            if (adoption == null) throw new InvalidDataException("未採用です。画像と従業員のセリフが必要です。");
+            if (!adoption.HasImage) throw new InvalidDataException("画像が未採用です。「生成画像一覧」で画像を採用してください。");
+            if (!adoption.HasDialogue) throw new InvalidDataException("従業員のセリフが未採用です。「従業員のセリフ」で文章を採用してください。");
+        }
+
         private GenerationCandidate FindAdoptedCandidate(PackageCell key, AdoptedScene adoption)
         {
-            if (adoption == null) throw new InvalidDataException("未採用です。生成画像一覧で画像と文章を採用してください。");
+            if (adoption?.HasImage != true) throw new InvalidDataException("画像が未採用です。");
             var candidate = storage.Load(adoption.CandidateId) ?? throw new InvalidDataException("採用画像の候補データが見つかりません。");
             if (candidate.Status != "Completed" || candidate.CharacterId != key.CharacterId
                 || candidate.InteractionId != key.InteractionId || candidate.ActionId != key.ActionId
@@ -326,9 +334,10 @@ namespace PromptMatrixStudio.ViewModels
                         ActionId = cell.Action.Id, ReactionId = cell.Reaction.Id
                     };
                     var adoption = owner.InteractionText.FindAdoption(key);
-                    if (adoption != null) adoptedCount++;
+                    if (adoption?.Complete == true) adoptedCount++;
                     try
                     {
+                        RequirePair(adoption);
                         var candidate = FindAdoptedCandidate(key, adoption);
                         var path = storage.ImagePath(candidate);
                         GamePackageStorage.ReadImage(path);
@@ -343,7 +352,7 @@ namespace PromptMatrixStudio.ViewModels
                     }
                     catch (Exception ex) when (IsDataError(ex))
                     {
-                        var missingNarration = !UseIndependentText && adoption != null && (string.IsNullOrWhiteSpace(adoption.Narration)
+                        var missingNarration = !UseIndependentText && adoption?.Complete == true && (string.IsNullOrWhiteSpace(adoption.Narration)
                             || adoption.AdditionalText?.Any(d => string.IsNullOrWhiteSpace(d?.Narration)) == true);
                         issues.Add(new ExportCellIssue(key, label, ex.Message, missingNarration));
                     }

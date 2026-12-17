@@ -69,7 +69,7 @@
                     <Button Content="パターンを追加" Command="{Binding AddPattern}" HorizontalAlignment="Left"/>
                     <WrapPanel Margin="0,8,0,0">
                         <TextBlock Text="{Binding SelectionSummary}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                        <local:ConfirmButton Style="{StaticResource Primary}" Prompt="表示画像と選択したセリフを採用して保存しますか？ 以前の採用内容は置き換わります。" Content="{Binding AdoptLabel}" Command="{Binding Adopt}"/>
+                        <local:ConfirmButton Style="{StaticResource Primary}" Prompt="チェックしたセリフを採用して保存しますか？ 採用画像は変わりません。" Content="{Binding AdoptLabel}" Command="{Binding Adopt}"/>
                     </WrapPanel>
                     <TextBlock Text="{Binding Reason}" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap"/>
                 </StackPanel>
@@ -149,7 +149,7 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                     <local:ConfirmButton Content="{Binding ReleaseLabel}" Command="{Binding Release}" HorizontalAlignment="Right"
-                                         Style="{StaticResource {x:Type Button}}" Prompt="採用済みの画像と文章の組を解除して保存しますか？"/>
+                                         Style="{StaticResource {x:Type Button}}" Prompt="セリフと旧版用の付随文章の採用を解除しますか？ 画像とパターンは残ります。"/>
                 </StackPanel>
             </GroupBox>
         </DataTemplate>
@@ -242,14 +242,15 @@
             <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
                 <StackPanel>
                     <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TextAdoptionPanel}"/>
-                    <GroupBox Header="採用する画像とセリフのプレビュー" Visibility="{Binding IsEmployee, Converter={StaticResource VisibleIf}}">
+                    <GroupBox Header="画像とセリフのプレビュー" Visibility="{Binding IsEmployee, Converter={StaticResource VisibleIf}}">
                         <StackPanel>
                             <DockPanel>
                                 <Image Source="{Binding Gallery.Preview}" MaxHeight="125" MaxWidth="160" Margin="0,0,10,0"
                                        AutomationProperties.Name="生成画像一覧で選択した参照画像"/>
                                 <StackPanel>
-                                    <TextBlock Text="画像は「生成画像一覧」で選択します。採用すると表示画像とチェックした文章の組を保存します。" TextWrapping="Wrap"/>
-                                    <TextBlock Text="{Binding Gallery.SelectedCandidate.AdoptionLabel}" Foreground="{DynamicResource SuccessBrush}"/>
+                                    <TextBlock Text="表示中の画像は参考用です。セリフの採用・解除で画像は変わりません。" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding Gallery.AdoptionStatus}" TextWrapping="Wrap" Foreground="{DynamicResource SuccessBrush}"/>
+                                    <TextBlock Text="表示中の画像が採用されています。" Visibility="{Binding Gallery.SelectedCandidate.IsAdopted, Converter={StaticResource VisibleIf}, FallbackValue=Collapsed}"/>
                                     <TextBlock Text="{Binding Gallery.PreviewMessage}" TextWrapping="Wrap"/>
                                     <TextBlock Text="版1～3の出力には各案の発言後の描写も必要です。" TextWrapping="Wrap"/>
                                 </StackPanel>

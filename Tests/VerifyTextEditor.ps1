@@ -127,13 +127,16 @@ $editor.Drafts[2].Text = 'どうぞ、ごゆっくりお選びください。'
 foreach ($i in 0..2) { $editor.Choices[$i].Pattern.Text = $editor.Drafts[$i].Text }
 Assert ($editor.Regenerate -eq $text.RegenerateCell -and $editor.CanRegenerate) 'Employee regeneration connected'
 $editor.Choices[0].Selected = $true
-Assert (!$editor.Adopt.CanExecute($null)) 'Image required'
+Assert ($editor.Adopt.CanExecute($null)) 'Dialogue first'
+$editor.Adopt.Execute($null)
+$loaded = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
+Assert ($loaded.InteractionText.Current.Adoption.Partial -and !$loaded.InteractionText.Current.Adoption.HasImage -and $loaded.InteractionText.Current.Adoption.HasDialogue) 'Dialogue only persisted'
 $store = [PromptMatrixStudio.Services.CandidateStorage]::new((Join-Path $dir 'generated'))
 $candidate = $vm.Matrix.CaptureGenerationTarget()
 $store.SaveImage($candidate,[IO.File]::ReadAllBytes((Join-Path $repo 'Docs/MaterialComparison/InteractionTypes/tea/images/001_001.png')))
 $vm.ImageGallery.Refresh()
-Assert ($editor.Adopt.CanExecute($null)) 'Selected image available'
-$editor.Adopt.Execute($null)
+Assert ($vm.ImageGallery.AdoptImage.CanExecute($null)) 'Selected image available'
+$vm.ImageGallery.AdoptImage.Execute($null)
 Assert ($text.Current.Adoption.CandidateId -eq $candidate.Id -and $text.Current.Adoption.TextCount -eq 1 -and !$text.Current.Adoption.AdditionalText) 'Pair image and one pattern'
 Assert ($vm.ImageGallery.TryReadoptNarrations($text.Current.Adoption,@('legacy'))) 'Legacy narration setup'
 $editor.Choices[2].Selected = $true
@@ -151,7 +154,7 @@ try {
     $panel.UpdateLayout()
     $window.Dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::ApplicationIdle)
     Assert ((Button 'このセルを再生成').Command -eq $text.RegenerateCell) 'Main tab regeneration'
-    Assert ((Button '表示画像と選択した文章を採用').IsEnabled) 'Gallery connected in main tab'
+    Assert ((Button '選択したセリフを採用').IsEnabled) 'Gallery connected in main tab'
     Assert ((Button '再生成を戻す').Command -eq $text.UndoCellRegeneration) 'Undo command'
     $bmp = [Windows.Media.Imaging.RenderTargetBitmap]::new(1400,950,96,96,[Windows.Media.PixelFormats]::Pbgra32)
     $bmp.Render($panel)
@@ -164,5 +167,7 @@ $vm.Matrix.SelectedCell = $vm.Matrix.Cells[1]
 Assert ($vm.EmployeeEditor -ne $editor -and !$editor.Adopt.CanExecute($null) -and !$vm.EmployeeEditor.Adopted.Length) 'Change employee editor with cell'
 $vm.Matrix.SelectedCell = $vm.Matrix.Cells[0]
 $vm.EmployeeEditor.Release.Execute($null)
+Assert ($text.Current.Adoption.HasImage -and !$text.Current.Adoption.HasDialogue -and !$vm.EmployeeEditor.Adopted.Length) 'Image retained'
+$vm.ImageGallery.ReleaseImage.Execute($null)
 Assert (!$text.Current.Adoption -and $text.Current.Dialogues.Count -eq 3) 'Release pair without deleting patterns'
 'Common text editor checks passed'

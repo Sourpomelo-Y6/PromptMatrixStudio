@@ -27,10 +27,17 @@ namespace PromptMatrixStudio.ViewModels
             }
         }
         public AdoptedScene Adoption => currentText?.Adoption;
-        public string AdoptionStatus => Adoption == null ? "このセルは未採用です。"
-            : Candidates.Any(item => item.Candidate.Id == Adoption.CandidateId)
-                ? "このセルの採用済み画像・文章"
-                : "採用済みの文章を保持しています。採用画像を一覧で確認できません。";
+        public string AdoptionStatus => Adoption == null ? "画像・セリフとも未採用"
+            : !Adoption.HasImage ? "セリフのみ採用済み。画像は未採用です。"
+            : !Candidates.Any(item => item.Candidate.Id == Adoption.CandidateId && item.Thumbnail != null)
+                ? "採用画像を確認できません。画像を選び直してください。"
+            : Adoption.HasDialogue ? "画像・セリフとも採用済み" : "画像のみ採用済み。セリフは未採用です。";
+        private bool CanAdoptImage => owner.InteractionText.CanEditEmployee && currentText == owner.InteractionText.EmployeeCell
+            && SelectedCandidate != null && Preview != null;
+        private bool CanReleaseImage => owner.InteractionText.CanEditEmployee && Adoption?.HasImage == true;
+        public bool CanEditLegacyNarration => CanRelease && Adoption.Complete;
+        public ICommand AdoptImage { get; private set; }
+        public ICommand ReleaseImage { get; private set; }
         public string AdoptionMessage
         {
             get => adoptionMessage;
@@ -50,12 +57,23 @@ namespace PromptMatrixStudio.ViewModels
             AdoptPatterns = new RelayCommand<string[]>(lines =>
             {
                 if (!AdoptPatterns.CanExecute(lines)) return;
-                if (lines.Length == 0) TryReleaseAdoption();
+                if (lines.Length == 0)
+                    SaveAdoption(new AdoptedScene().WithImage(Adoption.CandidateId), "セリフの採用を解除して保存しました。");
                 else TryAdoptPatterns(lines);
             }, lines => owner.InteractionText.CanEditEmployee && currentText == owner.InteractionText.EmployeeCell
-                && lines != null && (lines.Length == 0 ? CanRelease : lines.Length is 1 or 3
-                    && Preview != null && SelectedCandidate != null && !lines.Any(string.IsNullOrWhiteSpace)
+                && lines != null && (lines.Length == 0 ? Adoption?.HasDialogue == true : lines.Length is 1 or 3
+                    && !lines.Any(string.IsNullOrWhiteSpace)
                     && lines.Select(s => s.Trim()).Distinct().Count() == lines.Length));
+            AdoptImage = new RelayCommand(() =>
+            {
+                if (!CanAdoptImage || !ValidateSelectedImage()) return;
+                SaveAdoption((Adoption ?? new AdoptedScene()).WithImage(SelectedCandidate.Candidate.Id),
+                    "画像だけを採用して保存しました。");
+            }, () => CanAdoptImage);
+            ReleaseImage = new RelayCommand(() =>
+            {
+                if (CanReleaseImage) SaveAdoption(Adoption.WithImage(null), "画像の採用を解除して保存しました。");
+            }, () => CanReleaseImage);
             AdoptCandidate = new RelayCommand(() => TryAdopt(), () => CanAdopt);
             AdoptThreeDrafts = new RelayCommand(() => TryAdoptThreeDrafts(),
                 () => owner.InteractionText.CanEdit && Preview != null && currentText?.TextDrafts.Count == 3);
@@ -104,6 +122,7 @@ namespace PromptMatrixStudio.ViewModels
         {
             OnPropertyChanged(nameof(CanAdopt));
             OnPropertyChanged(nameof(CanRelease));
+            OnPropertyChanged(nameof(CanEditLegacyNarration));
             CommandManager.InvalidateRequerySuggested();
         }
 
@@ -141,27 +160,22 @@ namespace PromptMatrixStudio.ViewModels
         private bool TryAdoptPatterns(string[] lines)
         {
             // Keep legacy fields in their existing variant positions when replacing dialogue.
-            var previous = Adoption;
-            var first = new SceneTextDraft
+            var previous = Adoption?.HasDialogue == true ? Adoption : null;
+            var next = new AdoptedScene
             {
-                EmployeeDialogue = lines[0],
+                Dialogue = lines[0],
                 CustomerDialogue = previous == null ? currentText.CustomerDialogue : previous.CustomerDialogue,
                 PlayerDialogue = previous == null ? currentText.PlayerDialogue : previous.PlayerDialogue,
                 PreDialogueNarration = previous == null ? currentText.PreDialogueNarration : previous.PreDialogueNarration,
-                Narration = previous == null ? currentText.Narration : previous.Narration
+                Narration = previous == null ? currentText.Narration : previous.Narration,
+                AdditionalText = lines.Length == 1 ? null : lines.Skip(1).Select((line, i) =>
+                    (previous?.AdditionalText?.ElementAtOrDefault(i) ?? new SceneTextDraft()).WithEmployeeDialogue(line)).ToArray()
             };
-            var drafts = new[] { first }.Concat(lines.Skip(1).Select((line, i) =>
-                (previous?.AdditionalText?.ElementAtOrDefault(i) ?? new SceneTextDraft()).WithEmployeeDialogue(line)));
-            return TryAdopt(drafts.ToArray());
+            return SaveAdoption(next.WithImage(Adoption?.CandidateId), $"セリフ{lines.Length}案を採用して保存しました。");
         }
 
-        private bool TryAdopt(SceneTextDraft[] drafts)
+        private bool ValidateSelectedImage()
         {
-            if (drafts == null ? !CanAdopt : !owner.InteractionText.CanEdit || SelectedCandidate == null || Preview == null)
-            {
-                AdoptionMessage = "表示できる画像と、「従業員のセリフ」で登録したパターンを選んでください。";
-                return false;
-            }
             var candidate = SelectedCandidate.Candidate;
             if (candidate.CharacterId != currentText.CharacterId || candidate.InteractionId != currentText.InteractionId
                 || candidate.ActionId != currentText.ActionId || candidate.ReactionId != currentText.ReactionId)
@@ -179,6 +193,18 @@ namespace PromptMatrixStudio.ViewModels
                 AdoptionMessage = "採用画像を確認できません：" + ex.Message;
                 return false;
             }
+            return true;
+        }
+
+        private bool TryAdopt(SceneTextDraft[] drafts)
+        {
+            if (drafts == null ? !CanAdopt : !owner.InteractionText.CanEdit || SelectedCandidate == null || Preview == null)
+            {
+                AdoptionMessage = "表示できる画像と、「従業員のセリフ」で登録したパターンを選んでください。";
+                return false;
+            }
+            if (!ValidateSelectedImage()) return false;
+            var candidate = SelectedCandidate.Candidate;
             return SaveAdoption(new AdoptedScene
             {
                 CandidateId = candidate.Id,
@@ -193,7 +219,7 @@ namespace PromptMatrixStudio.ViewModels
 
         public bool TryReadoptNarrations(AdoptedScene original, string[] values)
         {
-            if (!CanRelease || Adoption != original || currentText != owner.InteractionText.Current
+            if (!CanEditLegacyNarration || Adoption != original || currentText != owner.InteractionText.Current
                 || values?.Length != original.TextCount || original.AdditionalText?.Any(d => d == null) == true)
             {
                 AdoptionMessage = "採用内容を確認できません。セルと採用案を選び直してください。";

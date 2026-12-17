@@ -28,6 +28,7 @@ $editor.Drafts[0].Text='本日のおすすめは季節のブレンドです。'
 $editor.Drafts[1].Text='お好みに合わせてお作りしますね。'
 $editor.CopyAll.Execute($null)
 $editor.Choices[0].Selected=$true
+$editor.Choices[1].Selected=$true
 $vm.Settings.SelectedTheme='Dark'
 $window=[PromptMatrixStudio.Views.MainWindow]::new($vm)
 function Layout($w,$width=1350,$height=935) {
