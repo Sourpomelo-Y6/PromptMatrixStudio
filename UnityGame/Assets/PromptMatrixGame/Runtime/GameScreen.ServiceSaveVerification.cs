@@ -44,6 +44,51 @@ namespace PromptMatrixGame
             Click("1席営業へ");
             switch (stage)
             {
+                case "v4-visit":
+                {
+                    void Snap(string suffix) => Capture(Path.ChangeExtension(reportPath, suffix + ".png"), Screen.width, Screen.height);
+                    void RoundTrip(string suffix, bool viaSeat)
+                    {
+                        var checkpoint = Verification.Hash(store.SavePath);
+                        var current = session;
+                        var seed = session.NormalPlaySeed;
+                        var turns = session.TurnCount;
+                        var stamina = session.RemainingStamina;
+                        var state = session.State;
+                        var image = session.Image;
+                        Click("店内へ戻る");
+                        Canvas.ForceUpdateCanvases();
+                        var seat = floorView.Find("Map/Seat01");
+                        var latest = seat.Find("Visit/Frame/Latest");
+                        Check(turns == 0 ? latest == null : image != null && latest.GetComponent<RawImage>().texture == image,
+                            suffix + " shows current texture");
+                        Check(seat.Find("Visit/Employee").GetComponent<Text>().text.Contains(session.Employee.name)
+                            && seat.Find("Visit/Stamina").GetComponent<Text>().text == VisitStamina
+                            && seat.Find("Visit/Turns").GetComponent<Text>().text == VisitTurns
+                            && (seat.Find("Visit/Unread") != null) == (state == PlayState.Result), suffix + " seat details");
+                        Snap(suffix);
+                        if (viaSeat) seat.GetComponent<Button>().OnPointerClick(new PointerEventData(EventSystem.current)
+                            { button = PointerEventData.InputButton.Left });
+                        else Click(state == PlayState.Result ? "結果を確認する" : "交流画面を開く");
+                        Check(floorView == null && session == current && session.State == state && session.Image == image
+                            && session.NormalPlaySeed == seed && session.TurnCount == turns && session.RemainingStamina == stamina
+                            && Verification.Hash(store.SavePath) == checkpoint, suffix + " navigation preserves visit and save");
+                    }
+                    Click("次の客を迎える");
+                    Click("配席して開始");
+                    RoundTrip("start", false);
+                    for (int n = 1; n <= 3; n++)
+                    {
+                        Click("相手に合わせる（消費体力 1）");
+                        Check(session.CanContinue && session.TurnCount == n && session.RemainingStamina == 5-n, "Turn " + n);
+                        RoundTrip("turn" + n, n != 2);
+                        if (n == 1) Snap("exchange");
+                        Click("読み終えた");
+                        if (n == 1) RoundTrip("read", true);
+                    }
+                    Check(service.Phase == ServicePhase.Checkout && floorView == null, "Final read opens checkout");
+                    break;
+                }
                 case "v4-floor":
                     Check(floorView != null && service.Phase == ServicePhase.Waiting, "Store floor opened");
                     Check(floorView.Find("Map/Seat04") != null && !service.SeatOccupied, "Four tables and one vacant seat");

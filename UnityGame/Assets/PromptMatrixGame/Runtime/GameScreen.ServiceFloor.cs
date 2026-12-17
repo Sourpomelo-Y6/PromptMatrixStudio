@@ -7,6 +7,7 @@ namespace PromptMatrixGame
     public sealed partial class GameScreen
     {
         private RectTransform floorView;
+        private bool viewingStore;
         private static readonly Color Pine = new Color32(7, 56, 46, 255);
         private static readonly Color Brass = new Color32(225, 181, 98, 255);
         private static readonly Color Paper = new Color32(255, 246, 221, 255);
@@ -73,7 +74,7 @@ namespace PromptMatrixGame
             Fill(floorView, Pine);
             var bar = Area(floorView, "Status", 0, 0, 1, .078f);
             Caption(Area(bar, "Store", .01f, .1f, .17f, .8f), "◆　営業中", 25, Brass, true);
-            Caption(Area(bar, "Seats", .22f, .1f, .18f, .8f), "空席　1 / 1", 22, Paper);
+            Caption(Area(bar, "Seats", .22f, .1f, .18f, .8f), service.SeatOccupied ? "空席　0 / 1" : "空席　1 / 1", 22, Paper);
             Caption(Area(bar, "Visits", .46f, .1f, .22f, .8f), $"接客完了　{service.CompletedCount} 件", 22, Paper);
             Caption(Area(bar, "Sales", .72f, .1f, .26f, .8f), $"累計売上　{service.Sales:N0} 円", 24, Paper, true);
             foreach (var x in new[] { .19f, .43f, .7f }) Fill(Area(bar, "Divider", x, .25f, .001f, .5f), Brass);
@@ -87,6 +88,11 @@ namespace PromptMatrixGame
                 var picture = seat.gameObject.AddComponent<RawImage>();
                 picture.texture = table;
                 picture.raycastTarget = false;
+                if (i == 0 && viewingStore)
+                {
+                    RenderOccupiedSeat(seat, picture);
+                    continue;
+                }
                 if (i != 0) picture.color = new Color(.73f, .81f, .92f, 1);
                 var label = Caption(Area(seat, "State", .17f, .35f, .66f, .30f),
                     i == 0 ? (seating ? "01　案内中" : "01　空席") : $"0{i+1}　未開放", i == 0 ? 32 : 25, Ink, true);
@@ -101,6 +107,11 @@ namespace PromptMatrixGame
             Fill(Area(desk, "Inner", .029f, .018f, .942f, .964f), Paper);
             var nav = Area(floorView, "Navigation", 0, .89f, 1, .11f);
             Sign(Area(nav, "Current", .03f, .18f, .14f, .64f), "店　内", new Color32(238, 215, 155, 255));
+            if (viewingStore)
+            {
+                RenderVisitPanel(desk, nav);
+                return;
+            }
             if (seating)
             {
                 RenderSeating(desk, nav);

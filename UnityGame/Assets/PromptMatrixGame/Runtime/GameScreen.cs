@@ -45,7 +45,7 @@ namespace PromptMatrixGame
             else serviceSaveRoot = Path.Combine(Application.persistentDataPath, "Debug", "SingleSeatService");
             if (!string.IsNullOrEmpty(saveVerification))
             {
-                if (saveVerification == "v4-floor") yield return null;
+                if (saveVerification == "v4-floor" || saveVerification == "v4-visit") yield return null;
                 try
                 {
                     Refresh();
@@ -263,6 +263,7 @@ namespace PromptMatrixGame
 
         private void Refresh()
         {
+            if (!serviceMode || service.Phase != ServicePhase.Serving) viewingStore = false;
             if (!serviceMode || service.Phase != ServicePhase.Seating) employeePage = null;
             if (floorView != null)
             {
@@ -289,6 +290,11 @@ namespace PromptMatrixGame
             {
                 title.text = "PromptMatrixGame　1席営業";
                 notice.text = session.Independent ? "配席から精算まで自動保存します。" : "1席営業　来客から精算まで";
+                if (viewingStore && !service.ReloadRequired)
+                {
+                    RenderFloor();
+                    return;
+                }
                 if (service.Phase != ServicePhase.Checkout)
                 {
                     if (service.SaveError != null) RowText(choices, service.SaveError);
@@ -324,6 +330,7 @@ namespace PromptMatrixGame
             else
             {
                 RowText(choices, "接客中", 23);
+                RowButton(choices, "店内へ戻る", () => viewingStore = true, true);
                 RowText(choices, session.Employee.name + " ／ " + session.Customer.name);
                 RowText(choices, session.Interaction.name);
                 RowText(choices, "好みと一致した特徴：" + session.MatchingFeatures);
@@ -367,7 +374,7 @@ namespace PromptMatrixGame
             {
                 if (owner != null)
                 {
-                    if (serviceMode && owner == service) owner.Advance(expected, operation);
+                    if (serviceMode && !viewingStore && owner == service) owner.Advance(expected, operation);
                 }
                 else if (!serviceMode && expected == session) operation(expected);
             }
