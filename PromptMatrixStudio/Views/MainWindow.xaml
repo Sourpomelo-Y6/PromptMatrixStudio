@@ -12,43 +12,6 @@
                 <TextBlock Text="{Binding Text}" TextWrapping="Wrap"/>
             </StackPanel>
         </DataTemplate>
-        <DataTemplate x:Key="ReferencePanel">
-            <Expander Header="{Binding ReferenceSummary}" Margin="0,4,0,12" AutomationProperties.Name="参考にする文章">
-                <StackPanel Margin="12,6,0,0">
-                    <TextBlock Text="単一セル生成のみ。各用途に1件ずつ選べます。対象人物・セルの変更で解除されます。" TextWrapping="Wrap"/>
-                    <TextBlock Text="{Binding ReferenceHeading}" FontWeight="SemiBold" Margin="0,10,0,2"/>
-                    <ItemsControl AlternationCount="5" ItemsSource="{Binding References}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <StackPanel>
-                                    <TextBlock Text="場面に合わせる文章" FontWeight="SemiBold" Margin="0,10,0,2">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
-                                                <Setter Property="Visibility" Value="Collapsed"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding (ItemsControl.AlternationIndex), RelativeSource={RelativeSource AncestorType=ContentPresenter}}" Value="2">
-                                                        <Setter Property="Visibility" Value="Visible"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
-                                    <DockPanel Margin="0,4">
-                                        <TextBlock Text="{Binding Label}" Width="125" VerticalAlignment="Center"/>
-                                        <Button Content="選択…" Click="ChooseReference" Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Padding="10,4" AutomationProperties.Name="{Binding Label}"/>
-                                        <Button Content="解除" Command="{Binding Clear}" Padding="10,4" Margin="6,0,12,0"/>
-                                        <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Selected.Source, FallbackValue=未選択}" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
-                                            <TextBlock Text="{Binding Selected.Text}" TextWrapping="Wrap"/>
-                                        </StackPanel>
-                                    </DockPanel>
-                                </StackPanel>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </StackPanel>
-            </Expander>
-        </DataTemplate>
         <DataTemplate x:Key="GenerationReportTemplate">
             <StackPanel>
                 <StackPanel.Style>
@@ -87,25 +50,57 @@
                 </ListBox>
             </StackPanel>
         </DataTemplate>
-        <DataTemplate x:Key="DraftLabel">
-            <StackPanel Width="76" VerticalAlignment="Center">
-                <TextBlock FontWeight="SemiBold">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
-                            <Setter Property="Text" Value="第1案"/>
+        <DataTemplate x:Key="NarrationPage">
+            <DockPanel Margin="12">
+                <WrapPanel DockPanel.Dock="Top">
+                    <TextBlock Text="{Binding Source.Title}" FontSize="19" FontWeight="SemiBold" Margin="0,0,16,0"/>
+                    <TextBlock VerticalAlignment="Center" Text="従業員の発言が基準です。前後の描写はそれぞれ任意です。「保存」で両方の描写と従業員のセリフを保存します。" TextWrapping="Wrap"/>
+                </WrapPanel>
+                <WrapPanel DockPanel.Dock="Top" Margin="0,8" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}">
+                    <TextBlock Text="従業員" VerticalAlignment="Center"/>
+                    <ComboBox ItemsSource="{Binding Characters}" SelectedItem="{Binding SelectedCharacter}" DisplayMemberPath="Name"
+                              Width="200" Margin="8,0,16,0" AutomationProperties.Name="語りの従業員">
+                        <ComboBox.ItemContainerStyle>
+                            <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding CharacterType}" Value="customer_or_player">
+                                        <Setter Property="IsEnabled" Value="False"/>
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ComboBox.ItemContainerStyle>
+                    </ComboBox>
+                    <TextBlock Text="交流" VerticalAlignment="Center"/>
+                    <ComboBox ItemsSource="{Binding InteractionList.Interactions}" SelectedItem="{Binding InteractionList.SelectedInteraction}"
+                              DisplayMemberPath="Name" Width="200" Margin="8,0,16,0" AutomationProperties.Name="語りの交流"/>
+                    <TextBlock Text="行動 × 反応" VerticalAlignment="Center"/>
+                    <ComboBox ItemsSource="{Binding Matrix.Cells}" SelectedItem="{Binding Matrix.SelectedCell}" DisplayMemberPath="Label"
+                              Width="240" Margin="8,0" AutomationProperties.Name="語りの行動と反応"/>
+                </WrapPanel>
+                <ContentControl Content="{Binding}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                    <ContentControl.Style>
+                        <Style TargetType="ContentControl">
                             <Style.Triggers>
-                                <DataTrigger Binding="{Binding (ItemsControl.AlternationIndex), RelativeSource={RelativeSource AncestorType=ContentPresenter, AncestorLevel=2}}" Value="1">
-                                    <Setter Property="Text" Value="第2案"/>
-                                </DataTrigger>
-                                <DataTrigger Binding="{Binding (ItemsControl.AlternationIndex), RelativeSource={RelativeSource AncestorType=ContentPresenter, AncestorLevel=2}}" Value="2">
-                                    <Setter Property="Text" Value="第3案"/>
-                                </DataTrigger>
+                                <Trigger Property="Content" Value="{x:Null}">
+                                    <Setter Property="ContentTemplate">
+                                        <Setter.Value>
+                                            <DataTemplate>
+                                                <TextBlock Text="従業員と交流、行動・反応を選択してください。" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </DataTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Trigger>
                             </Style.Triggers>
                         </Style>
-                    </TextBlock.Style>
-                </TextBlock>
-                <TextBlock Text="{Binding Status}"/>
-            </StackPanel>
+                    </ContentControl.Style>
+                    <ContentControl.Resources>
+                        <DataTemplate DataType="{x:Type vm:TextEditorModel}">
+                            <views:TextEditor/>
+                        </DataTemplate>
+                    </ContentControl.Resources>
+                </ContentControl>
+            </DockPanel>
         </DataTemplate>
     </Window.Resources>
     <DockPanel Background="{DynamicResource WindowBrush}">
@@ -447,161 +442,13 @@
                     </Grid>
                 </DockPanel>
             </TabItem>
-            <TabItem x:Name="NarrationTab" Header="発言前の描写・発言後の描写" Selector.Selected="NarrationTabSelected">
-                <DockPanel Margin="16">
-                    <TextBlock DockPanel.Dock="Top" Text="発言前の描写・発言後の描写" FontSize="20" Margin="0,0,0,8"/>
-                    <TextBlock DockPanel.Dock="Top" Text="交流Matrixと選択を共有します。前後の文章はそれぞれ任意です。候補を編集しても再採用するまで採用本文は変わりません。" TextWrapping="Wrap"/>
-                    <WrapPanel DockPanel.Dock="Top" Margin="0,12">
-                        <TextBlock Text="従業員" VerticalAlignment="Center"/>
-                        <ComboBox ItemsSource="{Binding Characters}" SelectedItem="{Binding SelectedCharacter}" DisplayMemberPath="Name"
-                                  Width="200" Margin="8,0,16,0" AutomationProperties.Name="語りの従業員">
-                            <ComboBox.ItemContainerStyle>
-                                <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding CharacterType}" Value="customer_or_player">
-                                            <Setter Property="IsEnabled" Value="False"/>
-                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </ComboBox.ItemContainerStyle>
-                        </ComboBox>
-                        <TextBlock Text="交流" VerticalAlignment="Center"/>
-                        <ComboBox ItemsSource="{Binding InteractionList.Interactions}" SelectedItem="{Binding InteractionList.SelectedInteraction}"
-                                  DisplayMemberPath="Name" Width="200" Margin="8,0,16,0" AutomationProperties.Name="語りの交流"/>
-                        <TextBlock Text="行動 × 反応" VerticalAlignment="Center"/>
-                        <ComboBox ItemsSource="{Binding Matrix.Cells}" SelectedItem="{Binding Matrix.SelectedCell}" DisplayMemberPath="Label"
-                                  Width="240" Margin="8,0" AutomationProperties.Name="語りの行動と反応"/>
-                    </WrapPanel>
-                    <GroupBox DockPanel.Dock="Top" Header="ローカルLLM（「従業員のセリフ」と設定を共有）" Padding="8" Margin="0,0,0,8">
-                        <StackPanel DataContext="{Binding InteractionText}">
-                            <WrapPanel>
-                                <TextBlock Text="API URL" VerticalAlignment="Center"/>
-                                <TextBox Text="{Binding TextServer, UpdateSourceTrigger=PropertyChanged}" Width="230" Margin="8,0"/>
-                                <Button Content="モデル一覧を取得" Command="{Binding RefreshTextModels}" Padding="8,4"/>
-                                <ComboBox ItemsSource="{Binding TextModels}" SelectedItem="{Binding TextModel, Mode=TwoWay}"
-                                          Width="220" Margin="8,0" AutomationProperties.Name="語りの生成モデル"/>
-                                <Button Content="生成を中断" Command="{Binding StopGeneration}" Padding="10,4"/>
-                            </WrapPanel>
-                            <TextBlock Text="{Binding ModelListMessage}" TextWrapping="Wrap"/>
-                            <WrapPanel Margin="0,8,0,0">
-                                <TextBlock Text="一括生成の対象" VerticalAlignment="Center"/>
-                                <ComboBox SelectedValuePath="Tag" SelectedValue="{Binding NarrationMode, Mode=TwoWay}"
-                                          IsEnabled="{Binding CanSelectNarrationMode}" Width="160" Margin="8,0" AutomationProperties.Name="語りの一括生成対象">
-                                    <ComboBoxItem Tag="before">発言前の描写のみ</ComboBoxItem>
-                                    <ComboBoxItem Tag="after">発言後の描写のみ</ComboBoxItem>
-                                    <ComboBoxItem Tag="both">発言前の描写と発言後の描写の両方</ComboBoxItem>
-                                </ComboBox>
-                                <Button Content="参考文と対象を事前確認" Tag="Narration" Click="PreviewBatchReferences" IsEnabled="{Binding IsEnabled, ElementName=NarrationBatchButton}" Padding="10,5" Margin="0,0,8,0"/>
-                                <Button Content="全セル再生成・再開" Tag="Narration" Click="ReviewRegeneration" Padding="10,5" Margin="0,0,8,0"/>
-                                <Button Content="参考文なしで一括生成・再開（全空欄）" x:Name="NarrationBatchButton" Command="{Binding GenerateNarrationBatch}" Padding="10,4"/>
-                                <TextBlock Text="{Binding NarrationScope}" VerticalAlignment="Center" Margin="12,0,0,0"/>
-                            </WrapPanel>
-                            <TextBlock Text="一括生成は開始時と1案ごとに自動保存します。" Margin="0,4,0,0"/>
-                            <TextBlock Text="{Binding NarrationStatus}" TextWrapping="Wrap"/>
-                        </StackPanel>
-                    </GroupBox>
-                    <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
-                        <Button DockPanel.Dock="Right" Content="従業員のセリフと発言前の描写・発言後の描写を保存" Command="{Binding InteractionText.SaveTexts}" Padding="12,6"/>
-                        <TextBlock Text="{Binding InteractionText.Message}" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                    </DockPanel>
-                    <TextBlock DockPanel.Dock="Top" Text="従業員と交流、行動・反応を選択してください。">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
-                                <Setter Property="Visibility" Value="Collapsed"/>
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding InteractionText.NarrationEditors.Length}" Value="0">
-                                        <Setter Property="Visibility" Value="Visible"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
-                    <ScrollViewer VerticalScrollBarVisibility="Auto">
-                        <StackPanel>
-                            <ContentControl Content="{Binding InteractionText.NarrationBatchReport}" ContentTemplate="{StaticResource GenerationReportTemplate}"/>
-                            <ItemsControl ItemsSource="{Binding InteractionText.NarrationEditors}">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <GroupBox Header="{Binding Title}" Padding="12" Margin="4">
-                                            <StackPanel>
-                                                <TextBlock Text="追加プロンプト（この従業員・このセルのみ、任意）"/>
-                                                <TextBox Text="{Binding TextInstruction, UpdateSourceTrigger=PropertyChanged}"
-                                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="48" Margin="0,4,0,10"
-                                                         AutomationProperties.Name="{Binding Title, StringFormat={}{0}の追加プロンプト}"/>
-                                                <Expander Header="このセルの旧文章からコピー" Margin="0,0,0,10" AutomationProperties.Name="語りのコピー元"
-                                                          IsEnabled="{Binding DataContext.InteractionText.CanSelectNarrationMode, RelativeSource={RelativeSource AncestorType=Window}}">
-                                                    <ItemsControl ItemsSource="{Binding LegacyLines}">
-                                                        <ItemsControl.Style>
-                                                            <Style TargetType="ItemsControl">
-                                                                <Style.Triggers>
-                                                                    <Trigger Property="HasItems" Value="False">
-                                                                        <Setter Property="Template">
-                                                                            <Setter.Value>
-                                                                                <ControlTemplate TargetType="ItemsControl">
-                                                                                    <TextBlock Text="コピーできる文章はありません。" Margin="0,6"/>
-                                                                                </ControlTemplate>
-                                                                            </Setter.Value>
-                                                                        </Setter>
-                                                                    </Trigger>
-                                                                </Style.Triggers>
-                                                            </Style>
-                                                        </ItemsControl.Style>
-                                                        <ItemsControl.ItemTemplate>
-                                                            <DataTemplate>
-                                                                <DockPanel Margin="0,6">
-                                                                    <TextBlock Text="{Binding Source}" Width="86" VerticalAlignment="Center"/>
-                                                                    <Button DockPanel.Dock="Right" Content="候補にコピー" Padding="8,4" Margin="8,0,0,0"
-                                                                            Command="{Binding DataContext.CopyLegacy, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                                                            CommandParameter="{Binding}"/>
-                                                                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                                                                </DockPanel>
-                                                            </DataTemplate>
-                                                        </ItemsControl.ItemTemplate>
-                                                    </ItemsControl>
-                                                </Expander>
-                                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReferencePanel}"
-                                                                IsEnabled="{Binding DataContext.InteractionText.CanSelectNarrationMode, RelativeSource={RelativeSource AncestorType=Window}}"/>
-                                                <Button Content="この欄の空欄を生成" HorizontalAlignment="Left" Padding="10,5" Margin="0,0,0,8"
-                                                        Command="{Binding DataContext.InteractionText.GenerateNarration, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                        CommandParameter="{Binding}"/>
-                                                <ContentControl Content="{Binding Report}" ContentTemplate="{StaticResource GenerationReportTemplate}"/>
-                                                <TextBlock Text="{Binding DraftSummary}" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                                                <ItemsControl AlternationCount="3" ItemsSource="{Binding Drafts}">
-                                                    <ItemsControl.ItemTemplate>
-                                                        <DataTemplate>
-                                                            <DockPanel Margin="0,0,0,10">
-                                                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource DraftLabel}"/>
-                                                                <Button DockPanel.Dock="Right" Content="この1案を採用" VerticalAlignment="Center" Padding="8,5" Margin="8,0,0,0"
-                                                                        Command="{Binding DataContext.AdoptOne, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"/>
-                                                                <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True"
-                                                                         MinHeight="88" Padding="6" AutomationProperties.Name="語りの候補"/>
-                                                            </DockPanel>
-                                                        </DataTemplate>
-                                                    </ItemsControl.ItemTemplate>
-                                                </ItemsControl>
-                                                <WrapPanel>
-                                                    <Button Content="3案まとめて採用" Command="{Binding AdoptThree}" Padding="10,5"/>
-                                                    <Button Content="採用を解除" Command="{Binding ClearAdoption}" Margin="8,0" Padding="10,5"/>
-                                                </WrapPanel>
-                                                <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Margin="0,6"/>
-                                                <TextBlock Text="{Binding Adopted.Length, StringFormat=採用済み {0} 案}" FontSize="16"/>
-                                                <ItemsControl ItemsSource="{Binding Adopted}">
-                                                    <ItemsControl.ItemTemplate>
-                                                        <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,8,0,0"/></DataTemplate>
-                                                    </ItemsControl.ItemTemplate>
-                                                </ItemsControl>
-                                            </StackPanel>
-                                        </GroupBox>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </ScrollViewer>
-                </DockPanel>
+            <TabItem x:Name="BeforeTab" Header="発言前の描写" Selector.Selected="NarrationTabSelected">
+                <ContentControl Content="{Binding BeforeEditor}" ContentTemplate="{StaticResource NarrationPage}"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+            </TabItem>
+            <TabItem x:Name="AfterTab" Header="発言後の描写" Selector.Selected="NarrationTabSelected">
+                <ContentControl Content="{Binding AfterEditor}" ContentTemplate="{StaticResource NarrationPage}"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
             </TabItem>
             <TabItem x:Name="HistoryTab" Header="{Binding Header}" DataContext="{Binding ResponseHistory}" Selector.Selected="HistoryTabSelected">
                 <Grid Margin="16">

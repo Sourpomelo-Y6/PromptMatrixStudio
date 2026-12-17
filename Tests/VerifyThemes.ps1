@@ -102,7 +102,7 @@ foreach ($theme in 'Light','Dark') {
             Check-Brush $field Background ControlBrush
             Check-Brush $field Foreground TextBrush
         }
-        if ($tab.Name -in 'PartnerTab','HistoryTab','NarrationTab') { Capture $window $tab.Name }
+        if ($tab.Name -in 'PartnerTab','HistoryTab','BeforeTab','AfterTab') { Capture $window $tab.Name }
     }
 }
 $grid=$window.FindName('ResponseRows')

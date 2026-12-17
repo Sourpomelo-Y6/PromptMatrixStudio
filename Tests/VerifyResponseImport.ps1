@@ -62,7 +62,7 @@ try {
         Assert ($editor.Text -ceq '今日は楽しかったですね。') "Partial transfer $i"
         $editor.SetCurrentValue([Windows.Controls.TextBox]::TextProperty,"  edited-$i  ")
         Invoke-Button 'OpenResponseCell'
-        $expected = @('EmployeeTab','NarrationTab','NarrationTab','PartnerTab','PartnerTab')[$i]
+        $expected = @('EmployeeTab','BeforeTab','AfterTab','PartnerTab','PartnerTab')[$i]
         Assert ($window.FindName($expected).IsSelected -and $vm.Matrix.SelectedCell.Action.Id -eq $cell.Action.Id -and $vm.Matrix.SelectedCell.Reaction.Id -eq $cell.Reaction.Id -and $vm.InteractionList.SelectedInteraction.Id -eq $target.Id) "Navigation $i"
         $entry = $vm.InteractionText.Current
         if ($i -eq 0) {

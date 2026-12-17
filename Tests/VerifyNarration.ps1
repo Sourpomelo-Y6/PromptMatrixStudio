@@ -54,49 +54,76 @@ $window = [PromptMatrixStudio.Views.MainWindow]::new($vm)
 try {
     $panel = $window.Content
     $tabs = $panel.Children | Where-Object { $_ -is [Windows.Controls.TabControl] }
-    $tabs.SelectedItem = $tabs.Items | Where-Object Header -eq '発言前の描写・発言後の描写'
+    $tabs.SelectedItem = $tabs.Items | Where-Object Header -eq '発言前の描写'
     $panel.Measure([Windows.Size]::new(1450,1100))
     $panel.Arrange([Windows.Rect]::new(0,0,1450,1100))
     $panel.UpdateLayout()
     $window.Dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::ApplicationIdle)
     $model.TextModels.Add('mock')
     foreach ($editor in $model.NarrationEditors) {
-        $inputField = Find-Control $panel ([Windows.Controls.TextBox]) ($editor.Title + 'の追加プロンプト')
+        $tabs.SelectedItem = $tabs.Items | Where-Object Header -eq $editor.Title
+        $panel.UpdateLayout()
+        $inputField = Find-Control $panel ([Windows.Controls.TextBox]) '追加プロンプト'
+        Assert ($inputField.DataContext.Source -eq $editor) 'Correct editor side'
         $inputField.Text = $editor.Title
         Assert ($editor.TextInstruction -eq $editor.Title) 'Instruction binding'
     }
-    $models = Find-Control $panel ([Windows.Controls.ComboBox]) '語りの生成モデル'
+    $window.FindName('BeforeTab').IsSelected=$true
+    $panel.UpdateLayout()
+    Assert ($vm.BeforeEditor.Instruction -eq '発言前の描写' -and $vm.AfterEditor.Instruction -eq '発言後の描写') 'Independent prompts'
+    (Find-Control $panel ([Windows.Controls.Expander]) '一括生成・再生成').IsExpanded=$true
+    $panel.UpdateLayout()
+    $models = Find-Control $panel ([Windows.Controls.ComboBox]) '生成モデル'
     $models.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,0)
     Assert ($model.TextModel -eq 'mock') 'Shared model binding'
     $mode = Find-Control $panel ([Windows.Controls.ComboBox]) '語りの一括生成対象'
     $previewButton = Find-Control $panel ([Windows.Controls.Button]) '参考文と対象を事前確認'
-    Assert ($previewButton.Tag -eq 'Narration') 'Reference batch entry'
-    $batch = Find-Control $panel ([Windows.Controls.Button]) '参考文なしで一括生成・再開（全空欄）'
+    Assert ($previewButton.DataContext.BatchKind -eq 'Narration') 'Reference batch entry'
+    $batch = Find-Control $panel ([Windows.Controls.Button]) '空欄を一括生成・再開'
     Assert ($mode.SelectedValue -eq 'both' -and $batch.Command -eq $model.GenerateNarrationBatch -and $model.NarrationScope -match '残り 288 案') 'Batch controls'
     $mode.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,0)
     Assert ($model.NarrationMode -eq 'before' -and $model.NarrationScope -match '残り 144 案') 'Before scope'
-    $generate = Find-Control $panel ([Windows.Controls.Button]) 'この欄の空欄を生成'
+    $generate = Find-Control $panel ([Windows.Controls.Button]) 'このセルの空欄を生成'
     Assert ($generate.Command -eq $model.GenerateNarration -and $generate.CommandParameter -eq $model.NarrationEditors[0]) 'Generation binding'
     $before,$after = $model.NarrationEditors
-    $inputBox = Find-Control $panel ([Windows.Controls.TextBox]) '語りの候補'
-    $button = Find-Control $panel ([Windows.Controls.Button]) 'この1案を採用'
+    $inputBox = Find-Control $panel ([Windows.Controls.TextBox]) '生成候補の本文'
+    $button = Find-Control $panel ([Windows.Controls.Button]) '選択した文章を採用'
     Assert (!$button.Command.CanExecute($button.CommandParameter)) 'No empty adoption'
     $inputBox.SetCurrentValue([Windows.Controls.TextBox]::TextProperty,'before')
+    $copyDraft=Find-Control $panel ([Windows.Controls.Button]) 'パターンに追加'
+    $copyDraft.Command.Execute($copyDraft.CommandParameter)
+    $vm.BeforeEditor.Choices[0].Selected=$true
     Assert ($button.Command.CanExecute($button.CommandParameter)) 'WPF input'
     $button.Command.Execute($button.CommandParameter)
     $inputBox.SetCurrentValue([Windows.Controls.TextBox]::TextProperty,'edited')
     Assert ($before.Adopted[0] -eq 'before' -and !$after.Adopted.Count) 'Independent snapshot'
     $refPanel = Find-Control $panel ([Windows.Controls.Expander]) '参考にする文章'
-    Assert ($refPanel.DataContext -eq $before -and $refPanel.Header -match '参考なし') 'Before speech reference panel'
+    Assert ($refPanel.DataContext.Source -eq $before -and $refPanel.Header -match '参考なし') 'Before speech reference panel'
     $refPanel.IsExpanded = $true
     $panel.UpdateLayout()
     $chooseBefore = Find-Control $refPanel ([Windows.Controls.Button]) '発言前の描写の文体'
     $refSlot = $chooseBefore.DataContext
-    Assert ($chooseBefore.Tag -eq $before -and $refSlot -eq $before.References[0]) 'Picker targets narration editor'
+    Assert ($refPanel.DataContext.Source -eq $before -and $refSlot -eq $before.References[0]) 'Picker targets narration editor'
     $options = $before.ReferenceOptions($refSlot)
-    Assert ($options[0].Source -match '採用済み' -and $options[1].Source -match '候補' -and $options[1].Text -eq 'edited') 'Independent narration sources'
+    Assert ($options[0].Source -match '採用済み' -and @($options | Where-Object {$_.Source -match '候補' -and $_.Text -eq 'edited'}).Count -eq 1 -and $options.Source -match 'パターン') 'Independent narration sources'
     Assert ($before.SelectReference($refSlot,$options[0]) -and $refPanel.Header -match '1件選択中' -and $after.ReferenceSummary -match '参考なし') 'Select on left only'
     Assert (!$after.SelectReference($refSlot,$options[0])) 'Reject slot from another panel'
+    $window.FindName('AfterTab').IsSelected=$true
+    $panel.UpdateLayout()
+    $afterRefs = Find-Control $panel ([Windows.Controls.Expander]) '参考にする文章'
+    Assert ($afterRefs.DataContext.Source -eq $after -and $afterRefs.Header -match '参考なし') 'No shared references'
+    (Find-Control $panel ([Windows.Controls.Expander]) '一括生成・再生成').IsExpanded=$true
+    $panel.UpdateLayout()
+    $afterMode=Find-Control $panel ([Windows.Controls.ComboBox]) '語りの一括生成対象'
+    Assert ($afterMode.SelectedValue -eq 'before') 'Keep explicit batch selection across tabs'
+    $afterMode.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,1)
+    Assert ($model.NarrationMode -eq 'after' -and $model.NarrationScope -match '残り 144 案') 'After only'
+    $afterMode.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,2)
+    Assert ($model.NarrationMode -eq 'both' -and $model.NarrationScope -match '残り 287 案') 'Both from after tab'
+    $window.FindName('BeforeTab').IsSelected=$true
+    $panel.UpdateLayout()
+    $refPanel=Find-Control $panel ([Windows.Controls.Expander]) '参考にする文章'
+    Assert ($refPanel.Header -match '1件選択中' -and $vm.BeforeEditor.Choices[0].Selected) 'Keep reference and checks across tabs'
     $refSlot.Clear.Execute($null)
     Assert ($refPanel.Header -match '参考なし') 'Clear narration reference'
     $refPanel.IsExpanded = $false
@@ -173,7 +200,7 @@ try {
     $savedCell = ([PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)).InteractionText.Current
     Assert ($savedCell.TextDrafts[0].Narration -eq 'draft after' -and $savedCell.Dialogues[0].Text -eq 'new employee line' -and $savedCell.AfterSpeech.Drafts[0].Text -eq $after.Drafts[0].Text) 'Reload after employee edit and clear'
     $model.Current.Narration = 'changed after'
-    $tabs.SelectedItem = $tabs.Items | Where-Object Header -eq '発言前の描写・発言後の描写'
+    $tabs.SelectedItem = $tabs.Items | Where-Object Header -eq '発言後の描写'
     Assert ($after.LegacyLines[0].Text -eq 'changed after') 'Refresh on tab return'
     $model.Current.Narration = 'legacy after'
     $after.CopyLegacy.Execute($after.LegacyLines[0])
@@ -181,7 +208,12 @@ try {
     $after.CopyLegacy.Execute($after.LegacyLines[4])
     Assert ($after.Drafts[0].Text -eq 'after three' -and !$after.Adopted.Count) 'Copy third adopted description without adopting it'
     foreach ($i in 0..2) { $after.Drafts[$i].Text = "after$i" }
-    $after.AdoptThree.Execute($null)
+    $panel.UpdateLayout()
+    $afterModel = $vm.AfterEditor
+    Assert ((Find-Control $panel ([Windows.Controls.Button]) 'このセルを再生成').Command -eq $after.RegenerateCell) 'After regeneration command'
+    $afterModel.CopyAll.Execute($null)
+    foreach ($choice in $afterModel.Choices) { $choice.Selected=$true }
+    $afterModel.Adopt.Execute($null)
     $after.Drafts[2].Text = ' after1 '
     $after.AdoptThree.Execute($null)
     Assert (($after.Adopted -join ',') -eq 'after0,after1,after2') 'Duplicate does not replace adoption'
@@ -195,10 +227,14 @@ try {
     $employee = Find-Control $panel ([Windows.Controls.ComboBox]) '語りの従業員'
     $employee.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,1)
     Assert ($vm.SelectedCharacter -eq $vm.Characters[1] -and !$model.NarrationEditors[0].Drafts[0].Text) 'Employee isolation'
+    Assert (!$afterModel.Release.CanExecute($null) -and !$afterModel.Regenerate.CanExecute($null)) 'Old editor blocked'
     Assert (!$model.NarrationEditors[0].LegacyLines.Count) "Source follows employee"
     $model.NarrationEditors[0].Drafts[0].Text = "other employee"
     $employee.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,0)
-    $save = Find-Control $panel ([Windows.Controls.Button]) '従業員のセリフと発言前の描写・発言後の描写を保存'
+    $panel.UpdateLayout()
+    $window.Dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::ApplicationIdle)
+    $save = Find-Control $panel ([Windows.Controls.Button]) '保存'
+    Assert ($save.Command -eq $model.SaveTexts) 'Save binding after employee switch'
     $save.Command.Execute($null)
     $tabs.SelectedItem = $window.FindName('EmployeeTab')
     foreach ($role in 'customer','player') {
@@ -237,7 +273,9 @@ Assert ($before.Drafts[1].Text -eq "legacy before" -and $before.Drafts[2].Text -
 Assert ($before.Drafts[0].Text -eq 'edited' -and $before.Adopted[0] -eq 'before') 'Reload before'
 Assert ($after.Drafts[2].Text -eq 'rewritten' -and $after.Adopted[2] -eq 'after2') 'Reload after'
 Assert ($model.Current.PreDialogueNarration -eq 'legacy before' -and $model.Current.Narration -eq 'legacy after' -and $model.Current.Adoption.Narration -eq 'old adoption') 'Legacy unchanged'
-$before.ClearAdoption.Execute($null)
+Assert ($vm.BeforeEditor.Instruction -eq '発言前の描写' -and $vm.AfterEditor.Instruction -eq '発言後の描写') 'Reload distinct instructions'
+Assert ($vm.BeforeEditor.Choices[0].Pattern.Text -eq 'before' -and $vm.AfterEditor.Choices.Count -eq 3) 'Reload distinct patterns'
+$vm.BeforeEditor.Release.Execute($null)
 Assert ($model.TrySave()) 'Save clear'
 $vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
 $model = $vm.InteractionText

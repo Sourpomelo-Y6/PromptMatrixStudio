@@ -45,37 +45,17 @@ namespace PromptMatrixStudio.ViewModels
         public ICommand Generate { get; }
         public ICommand RegenerateCell { get; }
         public ICommand UndoCellRegeneration { get; }
-        private Replacement lastReplacement;
-
-        private sealed class Replacement
-        {
-            public PartnerDialogue Row { get; }
-            public string[] Original { get; }
-            public string[] Generated { get; }
-
-            public Replacement(PartnerDialogue row)
-            {
-                Row = row;
-                Original = row.Drafts.Select(d => d.Text).ToArray();
-                Generated = new string[Original.Length];
-            }
-
-            public bool Pending(int i) => Generated[i] == null && Row.Drafts[i].Text == Original[i];
-            public bool CanRestore(int i) => Generated[i] != null && Row.Drafts[i].Text == Generated[i];
-            public IEnumerable<int> Indices => Enumerable.Range(0, Original.Length);
-        }
+        private DraftReplacement lastReplacement;
 
         public Task RegenerateCellAsync() => generation == null && Current != null
-            ? RunGenerationAsync(false, replacement: new Replacement(Current)) : Task.CompletedTask;
+            ? RunGenerationAsync(false, replacement: new DraftReplacement(Current)) : Task.CompletedTask;
 
         private void UndoReplacement()
         {
             if (!UndoCellRegeneration.CanExecute(null)) return;
             var restore = lastReplacement;
             lastReplacement = null;
-            var indices = restore.Indices.Where(restore.CanRestore).ToArray();
-            foreach (var index in indices) restore.Row.Drafts[index].Text = restore.Original[index];
-            Message = $"再生成前の本文を{indices.Length}案戻しました。変更済みの枠は保持しました。保存してください。";
+            Message = $"再生成前の本文を{restore.Restore()}案戻しました。変更済みの枠は保持しました。保存してください。";
         }
         private readonly LocalTextClient client = new();
         public ICommand GenerateBatch { get; }
@@ -230,7 +210,7 @@ namespace PromptMatrixStudio.ViewModels
         public Task GenerateAsync() => RunGenerationAsync(false);
         public Task GenerateBatchAsync() => RunGenerationAsync(true);
 
-        private async Task RunGenerationAsync(bool batch, BatchReferencePreview preview = null, Replacement replacement = null)
+        private async Task RunGenerationAsync(bool batch, BatchReferencePreview preview = null, DraftReplacement replacement = null)
         {
             if (replacement != null)
             {

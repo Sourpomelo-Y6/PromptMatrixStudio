@@ -48,9 +48,10 @@ namespace PromptMatrixStudio.ViewModels
         private readonly ICommand employeeAdoption;
         internal MainWindowModel Owner { get; }
         internal PartnerDialogue PartnerCell => variants as PartnerDialogue;
-        public PartnerDialogueModel Partner => partner;
-        public bool IsPartner => partner != null;
-        public ICommand UndoRegeneration => IsEmployee ? Settings.UndoCellRegeneration : partner?.UndoCellRegeneration;
+        public bool IsNarration => narration != null;
+        public bool HasVariantSet => variants != null;
+        public GenerationReport VariantReport => partner?.Report ?? narration?.Report;
+        public ICommand UndoRegeneration => IsEmployee ? Settings.UndoCellRegeneration : partner?.UndoCellRegeneration ?? narration?.UndoCellRegeneration;
         public bool IsEmployee => employee != null;
         public ImageGalleryModel Gallery => Owner.ImageGallery;
         public string AdoptLabel => IsEmployee ? "選択したセリフを採用" : "選択した文章を採用";
@@ -218,8 +219,9 @@ namespace PromptMatrixStudio.ViewModels
         }
 
         // Employee adoption is owned by the image gallery, including release.
-        private bool CanApply(string[] lines) => partner != null ? PartnerCell == partner.Current : variants != null ||
-            (employee == Settings.EmployeeCell && employeeAdoption?.CanExecute(lines) == true);
+        private bool CanApply(string[] lines) => partner != null ? PartnerCell == partner.Current
+            : narration != null ? Settings.NarrationEditors.Contains(narration)
+            : (employee == Settings.EmployeeCell && employeeAdoption?.CanExecute(lines) == true);
 
         private void Apply(string[] lines, bool release = false)
         {

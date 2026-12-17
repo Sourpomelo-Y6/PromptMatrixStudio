@@ -70,9 +70,14 @@ namespace PromptMatrixStudio.ViewModels
         public Task GenerateNarrationBatchAsync() => GenerateNarrationBatch.CanExecute(null)
             ? RunNarrationAsync(null) : Task.CompletedTask;
 
-        private async Task RunNarrationAsync(NarrationEditor editor, BatchReferencePreview[] previews = null)
+        public Task RegenerateNarrationAsync(NarrationEditor editor) => !IsGenerating && NarrationEditors.Contains(editor)
+            ? RunNarrationAsync(editor, replacement: editor.Snapshot()) : Task.CompletedTask;
+
+        private async Task RunNarrationAsync(NarrationEditor editor, BatchReferencePreview[] previews = null,
+            DraftReplacement replacement = null)
         {
             bool batch = editor == null;
+            if (replacement != null && (IsGenerating || !NarrationEditors.Contains(editor))) return;
             void Report(string text)
             {
                 if (batch) NarrationStatus = text;
@@ -137,11 +142,20 @@ namespace PromptMatrixStudio.ViewModels
             ICommand retry = previews == null ? GenerateNarrationBatch
                 : new RelayCommand(() => ReviewNarrationBatch?.Invoke(previews.Any(p => p.Replacing) ? TextBatchMode.Resume : TextBatchMode.Missing),
                     () => ReviewNarrationBatch != null && !IsGenerating && (previews.Any(p => p.Replacing) || GenerateNarrationBatch.CanExecute(null)));
+            if (replacement != null)
+            {
+                editor.LastReplacement = replacement;
+                retry = new RelayCommand(async () => await RunNarrationAsync(editor, replacement: replacement),
+                    () => !IsGenerating && NarrationEditors.Contains(editor) && editor.LastReplacement == replacement
+                        && replacement.Indices.Any(replacement.Pending));
+            }
             using var run = batch
                 ? NarrationBatchReport.Start(true, () => CanEditEmployee && owner.SelectedCharacter == employee
                     && owner.InteractionList.SelectedInteraction == interaction && NarrationMode == mode, retry,
                     retryLabel: previews == null ? null : "参考文と残りの対象を再確認")
-                : editor.Report.Start(false, () => NarrationEditors.Contains(editor), GenerateNarration, editor);
+                : editor.Report.Start(false, () => NarrationEditors.Contains(editor),
+                    replacement == null ? GenerateNarration : retry, editor,
+                    retryLabel: replacement == null ? null : "未反映の枠を再試行");
             using var cancellation = new CancellationTokenSource();
             generationCancellation = cancellation;
             NotifyGenerationScope();
@@ -160,7 +174,8 @@ namespace PromptMatrixStudio.ViewModels
                     {
                         cancellation.Token.ThrowIfCancellationRequested();
                         var index = Array.IndexOf(set.Drafts, slot);
-                        if (positions == null ? !string.IsNullOrWhiteSpace(slot.Text) : !positions.Contains(index)) continue;
+                        if (replacement != null ? !replacement.Pending(index)
+                            : positions == null ? !string.IsNullOrWhiteSpace(slot.Text) : !positions.Contains(index)) continue;
                         Report($"{scope}{label} 生成中（追加 {added} 案）");
                         using var record = owner.ResponseHistory.Begin(
                             model, before ? "地の文" : "描写文", employee.Name, $"{interaction.Name} / {label}", batch,
@@ -178,7 +193,8 @@ namespace PromptMatrixStudio.ViewModels
                                 record.Reject(new InvalidDataException("生成対象が変更されました。"));
                                 return;
                             }
-                            if (positions == null ? !string.IsNullOrWhiteSpace(slot.Text)
+                            if (replacement != null ? !replacement.Pending(index)
+                                : positions == null ? !string.IsNullOrWhiteSpace(slot.Text)
                                 : !plan.Unchanged(row.ActionId, row.ReactionId, index, slot.Text))
                             {
                                 record.Reject(new InvalidDataException("生成中に候補欄が入力されました。"));
@@ -196,6 +212,7 @@ namespace PromptMatrixStudio.ViewModels
                         }
 
                         var previous = slot.Text;
+                        if (replacement != null) replacement.Generated[index] = line;
                         slot.Text = line;
                         if (batch)
                         {

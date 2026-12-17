@@ -156,6 +156,15 @@
         <DataTemplate x:Key="TextBatchPanel">
             <Expander Header="一括生成・再生成" AutomationProperties.Name="一括生成・再生成" Margin="0,8,0,0">
                 <StackPanel Margin="8,4">
+                    <WrapPanel Visibility="{Binding IsNarration, Converter={StaticResource VisibleIf}}" Margin="0,0,0,6">
+                        <TextBlock Text="一括生成の対象" VerticalAlignment="Center"/>
+                        <ComboBox SelectedValuePath="Tag" SelectedValue="{Binding Settings.NarrationMode, Mode=TwoWay}"
+                                  IsEnabled="{Binding Settings.CanSelectNarrationMode}" Width="220" Margin="8,0" AutomationProperties.Name="語りの一括生成対象">
+                            <ComboBoxItem Tag="before">発言前の描写のみ</ComboBoxItem>
+                            <ComboBoxItem Tag="after">発言後の描写のみ</ComboBoxItem>
+                            <ComboBoxItem Tag="both">発言前・発言後の両方</ComboBoxItem>
+                        </ComboBox>
+                    </WrapPanel>
                     <TextBlock Text="{Binding BatchScope}" TextWrapping="Wrap"/>
                     <WrapPanel>
                         <Button Content="参考文と対象を事前確認" Click="Review"/>
@@ -212,7 +221,7 @@
                     <WrapPanel>
                         <Button Style="{StaticResource Primary}" Content="このセルの空欄を生成" Command="{Binding Generate}" CommandParameter="{Binding GenerateParameter}"/>
                         <local:ConfirmButton Content="このセルを再生成" Command="{Binding Regenerate}" IsEnabled="{Binding CanRegenerate}"
-                                             Style="{StaticResource {x:Type Button}}" Prompt="このセルのセリフ3案を再生成しますか？ 手入力を含め、成功した枠だけが置き換わります。"/>
+                                             Style="{StaticResource {x:Type Button}}" Prompt="このセルの候補3案を再生成しますか？ 手入力を含め、成功した枠だけが置き換わります。"/>
                         <Button Content="再生成を戻す" Command="{Binding UndoRegeneration}" Visibility="{Binding CanRegenerate, Converter={StaticResource VisibleIf}}"/>
                         <Button Content="生成を中断" Command="{Binding Stop}"/>
                     </WrapPanel>
@@ -236,9 +245,43 @@
                     <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TextGenerationSettings}"/>
                     <ContentControl Content="{Binding Settings.EmployeeReport}" ContentTemplate="{DynamicResource GenerationReportTemplate}"
                                     Visibility="{Binding IsEmployee, Converter={StaticResource VisibleIf}}" Margin="8,0"/>
-                    <StackPanel Visibility="{Binding IsPartner, Converter={StaticResource VisibleIf}}">
-                        <ContentControl Content="{Binding Partner.Report}" ContentTemplate="{DynamicResource GenerationReportTemplate}" Margin="8,0"/>
-                        <TextBlock Text="{Binding Partner.DraftSummary}" FontWeight="SemiBold" Margin="8,4"/>
+                    <StackPanel Visibility="{Binding IsNarration, Converter={StaticResource VisibleIf}}">
+                        <ContentControl Content="{Binding Settings.NarrationBatchReport}" ContentTemplate="{DynamicResource GenerationReportTemplate}" Margin="8,0"/>
+                        <Expander DataContext="{Binding GenerateParameter}" Header="このセルの旧文章からコピー" Margin="0,0,0,10" AutomationProperties.Name="語りのコピー元"
+                                  IsEnabled="{Binding DataContext.InteractionText.CanSelectNarrationMode, RelativeSource={RelativeSource AncestorType=Window}}">
+                            <ItemsControl ItemsSource="{Binding LegacyLines}">
+                                <ItemsControl.Style>
+                                    <Style TargetType="ItemsControl">
+                                        <Style.Triggers>
+                                            <Trigger Property="HasItems" Value="False">
+                                                <Setter Property="Template">
+                                                    <Setter.Value>
+                                                        <ControlTemplate TargetType="ItemsControl">
+                                                            <TextBlock Text="コピーできる文章はありません。" Margin="0,6"/>
+                                                        </ControlTemplate>
+                                                    </Setter.Value>
+                                                </Setter>
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ItemsControl.Style>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,6">
+                                            <TextBlock Text="{Binding Source}" Width="86" VerticalAlignment="Center"/>
+                                            <Button DockPanel.Dock="Right" Content="候補にコピー" Padding="8,4" Margin="8,0,0,0"
+                                                    Command="{Binding DataContext.CopyLegacy, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                    CommandParameter="{Binding}"/>
+                                            <TextBlock Text="{Binding Text}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Expander>
+                    </StackPanel>
+                    <StackPanel Visibility="{Binding HasVariantSet, Converter={StaticResource VisibleIf}}">
+                        <ContentControl Content="{Binding VariantReport}" ContentTemplate="{DynamicResource GenerationReportTemplate}" Margin="8,0"/>
+                        <TextBlock Text="{Binding Source.DraftSummary}" FontWeight="SemiBold" Margin="8,4"/>
                     </StackPanel>
                     <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TextDraftEditor}"/>
                 </StackPanel>

@@ -20,6 +20,8 @@ namespace PromptMatrixStudio.ViewModels
         public ImageGenerationModel ImageGeneration { get; }
         public ThemeSettingsModel Settings { get; }
         public ResponseHistoryModel ResponseHistory { get; }
+        public TextEditorModel BeforeEditor { get; private set; }
+        public TextEditorModel AfterEditor { get; private set; }
         public TextEditorModel PartnerEditor { get; private set; }
         public TextEditorModel EmployeeEditor { get; private set; }
         public InteractionTextModel InteractionText { get; }
@@ -82,6 +84,17 @@ namespace PromptMatrixStudio.ViewModels
             ImageGallery = new ImageGalleryModel(this, Path.Combine(Path.GetDirectoryName(storagePath), "generated"));
             InteractionText.PropertyChanged += (_, e) =>
             {
+                if (e.PropertyName == nameof(InteractionTextModel.NarrationEditors))
+                {
+                    var editors = InteractionText.NarrationEditors;
+                    TextEditorModel Create(NarrationEditor source) =>
+                        new TextEditorModel(this, source, regenerate: source.RegenerateCell);
+                    BeforeEditor = editors.Length == 0 ? null : Create(editors[0]);
+                    AfterEditor = editors.Length == 0 ? null : Create(editors[1]);
+                    OnPropertyChanged(nameof(BeforeEditor));
+                    OnPropertyChanged(nameof(AfterEditor));
+                    return;
+                }
                 if (e.PropertyName != nameof(InteractionTextModel.EmployeeCell)) return;
                 EmployeeEditor = InteractionText.EmployeeCell == null ? null :
                     new TextEditorModel(this, InteractionText, ImageGallery.AdoptPatterns, InteractionText.RegenerateCell);

@@ -19,12 +19,6 @@ namespace PromptMatrixStudio.Views
     /// </summary>
     public partial class MainWindow : Window
     {
-        private void PreviewBatchReferences(object sender, RoutedEventArgs e) =>
-            ReviewBatch((string)((Button)sender).Tag, ViewModels.TextBatchMode.Missing);
-
-        private void ReviewRegeneration(object sender, RoutedEventArgs e) =>
-            ReviewBatch((string)((Button)sender).Tag, ViewModels.TextBatchMode.Regenerate);
-
         private void ReviewEmployeeBatch(ViewModels.TextBatchMode mode) => ReviewBatch("Employee", mode);
         private void ReviewPartnerBatch(ViewModels.TextBatchMode mode) => ReviewBatch("Partner", mode);
         private void ReviewNarrationBatch(ViewModels.TextBatchMode mode) => ReviewBatch("Narration", mode);
@@ -93,7 +87,8 @@ namespace PromptMatrixStudio.Views
             var tab = History.Selected.Kind switch
             {
                 "従業員のセリフ" => EmployeeTab,
-                "地の文" or "描写文" => NarrationTab,
+                "地の文" => BeforeTab,
+                "描写文" => AfterTab,
                 _ => PartnerTab
             };
             tab.IsSelected = true;
@@ -128,15 +123,6 @@ namespace PromptMatrixStudio.Views
         {
             if (e.OriginalSource == sender && DataContext is ViewModels.MainWindowModel model)
                 model.PartnerDialogue.RefreshLegacyLines();
-        }
-
-        private void ChooseReference(object sender, RoutedEventArgs e)
-        {
-            var model = (ViewModels.IDialogueReferences)((Button)sender).Tag;
-            var slot = (ViewModels.DialogueReference)((Button)sender).DataContext;
-            var picker = new ReferenceWindow(slot, model.ReferenceOptions(slot)) { Owner = this };
-            if (picker.ShowDialog() == true && !model.SelectReference(slot, picker.Selection))
-                MessageBox.Show(this, "参考元が変更されました。もう一度選択してください。");
         }
 
         private void EditLegacyNarration(object sender, RoutedEventArgs e)

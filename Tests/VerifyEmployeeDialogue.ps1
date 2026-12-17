@@ -47,7 +47,7 @@ function Test-ReportLink($tab,$report,$index,$summary) {
         $panel.UpdateLayout()
         $dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::ApplicationIdle)
         Assert (Find-TextLabel $panel $summary) "Live count in $tab"
-        $numbers = if ($tab -eq 'PartnerTab') { '候補 1','候補 2','候補 3' } else { '第1案','第2案','第3案' }
+        $numbers = '候補 1','候補 2','候補 3'
         foreach ($label in ($numbers + @('入力済み','未生成'))) {
             Assert (Find-TextLabel $panel $label) "$tab shows $label"
         }
@@ -274,7 +274,7 @@ try {
     Wait-ResponseTask $task
     Assert (!$before.Drafts[1].Text -and !$before.Drafts[2].Text) 'Reject adopted and draft duplicates'
     Assert ($before.Report.Summary -match '失敗 2件' -and $before.Report.Rows[0].Description -match '重複' -and !$after.Report.Rows.Count) 'Independent narration reports'
-    Test-ReportLink 'NarrationTab' $before.Report 0 '入力済み 1/3案・残り2案'
+    Test-ReportLink 'BeforeTab' $before.Report 0 '入力済み 1/3案・残り2案'
     $before.Report.Retry.Execute($null)
     Send-Narration '発言直前' 'before2' 'manual'
     Send-Narration '発言直前' 'before3' 'before2'
@@ -289,7 +289,7 @@ try {
     Send-Narration '発言直後' 'after3' '交流'
     Wait-ResponseTask $task
     Assert ($after.Report.Rows[0].Description -match '引用符による除外' -and $after.Report.Rows[1].Description -match '空欄' -and $after.Report.Rows[2].Description -match '第3案に追加' -and $before.Report.Summary -match '成功 2案') 'After report retains separate before result'
-    Test-ReportLink 'NarrationTab' $after.Report 1 '入力済み 1/3案・残り2案'
+    Test-ReportLink 'AfterTab' $after.Report 1 '入力済み 1/3案・残り2案'
     Assert ($vm.ResponseHistory.Items.GetItemAt(0).Kind -eq '描写文' -and $vm.ResponseHistory.Items.GetItemAt(2).Reason -match '引用符') 'After history'
     Assert (!$after.Drafts[0].Text -and !$after.Drafts[1].Text -and $after.Drafts[2].Text -eq 'after3') 'Exclude quoted and empty responses'
     $task = $model.GenerateNarrationAsync($after)
@@ -299,6 +299,19 @@ try {
     Send-Narration '発言直後' 'after2' 'manual-during'
     Wait-ResponseTask $task
     Assert (($after.Drafts.Text -join ',') -eq 'manual-during,after2,after3') 'Preserve pending edits'
+    $task = $model.RegenerateNarrationAsync($before)
+    Send-Narration '発言直前' 'new1' 'manual'
+    Send-Narration '発言直前' 'adopted-before' 'new1'
+    Send-Narration '発言直前' 'new3' 'new1'
+    Wait-ResponseTask $task
+    Assert (($before.Drafts.Text -join ',') -eq 'new1,before2,new3' -and !$after.UndoCellRegeneration.CanExecute($null)) 'Replace one side only'
+    $before.Report.Retry.Execute($null)
+    Send-Narration '発言直前' 'new2' 'new3'
+    Wait-Report $before.Report
+    Assert (($before.Drafts.Text -join ',') -eq 'new1,new2,new3') 'Retry failed narration slot'
+    $before.Drafts[0].Text = 'manual'
+    $before.UndoCellRegeneration.Execute($null)
+    Assert (($before.Drafts.Text -join ',') -eq 'manual,before2,before3' -and $before.Adopted[0] -eq 'adopted-before' -and $after.Drafts[0].Text -eq 'manual-during') 'Restore one side and preserve adoption'
     $after.Drafts[0].Text = ''
     $task = $model.GenerateNarrationAsync($after)
     $pending = Wait-ResponseTask ($listener.GetContextAsync())

@@ -14,6 +14,10 @@ namespace PromptMatrixStudio.ViewModels
         private readonly CellText cell;
         private readonly NarrationSet set;
         public ICommand CopyLegacy { get; }
+        public ICommand RegenerateCell { get; }
+        public ICommand UndoCellRegeneration { get; }
+        internal DraftReplacement LastReplacement { get; set; }
+        internal DraftReplacement Snapshot() => new DraftReplacement(set);
         public LegacyNarration[] LegacyLines { get; private set; }
         private string message;
         public bool BeforeSpeech { get; }
@@ -40,6 +44,15 @@ namespace PromptMatrixStudio.ViewModels
             this.cell = cell;
             set = beforeSpeech ? cell.BeforeSpeech : cell.AfterSpeech;
             this.owner = owner;
+            bool CanRegenerate() => owner.CanSelectNarrationMode && owner.NarrationEditors.Contains(this);
+            RegenerateCell = new RelayCommand(async () => await owner.RegenerateNarrationAsync(this), CanRegenerate);
+            UndoCellRegeneration = new RelayCommand(() =>
+            {
+                if (!UndoCellRegeneration.CanExecute(null)) return;
+                var restore = LastReplacement;
+                LastReplacement = null;
+                Message = $"再生成前の本文を{restore.Restore()}案戻しました。変更済みの枠は保持しました。保存してください。";
+            }, () => CanRegenerate() && LastReplacement != null && LastReplacement.Indices.Any(LastReplacement.CanRestore));
             InitializeReferences();
             RefreshLegacyLines();
             CopyLegacy = new RelayCommand<LegacyNarration>(CopyLine, line => line != null);
