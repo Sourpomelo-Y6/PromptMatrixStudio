@@ -265,6 +265,7 @@ namespace PromptMatrixGame
 
         private void Refresh()
         {
+            CloseHistory();
             CloseZoom();
             if (exchangeView != null)
             {
@@ -535,6 +536,6 @@ namespace PromptMatrixGame
             }
             finally { cameraView.targetTexture = previous; RenderTexture.active = active; target.Release(); Destroy(target); Destroy(image); }
         }
-        private void OnDestroy() { preview.Dispose(); service?.Session.Dispose(); standalone.Dispose(); if (font != null) Destroy(font); }
+        private void OnDestroy() { CloseHistory(); preview.Dispose(); service?.Session.Dispose(); standalone.Dispose(); if (font != null) Destroy(font); }
     }
 }

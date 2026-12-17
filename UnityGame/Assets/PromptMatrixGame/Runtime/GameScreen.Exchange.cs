@@ -31,7 +31,7 @@ namespace PromptMatrixGame
             Sign(Area(root, "Return", .025f, .919f, .18f, .07f), "店内へ戻る", Paper, () => viewingStore = true);
             var status = service.SaveError ?? (session.Independent ? "自動保存済み" : "精算・取消時に自動保存");
             Caption(Area(root, "Save", .215f, .913f, .565f, .082f), status, 18, Paper);
-            Caption(Area(root, "Hint", .79f, .919f, .20f, .065f), session.Image == null ? "行動選択中" : "画像をクリックで拡大", 17, Brass);
+            Sign(Area(root, "History", .795f, .919f, .18f, .07f), "交流履歴", Paper, OpenHistory, refresh: false);
         }
 
         private void RenderServiceControls(RectTransform panel)
@@ -126,7 +126,7 @@ namespace PromptMatrixGame
         private bool hasNextPage;
         private string ReadCaption => session.EndReason == "" ? "読み終えた" : "精算へ進む";
 
-        private static (string speaker, string speech, string description)[] ConversationPages(DemoSession play)
+        private static (string speaker, string speech, string description)[] ConversationPages(DemoSession play, Variant variant)
         {
             var pages = new System.Collections.Generic.List<(string, string, string)>(2);
             void Add(string name, string speech, string description)
@@ -134,7 +134,6 @@ namespace PromptMatrixGame
                 if (!string.IsNullOrWhiteSpace(speech) || !string.IsNullOrWhiteSpace(description))
                     pages.Add((name, speech, description));
             }
-            var variant = play.ResultVariant;
             if (variant != null)
             {
                 if (play.IsFullInteraction)
@@ -153,7 +152,7 @@ namespace PromptMatrixGame
             Fill(panel, Paper);
             var play = session;
             var owner = service;
-            var pages = ConversationPages(play);
+            var pages = ConversationPages(play, play.ResultVariant);
             if (messageSession != play || messageTurn != play.TurnCount)
             {
                 messageSession = play;
@@ -187,6 +186,13 @@ namespace PromptMatrixGame
             }
             var viewport = Area(panel, "Viewport", .03f, speaking ? .31f : .1f,
                 play.CanContinue ? .755f : .94f, speaking ? .64f : .82f);
+            var content = ConversationContent(panel, viewport);
+            ConversationLine(content, page.speech, true);
+            ConversationLine(content, page.description, false);
+        }
+
+        private RectTransform ConversationContent(RectTransform panel, RectTransform viewport)
+        {
             viewport.gameObject.AddComponent<RectMask2D>();
             var content = Area(viewport, "Lines", 0, 0, 1, 1);
             content.anchorMin = new Vector2(0, 1);
@@ -202,15 +208,15 @@ namespace PromptMatrixGame
             scroll.movementType = ScrollRect.MovementType.Clamped;
             scroll.scrollSensitivity = 36;
 
-            void Line(string value, bool dialogue)
-            {
-                if (string.IsNullOrWhiteSpace(value)) return;
-                var text = Label(Rect("Body", content, 0, 0, 0, 0), value, dialogue ? 25 : 21);
-                text.color = dialogue ? Pine : Ink;
-                text.fontStyle = dialogue ? FontStyle.Bold : FontStyle.Normal;
-            }
-            Line(page.speech, true);
-            Line(page.description, false);
+            return content;
+        }
+
+        private void ConversationLine(RectTransform content, string value, bool dialogue)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return;
+            var text = Label(Rect("Body", content, 0, 0, 0, 0), value, dialogue ? 25 : 21);
+            text.color = dialogue ? Pine : Ink;
+            text.fontStyle = dialogue ? FontStyle.Bold : FontStyle.Normal;
         }
     }
 }

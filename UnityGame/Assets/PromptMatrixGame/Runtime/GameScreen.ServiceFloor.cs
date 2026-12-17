@@ -48,7 +48,7 @@ namespace PromptMatrixGame
             return t;
         }
 
-        private void Sign(RectTransform r, string caption, Color shade, Action click = null)
+        private void Sign(RectTransform r, string caption, Color shade, Action click = null, bool refresh = true)
         {
             var plaque = r.gameObject.AddComponent<StorePlaque>();
             plaque.color = shade;
@@ -63,7 +63,7 @@ namespace PromptMatrixGame
             {
                 if (!button.isActiveAndEnabled || !button.IsInteractable()) return;
                 click();
-                Refresh();
+                if (refresh) Refresh();
             });
         }
 

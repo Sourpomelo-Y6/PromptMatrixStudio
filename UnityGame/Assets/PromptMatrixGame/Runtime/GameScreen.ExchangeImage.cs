@@ -25,7 +25,7 @@ namespace PromptMatrixGame
                 return;
             }
             cafe.color = new Color(.68f, .71f, .71f);
-            var image = FitArtwork(scene);
+            var image = FitArtwork(scene, session.Image);
             Rim(image, Brass, 2);
             var tag = Area(scene, "ZoomHint", .867f, .03f, .115f, .09f);
             Fill(tag, Pine);
@@ -38,7 +38,7 @@ namespace PromptMatrixGame
                 if (!button.isActiveAndEnabled || zoomView != null) return;
                 zoomView = Area(transformCanvas, "Zoom", 0, 0, 1, 1);
                 Fill(zoomView, new Color(.015f, .04f, .035f, .98f));
-                FitArtwork(Area(zoomView, "Frame", .01f, .01f, .98f, .98f));
+                FitArtwork(Area(zoomView, "Frame", .01f, .01f, .98f, .98f), session.Image);
                 var close = Area(zoomView, "Close", .85f, .02f, .14f, .064f);
                 Fill(close, Pine);
                 Rim(close, Brass);
@@ -51,21 +51,22 @@ namespace PromptMatrixGame
             });
         }
 
-        // Both views borrow the one texture owned by DemoSession.
-        private RectTransform FitArtwork(RectTransform parent)
+        // The caller retains ownership of the texture.
+        private RectTransform FitArtwork(RectTransform parent, Texture2D image)
         {
             var r = Area(parent, "Artwork", 0, 0, 1, 1);
             r.pivot = new Vector2(.5f, .5f);
-            r.gameObject.AddComponent<RawImage>().texture = session.Image;
+            r.gameObject.AddComponent<RawImage>().texture = image;
             var fit = r.gameObject.AddComponent<AspectRatioFitter>();
             fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
-            fit.aspectRatio = (float)session.Image.width / session.Image.height;
+            fit.aspectRatio = (float)image.width / image.height;
             return r;
         }
 
         private void Update()
         {
-            if (zoomView != null && Input.GetKeyDown(KeyCode.Escape)) CloseZoom();
+            if (historyView != null && Input.GetKeyDown(KeyCode.Escape)) CloseHistory();
+            else if (zoomView != null && Input.GetKeyDown(KeyCode.Escape)) CloseZoom();
         }
 
         private void CloseZoom()

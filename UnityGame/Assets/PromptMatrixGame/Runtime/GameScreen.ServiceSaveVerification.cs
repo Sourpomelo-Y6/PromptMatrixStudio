@@ -46,6 +46,40 @@ namespace PromptMatrixGame
 
             if (preview.HasPackage) Click("通常交流へ");
             var store = new ServiceSaveStore(session, serviceSaveRoot);
+            void InspectHistory(string suffix)
+            {
+                var current = session;
+                var image = current.Image;
+                var variant = current.ResultVariant;
+                var state = current.State;
+                int page = messagePage, count = current.TurnCount, stamina = current.RemainingStamina;
+                var seed = current.NormalPlaySeed;
+                var sales = service.Sales;
+                var hash = Verification.Hash(store.SavePath);
+                Click("交流履歴");
+                Check(!exchangeView.gameObject.activeSelf && historyImages.Count == count
+                    && (historyView.Find("Empty") != null) == (count == 0), "History isolates current exchange " + suffix);
+                for (int i = count; i > 0; i--)
+                {
+                    historyView.Find("Turn" + i + "/Show").GetComponent<Button>().onClick.Invoke();
+                    Canvas.ForceUpdateCanvases();
+                    var lines = historyDetail.Find("Viewport/Lines").GetComponentsInChildren<Text>();
+                    var recorded = current.HistoryVariant(i - 1);
+                    var expected = PackageSceneText.Read(recorded, current.Employee.name, false);
+                    Check(historyImages[i - 1] != null && historyImages[i - 1] != image
+                        && historyDetail.Find("Scene/Artwork").GetComponent<RawImage>().texture == historyImages[i - 1]
+                        && lines.Select(t => t.text).Zip(expected, (text, line) => text.Contains(line.Text)).All(ok => ok)
+                        && lines.Length == expected.Count(), "Recorded artwork and lines " + suffix + i);
+                    if (stage == "v4-art" && count == 3)
+                        Capture(Path.ChangeExtension(reportPath, "history-" + i + ".png"), Screen.width, Screen.height);
+                }
+                Click("交流に戻る  Esc");
+                Check(historyView == null && historyImages.Count == 0 && exchangeView.gameObject.activeSelf
+                    && current == session && current.Image == image && current.ResultVariant == variant
+                    && current.State == state && current.TurnCount == count && current.RemainingStamina == stamina
+                    && current.NormalPlaySeed == seed && service.Sales == sales && page == messagePage
+                    && Verification.Hash(store.SavePath) == hash, "History leaves game and save unchanged " + suffix);
+            }
             Click("1席営業へ");
             switch (stage)
             {
@@ -152,7 +186,7 @@ namespace PromptMatrixGame
                     Click("次の客を迎える");
                     Click("配席して開始");
                     RoundTrip("start", false);
-                    if (stage == "v4-art") Snap("opening");
+                    if (stage == "v4-art") { Snap("opening"); InspectHistory("empty"); }
                     for (int n = 1; n <= 3; n++)
                     {
                         bool intense = stage == "v4-art" && n == 2 && session.AvailableActions.Any(a => a.id == "move_intensely");
@@ -198,8 +232,9 @@ namespace PromptMatrixGame
                             Snap("page2-" + n);
                         }
                         if (stage == "v4-art" && n == 2) InspectArt("result");
+                        if (stage == "v4-art" && n == 3) InspectHistory("unread");
                         ReadResult();
-                        if (stage == "v4-art" && n == 1) InspectArt("selection");
+                        if (stage == "v4-art" && n == 1) { InspectArt("selection"); InspectHistory("selection"); }
                         if (n == 1) RoundTrip("read", true);
                     }
                     Check(service.Phase == ServicePhase.Checkout && floorView != null
@@ -292,6 +327,9 @@ namespace PromptMatrixGame
                 case "v4-checkout":
                     Check(service.Phase == ServicePhase.Serving && session.State == PlayState.Result && session.TurnCount == 3
                         && session.ResultLines.Count() == 4 && session.RemainingStamina == 2, "Final result still unread");
+                    InspectHistory("restored");
+                    Check(session.HistoryVariant(0).customer_dialogue.ja == "p1"
+                        && session.HistoryVariant(1).customer_dialogue.ja == "p2", "Repeated cell retains partner lines");
                     ReadResult();
                     Check(service.Pending.Fee == 500 && service.Pending.Satisfaction == 40, "Checkout prepared");
                     break;

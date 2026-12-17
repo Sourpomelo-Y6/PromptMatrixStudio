@@ -13,6 +13,9 @@ namespace PromptMatrixGame
         private Package package;
         private string directory;
         private NormalPlaySession normalSession;
+        // Capture the resolved independent tracks on successful turns, including save replay.
+        private readonly List<Variant> historyVariants = new List<Variant>();
+        internal Variant HistoryVariant(int index) => historyVariants[index];
         private Texture2D decodedImage;
         private readonly uint normalPlaySeed;
         public Character[] Employees { get; private set; } = Array.Empty<Character>();
@@ -187,8 +190,8 @@ namespace PromptMatrixGame
                 return false;
             }
         }
-        private string ActionLabel(string id) => Interaction.actions.Single(a => a.id == id).name;
-        private string ReactionLabel(string id) => Interaction.reactions.FirstOrDefault(r => r.id == id)?.name
+        internal string ActionLabel(string id) => Interaction.actions.Single(a => a.id == id).name;
+        internal string ReactionLabel(string id) => Interaction.reactions.FirstOrDefault(r => r.id == id)?.name
             ?? (id == NormalPlayRules.Normal ? "通常" : "戸惑い");
         private bool PlayNormal(string action)
         {
@@ -202,6 +205,7 @@ namespace PromptMatrixGame
             decodedImage = null;
             ResultCell = FindCell(action, turn.Draw.ReactionId);
             ResultImagePath = turn.Asset.ImagePath;
+            historyVariants.Add(ResultVariant);
             ActionName = ActionLabel(action);
             ReactionName = ReactionLabel(turn.Draw.ReactionId);
             TurnCount = turn.Number;
@@ -228,6 +232,7 @@ namespace PromptMatrixGame
         private void ClearResult()
         {
             normalSession = null;
+            historyVariants.Clear();
             PackageReader.ReleaseImage(decodedImage); decodedImage = null;
             PackageReader.ReleaseImage(Image); Image = null; ResultImagePath = null; ResultCell = null; ResultVariant = null; ActionName = null; ReactionName = null; TurnCount = 0;
         }
