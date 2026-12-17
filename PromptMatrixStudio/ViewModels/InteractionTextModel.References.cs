@@ -167,6 +167,7 @@ namespace PromptMatrixStudio.ViewModels
                     var row = owner.PartnerDialogue.FindReferenceSource(person.Id, interaction.Id, cell);
                     if (row == null) continue;
                     Add("採用済み", row.Adopted, adopted: true);
+                    Add("パターン", row.Patterns.Select(d => d.Text));
                     Add("候補", row.Drafts.Select(d => d.Text));
                     continue;
                 }
@@ -175,6 +176,7 @@ namespace PromptMatrixStudio.ViewModels
                 {
                     var narration = kind == ReferenceKind.Before ? entry.BeforeSpeech : entry.AfterSpeech;
                     Add("採用済み", narration.Adopted, adopted: true);
+                    Add("パターン", narration.Patterns.Select(d => d.Text));
                     Add("候補", narration.Drafts.Select(d => d.Text));
                     continue;
                 }

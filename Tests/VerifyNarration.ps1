@@ -60,6 +60,11 @@ try {
     $panel.UpdateLayout()
     $window.Dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::ApplicationIdle)
     $model.TextModels.Add('mock')
+    foreach ($editor in $model.NarrationEditors) {
+        $inputField = Find-Control $panel ([Windows.Controls.TextBox]) ($editor.Title + 'の追加プロンプト')
+        $inputField.Text = $editor.Title
+        Assert ($editor.TextInstruction -eq $editor.Title) 'Instruction binding'
+    }
     $models = Find-Control $panel ([Windows.Controls.ComboBox]) '語りの生成モデル'
     $models.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,0)
     Assert ($model.TextModel -eq 'mock') 'Shared model binding'

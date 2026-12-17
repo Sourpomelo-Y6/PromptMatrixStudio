@@ -119,9 +119,10 @@ namespace PromptMatrixStudio.ViewModels
                     if (previews != null && (plan == null || !plan.Prompts.TryGetValue((cell.Action.Id, cell.Reaction.Id), out prompt)))
                         return;
                     var row = GetOrCreateEntry(employee.Id, interaction.Id, cell);
-                    var scene = DescribeScene(employee, interaction, cell, row) + prompt;
+                    var set = before ? row.BeforeSpeech : row.AfterSpeech;
+                    var scene = DescribeScene(employee, interaction, cell, set.TextInstruction) + prompt;
                     targets.Add((cell.Label + (before ? " 発言前の描写" : " 発言後の描写"), scene, before,
-                        before ? row.BeforeSpeech : row.AfterSpeech, row, prompt.Length > 0, plan));
+                        set, row, prompt.Length > 0, plan));
                 }
                 if (batch ? NarrationMode != "after" : editor.BeforeSpeech) AddTarget(true, beforePlan);
                 if (batch ? NarrationMode != "before" : !editor.BeforeSpeech) AddTarget(false, afterPlan);

@@ -63,6 +63,8 @@ namespace PromptMatrixStudio.ViewModels
                             || !entries.TryAdd(Key(entry), entry))
                             throw new InvalidDataException("文章データのID・セリフ・採用設定が不正、または重複しています。");
                         entry.ImportLegacyDialogue();
+                        entry.BeforeSpeech.ImportLegacyPatterns();
+                        entry.AfterSpeech.ImportLegacyPatterns();
                     }
                 }
                 Message = "Matrixの選択セルに対応する文章です。セルを切り替えても編集中の文章は保持されます。";

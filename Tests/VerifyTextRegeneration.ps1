@@ -75,6 +75,10 @@ try {
     $cell.Adoption = [PromptMatrixStudio.Models.AdoptedScene]@{CandidateId=[guid]::NewGuid().ToString('N'); Dialogue='employee-adopted'}
     $cell.BeforeSpeech.Adopted = @('before-adopted')
     $cell.AfterSpeech.Adopted = @('after-adopted')
+    $cell.TextInstruction = 'employee-only'
+    $cell.BeforeSpeech.TextInstruction = 'guide-before'
+    $cell.AfterSpeech.TextInstruction = 'guide-after'
+    $cell.BeforeSpeech.Patterns.AddText('keep-pattern') | Out-Null
     $partner.Current.TextInstruction = 'regen-guide'
     $partner.Current.Adopted = @('customer-adopted')
     $model.DraftSlots[0].ImagePrompt = 'image-tag'
@@ -151,11 +155,13 @@ try {
     $task = $model.GenerateNarrationReferenceBatchAsync($plans)
     foreach ($kind in 'before','after') {
         foreach ($i in 0..2) {
-            $ctx = Receive-Prompt @('employee-adopted','Narration') 'before-0-|after-0-'
+            $other = if ($kind -eq 'before') { 'after' } else { 'before' }
+            $ctx = Receive-Prompt @('employee-adopted','Narration',"guide-$kind") "before-0-|after-0-|guide-$other|employee-only"
             Send-Content $ctx @{Narration="new-$kind-$i"}
         }
     }
     Wait-ResponseTask $task
+    Assert ($model.Current.BeforeSpeech.Patterns[0].Text -eq 'keep-pattern') 'Preserve pattern during regeneration'
     Assert ($model.Current.BeforeSpeech.Drafts[2].Text -eq 'new-before-2' -and $model.Current.AfterSpeech.Drafts[2].Text -eq 'new-after-2') 'Both narration sets'
     Assert ($model.Current.BeforeSpeech.Adopted[0] -eq 'before-adopted' -and $model.Current.AfterSpeech.Adopted[0] -eq 'after-adopted') 'Keep adoptions'
     $vm.Matrix.SelectedCell = $vm.Matrix.Cells[1]

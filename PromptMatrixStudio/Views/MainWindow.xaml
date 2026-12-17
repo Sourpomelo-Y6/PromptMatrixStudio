@@ -644,6 +644,10 @@
                                     <DataTemplate>
                                         <GroupBox Header="{Binding Title}" Padding="12" Margin="4">
                                             <StackPanel>
+                                                <TextBlock Text="追加プロンプト（この従業員・このセルのみ、任意）"/>
+                                                <TextBox Text="{Binding TextInstruction, UpdateSourceTrigger=PropertyChanged}"
+                                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="48" Margin="0,4,0,10"
+                                                         AutomationProperties.Name="{Binding Title, StringFormat={}{0}の追加プロンプト}"/>
                                                 <Expander Header="このセルの旧文章からコピー" Margin="0,0,0,10" AutomationProperties.Name="語りのコピー元"
                                                           IsEnabled="{Binding DataContext.InteractionText.CanSelectNarrationMode, RelativeSource={RelativeSource AncestorType=Window}}">
                                                     <ItemsControl ItemsSource="{Binding LegacyLines}">

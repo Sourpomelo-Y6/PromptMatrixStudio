@@ -18,6 +18,12 @@ namespace PromptMatrixStudio.ViewModels
         private string message;
         public bool BeforeSpeech { get; }
         public string Title => BeforeSpeech ? "発言前の描写" : "発言後の描写";
+        public string TextInstruction
+        {
+            get => set.TextInstruction;
+            set { set.TextInstruction = value; OnPropertyChanged(); }
+        }
+        public TextPatterns Patterns => set.Patterns;
         public DialoguePattern[] Drafts => set.Drafts;
         public GenerationReport Report { get; } = new();
         public string DraftSummary => GenerationReport.CountLabel(Drafts);

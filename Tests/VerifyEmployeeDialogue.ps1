@@ -92,6 +92,10 @@ function Send-Narration($position, $line, $expected) {
     Assert ($body.model -eq 'mock' -and $prompt.Contains($position) -and $prompt.Contains('Narration')) 'Narration instruction'
     Assert ($prompt.Contains('profile-test') -and $prompt.Contains($vm.Matrix.SelectedCell.Action.Label) -and $prompt.Contains($vm.Matrix.SelectedCell.Reaction.Label)) 'Narration context'
     Assert ($prompt.Contains($expected) -and $prompt -notmatch 'EmployeeDialogue|PartnerDialogue|batch1') 'Narration isolation'
+    if ($line -in 'before2','after3') {
+        $wanted,$other = if ($line -eq 'before2') { 'GUIDE-BEFORE','GUIDE-AFTER' } else { 'GUIDE-AFTER','GUIDE-BEFORE' }
+        Assert ($prompt.Contains($wanted) -and $prompt -notmatch "EMP-ONLY|$other") 'Independent narration instructions'
+    }
     Send-Content $context @{Narration=$line}
 }
 function Send-Content($context, $content) {
@@ -257,6 +261,9 @@ try {
 
     $vm.SelectedCharacter.Description = 'profile-test'
     $before,$after = $model.NarrationEditors
+    $model.Current.TextInstruction = 'EMP-ONLY'
+    $before.TextInstruction = 'GUIDE-BEFORE'
+    $after.TextInstruction = 'GUIDE-AFTER'
     $before.Drafts[0].Text = 'adopted-before'
     $before.AdoptOne.Execute($before.Drafts[0])
     $before.Drafts[0].Text = 'manual'

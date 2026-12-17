@@ -29,7 +29,7 @@ namespace PromptMatrixStudio.Models
         public string InteractionId { get; set; }
         public string ActionId { get; set; }
         public string ReactionId { get; set; }
-        public ObservableCollection<DialoguePattern> Dialogues { get; set; } = new ObservableCollection<DialoguePattern>();
+        public TextPatterns Dialogues { get; set; } = new();
 
         public string QueuedImageDraftId { get; set; }
         public string TextInstruction { get; set; } = "";

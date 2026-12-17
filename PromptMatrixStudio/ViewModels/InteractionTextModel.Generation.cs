@@ -196,12 +196,12 @@ namespace PromptMatrixStudio.ViewModels
             CommandManager.InvalidateRequerySuggested();
         }
 
-        private static string DescribeScene(Character character, InteractionType interaction, MatrixCell cell, CellText entry) =>
+        private static string DescribeScene(Character character, InteractionType interaction, MatrixCell cell, string instruction) =>
             $"従業員：{character.Name}\n口調：{character.Voice}\n設定：{character.Description}"
             + $"\n交流：{interaction.Name} {interaction.Description}"
             + $"\n行動：{cell.Action.Label} {cell.Action.Prompt}"
             + $"\n反応：{cell.Reaction.Label} {cell.Reaction.Prompt}"
-            + $"\nセルへの追加指示（画像に合わせる仕草など）：{entry.TextInstruction}";
+            + (string.IsNullOrWhiteSpace(instruction) ? "" : $"\nセルへの追加指示：{instruction.Trim()}");
 
         public Task GenerateDraftsAsync() => GenerateDrafts.CanExecute(null)
             ? GenerateAsync(false) : Task.CompletedTask;
@@ -253,7 +253,7 @@ namespace PromptMatrixStudio.ViewModels
             {
                 var entry = GetOrCreateEntry(character.Id, interaction.Id, cell);
                 var prompt = preview?.Prompts[(cell.Action.Id, cell.Reaction.Id)] ?? referencePrompt;
-                var scene = DescribeScene(character, interaction, cell, entry) + prompt;
+                var scene = DescribeScene(character, interaction, cell, entry.TextInstruction) + prompt;
                 return (entry, cell.Label, scene, hasReference: prompt.Length > 0);
             }).Where(target => replacing || MissingDrafts(target.entry) > 0).ToArray();
 
@@ -380,17 +380,7 @@ namespace PromptMatrixStudio.ViewModels
         {
             if (!UseDraft.CanExecute(draft)) return;
 
-            var pattern = Current.Dialogues.FirstOrDefault(item => item.Text == draft.EmployeeDialogue)
-                ?? Current.Dialogues.FirstOrDefault(item => string.IsNullOrWhiteSpace(item.Text));
-            if (pattern == null)
-            {
-                pattern = new DialoguePattern { Text = draft.EmployeeDialogue };
-                Current.Dialogues.Add(pattern);
-            }
-            else
-            {
-                pattern.Text = draft.EmployeeDialogue;
-            }
+            var pattern = Current.Dialogues.AddText(draft.EmployeeDialogue);
             CollectionViewSource.GetDefaultView(Current.Dialogues).MoveCurrentTo(pattern);
             owner.ImageGallery.SelectedDialogue = pattern;
             GenerationMessage = "従業員のセリフをパターンに反映しました。画像と組にするには、生成画像一覧で採用してください。";

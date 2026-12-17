@@ -72,12 +72,10 @@ namespace PromptMatrixStudio.ViewModels
                     {
                         if (row == null || string.IsNullOrWhiteSpace(row.PartnerId) || string.IsNullOrWhiteSpace(row.InteractionId)
                             || !InteractionAction.Ids.Contains(row.ActionId) || !InteractionReaction.Ids.Contains(row.ReactionId)
-                            || row.Drafts?.Length != 3 || row.Drafts.Any(d => d == null)
-                            || row.Adopted == null || (row.Adopted.Length != 0 && row.Adopted.Length != 1 && row.Adopted.Length != 3)
-                            || row.Adopted.Any(string.IsNullOrWhiteSpace)
-                            || row.Adopted.Select(s => s.Trim()).Distinct().Count() != row.Adopted.Length
+                            || !row.IsValid()
                             || !entries.TryAdd((row.PartnerId, row.InteractionId, row.ActionId, row.ReactionId), row))
                             throw new InvalidDataException("人物・場面の重複または候補・採用内容の不正があります。");
+                        row.ImportLegacyPatterns();
                     }
                 }
             }
@@ -353,7 +351,7 @@ namespace PromptMatrixStudio.ViewModels
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             var temp = StudioStorage.ResolveDataFile(path + ".tmp");
             var rows = entries.Values.Where(row => !string.IsNullOrWhiteSpace(row.TextInstruction)
-                || row.Adopted.Length > 0 || row.Drafts.Any(d => !string.IsNullOrWhiteSpace(d.Text)));
+                || row.Patterns.Count > 0 || row.Adopted.Length > 0 || row.Drafts.Any(d => !string.IsNullOrWhiteSpace(d.Text)));
             File.WriteAllText(temp, JsonSerializer.Serialize(rows, new JsonSerializerOptions { WriteIndented = true }));
             File.Move(temp, path, true);
         }
