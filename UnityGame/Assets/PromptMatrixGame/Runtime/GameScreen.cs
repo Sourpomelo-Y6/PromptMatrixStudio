@@ -290,32 +290,24 @@ namespace PromptMatrixGame
             {
                 title.text = "PromptMatrixGame　1席営業";
                 notice.text = session.Independent ? "配席から精算まで自動保存します。" : "1席営業　来客から精算まで";
-                if (viewingStore && !service.ReloadRequired)
+                if (service.Phase == ServicePhase.Checkout || service.Phase == ServicePhase.Complete)
                 {
                     RenderFloor();
                     return;
                 }
-                if (service.Phase != ServicePhase.Checkout)
+                if (service.ReloadRequired)
                 {
-                    if (service.SaveError != null) RowText(choices, service.SaveError);
-                    if (serviceLoadError != null) RowText(choices, serviceLoadError);
-                    if (service.ReloadRequired)
-                    {
-                        RowButton(choices, "保存済みの営業を読み直す", () => TryLoadService(), true);
-                        return;
-                    }
-                }
-                if (service.Phase != ServicePhase.Serving)
-                {
-                    if (service.Phase == ServicePhase.Seating ||
-                        (service.Phase == ServicePhase.Waiting && service.SaveError == null && serviceLoadError == null))
-                    {
-                        RenderFloor();
-                        return;
-                    }
-                    RenderService();
+                    RowText(choices, serviceLoadError ?? service.SaveError);
+                    RowButton(choices, "保存済みの営業を読み直す", () => TryLoadService(), true);
                     return;
                 }
+                if (service.Phase != ServicePhase.Serving || viewingStore)
+                {
+                    RenderFloor();
+                    return;
+                }
+                if (service.SaveError != null) RowText(choices, service.SaveError);
+                if (serviceLoadError != null) RowText(choices, serviceLoadError);
             }
             var choosing = session.State == PlayState.Selection;
             if (!serviceMode)
@@ -428,52 +420,6 @@ namespace PromptMatrixGame
             }
             RowText(result, session.Message);
         }
-        private void RenderService()
-        {
-            RowText(choices, service.SeatOccupied ? "使用中" : "空席", 23);
-            RowText(choices, $"累計売上 {service.Sales:N0}円　接客完了 {service.CompletedCount}件");
-            switch (service.Phase)
-            {
-                case ServicePhase.Waiting:
-                case ServicePhase.Complete:
-                    RowButton(choices, "次の客を迎える", () => service.ReceiveCustomer(), session.Guests.Length > 0);
-                    RowButton(choices, "単独交流へ戻る", LeaveService, true);
-                    if (session.Guests.Length == 0) RowText(choices, "パッケージに客が登録されていません。");
-                    if (service.Phase == ServicePhase.Complete) RenderReceipt(service.LastReceipt, true);
-                    else RowText(result, "来客待ち", 24);
-                    break;
-                case ServicePhase.Checkout:
-                    var pending = service.Pending;
-                    RenderReceipt(pending, false);
-                    var checkout = service;
-                    if (checkout.SaveError != null) RowText(result, checkout.SaveError);
-                    if (serviceLoadError != null) RowText(result, serviceLoadError);
-                    if (checkout.ReloadRequired)
-                        RowButton(result, "保存済みの営業を読み直す", () => TryLoadService(), true);
-                    else
-                        RowButton(result, pending.Cancelled ? "取消を確定" : "精算する",
-                            () => { if (service == checkout) checkout.Settle(pending.Id); }, true);
-                    break;
-            }
-        }
-
-        private void RenderReceipt(ServiceReceipt receipt, bool settled)
-        {
-            RowText(result, settled ? (receipt.Cancelled ? "取消完了" : "精算完了") : "精算", 24);
-            RowText(result, receipt.Customer + " ／ " + receipt.Employee);
-            var reason = receipt.End == NormalPlayEnd.Stamina ? "体力切れ" : receipt.End == NormalPlayEnd.Manual ? "手動終了" : "手数上限";
-            RowText(result, "終了理由　" + reason);
-            if (receipt.Cancelled) RowText(result, "満足度　対象外（確定した行動なし）");
-            else
-            {
-                RowText(result, "満足度　" + receipt.Satisfaction, 23);
-                RowText(result, $"基礎点 50 ／ 相性{(receipt.Matches ? "一致" : "不一致")} {receipt.AffinityPoints:+0;-0;0}");
-                RowText(result, $"通常 {receipt.NormalCount}回・戸惑い {receipt.ConfusedCount}回　反応点 {receipt.ReactionPoints:+0;-0;0}");
-                RowText(result, $"終了点 {receipt.EndPoints:+0;-0;0}");
-            }
-            RowText(result, $"今回料金　{receipt.Fee:N0}円", 23);
-        }
-
         [Serializable] private class UIReport { public bool allPassed; public string[] checks; }
         private void VerifyButtons(string reportPath)
         {

@@ -44,6 +44,50 @@ namespace PromptMatrixGame
             Click("1席営業へ");
             switch (stage)
             {
+                // Continue the checkout saved by v4-visit in a fresh player.
+                case "v4-counter":
+                {
+                    void Shot(string name) => Capture(Path.ChangeExtension(reportPath, name + ".png"), Screen.width, Screen.height);
+                    var bill = service.Pending;
+                    Check(bill != null && !bill.Cancelled && service.SeatOccupied && service.Sales == 0
+                        && floorView.Find("Map/Seat01/Visit/Frame/Latest").GetComponent<RawImage>().texture != null,
+                        "Restore checkout and last image");
+                    Shot("pending");
+                    var hash = Verification.Hash(store.SavePath);
+                    using (new FileStream(store.LockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                        Click("精算する");
+                    Check(service.SaveError != null && service.Pending == bill && service.SeatOccupied
+                        && service.Sales == 0 && Verification.Hash(store.SavePath) == hash, "Failed save retains bill");
+                    var settle = floorView.Find("Desk/CheckoutAction").GetComponent<Button>();
+                    Click("精算する");
+                    settle.onClick.Invoke();
+                    Check(service.Phase == ServicePhase.Complete && service.Sales == bill.Fee && service.CompletedCount == 1
+                        && !service.SeatOccupied && session.Image == null && floorView.Find("Map/Seat01/Visit") == null
+                        && floorView.Find("Status/Sales").GetComponent<Text>().text.Contains($"{bill.Fee:N0}"),
+                        "Retry and double click yield one sale and an empty table");
+                    Shot("complete");
+                    Click("次の客を迎える");
+                    Check(service.Phase == ServicePhase.Seating && session.Customer.character_id != bill.CustomerId,
+                        "Next customer on store floor");
+                    Shot("next");
+                    Click("配席して開始");
+                    Click("交流を終える");
+                    Check(service.Pending.Cancelled && service.Pending.Fee == 0, "Zero-turn cancellation");
+                    Shot("cancel");
+                    Click("取消を確定");
+                    Check(service.LastReceipt.Cancelled && service.Sales == bill.Fee && service.CompletedCount == 1
+                        && !service.SeatOccupied, "Cancellation frees seat without sale");
+                    Click("次の客を迎える");
+                    Click("配席して開始");
+                    PlayThree();
+                    var nextBill = service.Pending;
+                    settle.onClick.Invoke();
+                    Check(service.Pending == nextBill && service.Sales == bill.Fee, "Old button cannot settle new visit");
+                    Click("精算する");
+                    Check(service.Sales == bill.Fee + nextBill.Fee && service.CompletedCount == 2, "Two sales accumulated");
+                    Shot("total");
+                    break;
+                }
                 case "v4-visit":
                 {
                     void Snap(string suffix) => Capture(Path.ChangeExtension(reportPath, suffix + ".png"), Screen.width, Screen.height);
@@ -86,7 +130,8 @@ namespace PromptMatrixGame
                         Click("読み終えた");
                         if (n == 1) RoundTrip("read", true);
                     }
-                    Check(service.Phase == ServicePhase.Checkout && floorView == null, "Final read opens checkout");
+                    Check(service.Phase == ServicePhase.Checkout && floorView != null
+                        && floorView.Find("Map/Seat01/Visit/Checkout") != null, "Final read opens checkout on floor");
                     break;
                 }
                 case "v4-floor":

@@ -11,15 +11,19 @@ namespace PromptMatrixGame
 
         private void RenderOccupiedSeat(RectTransform seat, RawImage table)
         {
-            table.raycastTarget = true;
-            var open = seat.gameObject.AddComponent<Button>();
-            open.targetGraphic = table;
-            open.onClick.AddListener(() =>
+            bool checkout = service.Phase == ServicePhase.Checkout;
+            if (!checkout)
             {
-                if (!open.isActiveAndEnabled) return;
-                viewingStore = false;
-                Refresh();
-            });
+                table.raycastTarget = true;
+                var open = seat.gameObject.AddComponent<Button>();
+                open.targetGraphic = table;
+                open.onClick.AddListener(() =>
+                {
+                    if (!open.isActiveAndEnabled) return;
+                    viewingStore = false;
+                    Refresh();
+                });
+            }
 
             // Borrow the current session's decoded texture. The session owns its lifetime.
             var card = Area(seat, "Visit", .13f, .005f, .74f, .99f);
@@ -38,7 +42,13 @@ namespace PromptMatrixGame
             }
             else
             {
-                Caption(Area(card, "Start", .06f, .15f, .88f, .44f), "接客開始", 26, Paper, true);
+                Caption(Area(card, "Start", .06f, .15f, .88f, .44f), checkout ? "取消確認" : "接客開始", 26, Paper, true);
+            }
+            if (checkout && !service.Pending.Cancelled)
+            {
+                var badge = Area(card, "Checkout", .02f, .035f, .31f, .15f);
+                Fill(badge, Brass);
+                Caption(Area(badge, "Label", 0, 0, 1, 1), "精算待ち", 16, Ink, true);
             }
             if (session.CanContinue)
             {

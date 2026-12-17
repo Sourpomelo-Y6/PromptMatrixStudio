@@ -88,7 +88,7 @@ namespace PromptMatrixGame
                 var picture = seat.gameObject.AddComponent<RawImage>();
                 picture.texture = table;
                 picture.raycastTarget = false;
-                if (i == 0 && viewingStore)
+                if (i == 0 && service.SeatOccupied)
                 {
                     RenderOccupiedSeat(seat, picture);
                     continue;
@@ -107,6 +107,11 @@ namespace PromptMatrixGame
             Fill(Area(desk, "Inner", .029f, .018f, .942f, .964f), Paper);
             var nav = Area(floorView, "Navigation", 0, .89f, 1, .11f);
             Sign(Area(nav, "Current", .03f, .18f, .14f, .64f), "店　内", new Color32(238, 215, 155, 255));
+            if (service.Phase == ServicePhase.Checkout || service.Phase == ServicePhase.Complete)
+            {
+                RenderCheckoutPanel(desk, nav);
+                return;
+            }
             if (viewingStore)
             {
                 RenderVisitPanel(desk, nav);
