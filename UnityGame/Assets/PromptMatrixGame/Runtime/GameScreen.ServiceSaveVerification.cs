@@ -90,6 +90,9 @@ namespace PromptMatrixGame
                 }
                 case "v4-visit":
                 {
+                    Canvas.ForceUpdateCanvases();
+                    var bounds = ((RectTransform)transformCanvas).rect;
+                    Check(bounds.width >= 1399.9f && bounds.height >= 899.9f, "Exchange layout fits the Canvas");
                     void Snap(string suffix) => Capture(Path.ChangeExtension(reportPath, suffix + ".png"), Screen.width, Screen.height);
                     void RoundTrip(string suffix, bool viaSeat)
                     {

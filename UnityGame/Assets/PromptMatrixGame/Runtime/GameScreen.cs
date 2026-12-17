@@ -162,7 +162,9 @@ namespace PromptMatrixGame
             var canvas = new GameObject("GameCanvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster)).GetComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceCamera; canvas.worldCamera = cameraView; canvas.planeDistance = 1;
             var scaler = canvas.GetComponent<CanvasScaler>(); scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1400, 900); scaler.matchWidthOrHeight = 0.5f;
+            // Keep the fixed exchange panels inside the window at both 4:3 and 16:9.
+            scaler.referenceResolution = new Vector2(1400, 900);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
             transformCanvas = canvas.transform;
             var background = Rect("Background", transformCanvas, 0, 0, 1400, 900); Stretch(background);
             background.gameObject.AddComponent<UnityEngine.UI.Image>().color = new Color(0.09f, 0.11f, 0.15f);
