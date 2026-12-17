@@ -44,7 +44,7 @@ $window = [PromptMatrixStudio.Views.MainWindow]::new($vm)
 try {
     $panel = $window.Content
     $tabs = $panel.Children | Where-Object { $_ -is [Windows.Controls.TabControl] }
-    $tabs.SelectedItem = $tabs.Items | Where-Object Header -eq '相手のセリフ'
+    $tabs.SelectedItem = $tabs.Items | Where-Object Header -eq '客・プレイヤーのセリフ'
     $window.FindName("LegacyPartnerPanel").IsExpanded = $true
     $panel.Measure([Windows.Size]::new(1450,1100))
     $panel.Arrange([Windows.Rect]::new(0,0,1450,1100))
@@ -56,33 +56,41 @@ try {
     $panel.UpdateLayout()
     $choose = Find-Control $panel ([Windows.Controls.Button]) '従業員のセリフ'
     $slot = $choose.DataContext
-    Assert ($choose.Tag -eq $model -and $slot -eq $model.References[2]) 'Choose partner reference, not employee reference'
+    Assert ($vm.PartnerEditor.Source -eq $model -and $slot -eq $model.References[2]) 'Choose partner reference, not employee reference'
     Assert ($model.SelectReference($slot,$model.ReferenceOptions($slot)[0]) -and $slot.Selected.Text -eq 'employee') 'Choose employee adoption'
     Assert ($refs.Header -match '従業員のセリフ' -and $vm.InteractionText.ReferenceSummary -match '参考なし') 'Independent panels'
     $slot.Clear.Execute($null)
     Assert ($refs.Header -match '参考なし') 'Clear partner reference'
     $refs.IsExpanded = $false
     $vm.InteractionText.TextModels.Add('shared-model')
-    $models = Find-Control $panel ([Windows.Controls.ComboBox]) '相手のセリフ生成モデル'
+    $models = Find-Control $panel ([Windows.Controls.ComboBox]) '生成モデル'
     $models.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,0)
     Assert ($vm.InteractionText.TextModel -eq 'shared-model') 'Shared model selection'
     $generate = Find-Control $panel ([Windows.Controls.Button]) 'このセルの空欄を生成'
     Assert ($generate.Command -eq $model.Generate -and $generate.Command.CanExecute($null)) 'Generate binding'
+    (Find-Control $panel ([Windows.Controls.Expander]) '一括生成・再生成').IsExpanded=$true
+    $panel.UpdateLayout()
     $previewButton = Find-Control $panel ([Windows.Controls.Button]) '参考文と対象を事前確認'
-    Assert ($previewButton.Tag -eq 'Partner') 'Reference batch entry'
-    $batch = Find-Control $panel ([Windows.Controls.Button]) '参考文なしで一括生成・再開（全空欄）'
+    Assert ($previewButton.DataContext.BatchKind -eq 'Partner') 'Reference batch entry'
+    $batch = Find-Control $panel ([Windows.Controls.Button]) '空欄を一括生成・再開'
     $stop = Find-Control $panel ([Windows.Controls.Button]) '生成を中断'
     Assert ($batch.Command -eq $model.GenerateBatch -and $stop.Command -eq $model.StopGeneration) 'Batch controls'
     $box = $window.FindName('PartnerBox')
     Assert ($box.Items.Count -eq 3 -and $box.SelectedItem -eq $vm.Characters[2]) 'Role filter'
-    $guide = Find-Control $panel ([Windows.Controls.TextBox]) '相手のセリフへの追加指示'
+    $guide = Find-Control $panel ([Windows.Controls.TextBox]) '追加プロンプト'
     $guide.Text = 'guide-A'
     Assert ($model.Current.TextInstruction -eq 'guide-A') 'Instruction binding'
-    $inputBox = Find-Control $panel ([Windows.Controls.TextBox]) '相手のセリフ候補'
+    $inputBox = Find-Control $panel ([Windows.Controls.TextBox]) '生成候補の本文'
     $inputBox.SetCurrentValue([Windows.Controls.TextBox]::TextProperty,'A1')
-    $button = Find-Control $panel ([Windows.Controls.Button]) 'この1案を採用'
-    Assert ($button.Command.CanExecute($button.CommandParameter)) 'Button binding'
+    $editor=$vm.PartnerEditor
+    Assert ((Find-Control $panel ([Windows.Controls.Button]) 'このセルを再生成').Command -eq $model.RegenerateCell) 'Regenerate target'
+    $button = Find-Control $panel ([Windows.Controls.Button]) 'パターンに追加'
     $button.Command.Execute($button.CommandParameter)
+    Assert (!$editor.Adopted.Count -and $editor.Choices[0].Pattern.Text -eq 'A1') 'Copy before adoption'
+    $editor.Choices[0].Selected=$true
+    $adopt = Find-Control $panel ([Windows.Controls.Button]) '選択した文章を採用'
+    Assert ($adopt.Command.CanExecute($null)) 'Button binding'
+    $adopt.Command.Execute($null)
     Assert ($model.Current.Adopted[0] -eq 'A1') 'Single adoption'
     $employees = Find-Control $panel ([Windows.Controls.ComboBox]) 'コピー元の従業員'
     Assert ($employees.Items.Count -eq 2 -and $model.LegacyLines.Count -eq 10) 'Source selector and all legacy fields'
@@ -103,8 +111,12 @@ try {
     $employees.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,0)
     $box.SetCurrentValue([Windows.Controls.Primitives.Selector]::SelectedIndexProperty,1)
     Assert ($model.SelectedPartner -eq $vm.Characters[3] -and !$model.Current.Drafts[0].Text) 'Switch customer'
+    Assert ($vm.PartnerEditor -ne $editor -and !$editor.Adopt.CanExecute($null) -and !$editor.Release.CanExecute($null)) 'No stale adoption'
+    Assert (!$vm.PartnerEditor.Instruction -and !$vm.PartnerEditor.Choices[0].Selected) 'Independent settings'
     $model.Current.Drafts[0].Text = 'B1'
-    $model.AdoptOne.Execute($model.Current.Drafts[0])
+    $vm.PartnerEditor.CopyAll.Execute($null)
+    $vm.PartnerEditor.Choices[0].Selected=$true
+    $vm.PartnerEditor.Adopt.Execute($null)
     Assert ($vm.InteractionText.Current.CustomerDialogue -eq 'original') 'Employee isolation'
 } finally { $window.Close() }
 $model.SelectedPartner = $model.Partners[2]
@@ -112,7 +124,11 @@ $model.CopyLegacyLine.Execute($model.LegacyLines[9])
 Assert ($model.Current.Drafts[0].Text -eq 'player3' -and !$model.Current.Adopted.Count) 'Additional adopted player line to draft'
 Assert ($source.Adoption.AdditionalText[1].PlayerDialogue -eq 'player3' -and $source.TextDrafts[0].CustomerDialogue -eq 'draft customer') 'Source intact'
 for ($i=0; $i -lt 3; $i++) { $model.Current.Drafts[$i].Text = "P$i" }
-$model.AdoptThree.Execute($null)
+$playerEditor=$vm.PartnerEditor
+$playerEditor.CopyAll.Execute($null)
+foreach ($choice in $playerEditor.Choices) { $choice.Selected=$true }
+$playerEditor.Adopt.Execute($null)
+Assert (($playerEditor.Adopted -join ',') -eq 'P0,P1,P2') 'Adopt player patterns in order'
 $model.Current.Drafts[1].Text = ' P0 '
 $model.AdoptThree.Execute($null)
 Assert (($model.Current.Adopted -join ',') -eq 'P0,P1,P2') 'Duplicate rejection and adoption snapshot'
@@ -122,6 +138,7 @@ Assert ($model.Current.Drafts[1].Text -eq 'edited') 'Reusable across employees'
 foreach ($index in 1,6) {
     $vm.Matrix.SelectedCell = $vm.Matrix.Cells[$index]
     Assert (!$model.Current.Drafts[0].Text) 'Separate action or reaction'
+    Assert (!$vm.PartnerEditor.Adopted.Count -and !$playerEditor.Release.CanExecute($null)) 'Independent cell adoption'
     $model.Current.Drafts[0].Text = "Cell$index"
 }
 $vm.Matrix.SelectedCell = $vm.Matrix.Cells[0]
@@ -134,6 +151,7 @@ $model = $vm.PartnerDialogue
 Assert ($model.Current.Adopted[0] -eq 'A1' -and $model.Current.Drafts[2].Text -eq 'draft customer') 'Reload customer A'
 $model.SelectedPartner = $model.Partners[1]
 Assert ($model.Current.Adopted[0] -eq 'B1') 'Reload customer B'
+Assert ($vm.PartnerEditor.Choices[0].Pattern.Text -eq 'B1' -and !$vm.PartnerEditor.Choices[0].Selected) 'Reload patterns without checks'
 $model.SelectedPartner = $model.Partners[2]
 Assert ($model.Current.Drafts[1].Text -eq 'edited' -and $model.Current.Adopted[1] -eq 'P1') 'Reload player'
 $model.ClearAdoption.Execute($null)

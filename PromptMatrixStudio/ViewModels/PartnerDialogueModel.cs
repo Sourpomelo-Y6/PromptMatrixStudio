@@ -43,6 +43,40 @@ namespace PromptMatrixStudio.ViewModels
         public ICommand ClearAdoption { get; }
         public ICommand Save { get; }
         public ICommand Generate { get; }
+        public ICommand RegenerateCell { get; }
+        public ICommand UndoCellRegeneration { get; }
+        private Replacement lastReplacement;
+
+        private sealed class Replacement
+        {
+            public PartnerDialogue Row { get; }
+            public string[] Original { get; }
+            public string[] Generated { get; }
+
+            public Replacement(PartnerDialogue row)
+            {
+                Row = row;
+                Original = row.Drafts.Select(d => d.Text).ToArray();
+                Generated = new string[Original.Length];
+            }
+
+            public bool Pending(int i) => Generated[i] == null && Row.Drafts[i].Text == Original[i];
+            public bool CanRestore(int i) => Generated[i] != null && Row.Drafts[i].Text == Generated[i];
+            public IEnumerable<int> Indices => Enumerable.Range(0, Original.Length);
+        }
+
+        public Task RegenerateCellAsync() => generation == null && Current != null
+            ? RunGenerationAsync(false, replacement: new Replacement(Current)) : Task.CompletedTask;
+
+        private void UndoReplacement()
+        {
+            if (!UndoCellRegeneration.CanExecute(null)) return;
+            var restore = lastReplacement;
+            lastReplacement = null;
+            var indices = restore.Indices.Where(restore.CanRestore).ToArray();
+            foreach (var index in indices) restore.Row.Drafts[index].Text = restore.Original[index];
+            Message = $"再生成前の本文を{indices.Length}案戻しました。変更済みの枠は保持しました。保存してください。";
+        }
         private readonly LocalTextClient client = new();
         public ICommand GenerateBatch { get; }
         public ICommand StopGeneration { get; }
@@ -86,6 +120,9 @@ namespace PromptMatrixStudio.ViewModels
             }
 
             CopyLegacyLine = new RelayCommand<LegacyPartnerLine>(CopyLine, line => generation == null && Current != null && line != null);
+            RegenerateCell = new RelayCommand(async () => await RegenerateCellAsync(), () => generation == null && Current != null);
+            UndoCellRegeneration = new RelayCommand(UndoReplacement, () => generation == null && lastReplacement != null
+                && lastReplacement.Row == Current && lastReplacement.Indices.Any(lastReplacement.CanRestore));
             Generate = new RelayCommand(async () => await GenerateAsync(),
                 () => generation == null && Current?.Drafts.Any(d => string.IsNullOrWhiteSpace(d.Text)) == true);
             GenerateBatch = new RelayCommand(async () => await GenerateBatchAsync(),
@@ -180,7 +217,7 @@ namespace PromptMatrixStudio.ViewModels
                 foreach (var draft in Current.Drafts) draft.PropertyChanged += DraftChanged;
             OnPropertyChanged(nameof(BatchScope));
             Message = SelectedPartner == null ? "キャラクター一覧でお客またはプレイヤーを登録してください。"
-                : Current == null ? "交流と行動・反応を選んでください。" : "追加指示・候補・採用内容を変更したら保存してください。";
+                : Current == null ? "交流と行動・反応を選んでください。" : "追加プロンプト・候補・パターン・採用文を変更したら保存してください。";
             OnPropertyChanged(nameof(Current));
             RefreshLegacyLines();
             CommandManager.InvalidateRequerySuggested();
@@ -193,9 +230,13 @@ namespace PromptMatrixStudio.ViewModels
         public Task GenerateAsync() => RunGenerationAsync(false);
         public Task GenerateBatchAsync() => RunGenerationAsync(true);
 
-        private async Task RunGenerationAsync(bool batch, BatchReferencePreview preview = null)
+        private async Task RunGenerationAsync(bool batch, BatchReferencePreview preview = null, Replacement replacement = null)
         {
-            if (preview == null && !(batch ? GenerateBatch : Generate).CanExecute(null)) return;
+            if (replacement != null)
+            {
+                if (generation != null || Current != replacement.Row) return;
+            }
+            else if (preview == null && !(batch ? GenerateBatch : Generate).CanExecute(null)) return;
             var model = owner.InteractionText.TextModel?.Trim();
             if (string.IsNullOrWhiteSpace(model))
             {
@@ -250,9 +291,16 @@ namespace PromptMatrixStudio.ViewModels
             ICommand retry = preview == null ? (batch ? GenerateBatch : Generate)
                 : new RelayCommand(() => ReviewPartnerBatch?.Invoke(preview.Replacing ? TextBatchMode.Resume : TextBatchMode.Missing),
                     () => ReviewPartnerBatch != null && generation == null && (preview.Replacing || GenerateBatch.CanExecute(null)));
+            if (replacement != null)
+            {
+                lastReplacement = replacement;
+                retry = new RelayCommand(async () => await RunGenerationAsync(false, replacement: replacement),
+                    () => generation == null && lastReplacement == replacement && Current == replacement.Row
+                        && replacement.Indices.Any(replacement.Pending));
+            }
             using var run = Report.Start(batch, () => SelectedPartner == partner && partner.PartnerRole == role &&
                 Current != null && (batch ? Current.InteractionId == interaction.Id : Current == target),
-                retry, retryLabel: preview == null ? null : "参考文と残りの対象を再確認");
+                retry, retryLabel: replacement != null ? "未反映の枠を再試行" : preview == null ? null : "参考文と残りの対象を再確認");
             var added = 0;
             var error = "";
             using var cancellation = new CancellationTokenSource();
@@ -268,7 +316,8 @@ namespace PromptMatrixStudio.ViewModels
                     {
                         cancellation.Token.ThrowIfCancellationRequested();
                         var index = Array.IndexOf(row.Drafts, slot);
-                        if (positions == null ? !string.IsNullOrWhiteSpace(slot.Text) : !positions.Contains(index)) continue;
+                        if (replacement != null ? !replacement.Pending(index)
+                            : positions == null ? !string.IsNullOrWhiteSpace(slot.Text) : !positions.Contains(index)) continue;
                         Message = $"{partner.Name} / {cell.Label} のセリフを生成中（追加 {added} 案）";
                         using var record = owner.ResponseHistory.Begin(
                             model, speaker + "のセリフ", partner.Name, $"{interaction.Name} / {cell.Label}", batch,
@@ -285,7 +334,8 @@ namespace PromptMatrixStudio.ViewModels
                                 record.Reject(new InvalidDataException("生成対象が変更されました。"));
                                 return;
                             }
-                            if (positions == null ? !string.IsNullOrWhiteSpace(slot.Text)
+                            if (replacement != null ? !replacement.Pending(index)
+                                : positions == null ? !string.IsNullOrWhiteSpace(slot.Text)
                                 : !preview.Unchanged(row.ActionId, row.ReactionId, index, slot.Text))
                             {
                                 record.Reject(new InvalidDataException("生成中に候補欄が入力されました。"));
@@ -303,6 +353,7 @@ namespace PromptMatrixStudio.ViewModels
                         }
 
                         var previous = slot.Text;
+                        if (replacement != null) replacement.Generated[index] = line;
                         slot.Text = line;
                         if (batch)
                         {
@@ -337,7 +388,7 @@ namespace PromptMatrixStudio.ViewModels
             var saveHint = batch ? "生成した案を保存しました。" : "候補を保存してください。";
             Message = $"追加 {added} 案。" + error + (added > 0 ? saveHint : "")
                 + (preview != null ? BatchReferencePreview.HeldSummary(new[] { preview })
-                    : error.Length > 0 ? "空欄は再生成できます。" : "");
+                    : replacement == null && error.Length > 0 ? "空欄は再生成できます。" : "");
         }
 
         private void Adopt(string[] lines)
@@ -364,7 +415,7 @@ namespace PromptMatrixStudio.ViewModels
                 if (!owner.TrySave()) { Message = owner.Message; return false; }
                 if (!owner.InteractionList.TrySave()) { Message = owner.InteractionList.Message; return false; }
                 SaveEntries();
-                Message = "全員の追加指示・セリフ候補・採用内容を保存しました。";
+                Message = "全員の追加プロンプト・候補・パターン・採用文を保存しました。";
                 return true;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -168,7 +168,7 @@
         <DataTemplate x:Key="TextGenerationSettings">
             <GroupBox Header="文章生成設定">
                 <StackPanel>
-                    <DockPanel Margin="0,0,0,6" Visibility="{Binding IsEmployee, Converter={StaticResource VisibleIf}}">
+                    <DockPanel Margin="0,0,0,6">
                         <TextBlock Text="API URL" VerticalAlignment="Center" Margin="0,0,8,0"/>
                         <TextBox Text="{Binding Settings.TextServer, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="ローカルLLMのAPI URL"
                                  AcceptsReturn="False" MinHeight="28" TextWrapping="NoWrap"/>
@@ -213,7 +213,7 @@
                         <Button Style="{StaticResource Primary}" Content="このセルの空欄を生成" Command="{Binding Generate}" CommandParameter="{Binding GenerateParameter}"/>
                         <local:ConfirmButton Content="このセルを再生成" Command="{Binding Regenerate}" IsEnabled="{Binding CanRegenerate}"
                                              Style="{StaticResource {x:Type Button}}" Prompt="このセルのセリフ3案を再生成しますか？ 手入力を含め、成功した枠だけが置き換わります。"/>
-                        <Button Content="再生成を戻す" Command="{Binding Settings.UndoCellRegeneration}" Visibility="{Binding IsEmployee, Converter={StaticResource VisibleIf}}"/>
+                        <Button Content="再生成を戻す" Command="{Binding UndoRegeneration}" Visibility="{Binding CanRegenerate, Converter={StaticResource VisibleIf}}"/>
                         <Button Content="生成を中断" Command="{Binding Stop}"/>
                     </WrapPanel>
                     <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TextBatchPanel}"/>
@@ -236,6 +236,10 @@
                     <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TextGenerationSettings}"/>
                     <ContentControl Content="{Binding Settings.EmployeeReport}" ContentTemplate="{DynamicResource GenerationReportTemplate}"
                                     Visibility="{Binding IsEmployee, Converter={StaticResource VisibleIf}}" Margin="8,0"/>
+                    <StackPanel Visibility="{Binding IsPartner, Converter={StaticResource VisibleIf}}">
+                        <ContentControl Content="{Binding Partner.Report}" ContentTemplate="{DynamicResource GenerationReportTemplate}" Margin="8,0"/>
+                        <TextBlock Text="{Binding Partner.DraftSummary}" FontWeight="SemiBold" Margin="8,4"/>
+                    </StackPanel>
                     <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TextDraftEditor}"/>
                 </StackPanel>
             </ScrollViewer>

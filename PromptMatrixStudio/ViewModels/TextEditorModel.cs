@@ -47,6 +47,10 @@ namespace PromptMatrixStudio.ViewModels
         private readonly NarrationEditor narration;
         private readonly ICommand employeeAdoption;
         internal MainWindowModel Owner { get; }
+        internal PartnerDialogue PartnerCell => variants as PartnerDialogue;
+        public PartnerDialogueModel Partner => partner;
+        public bool IsPartner => partner != null;
+        public ICommand UndoRegeneration => IsEmployee ? Settings.UndoCellRegeneration : partner?.UndoCellRegeneration;
         public bool IsEmployee => employee != null;
         public ImageGalleryModel Gallery => Owner.ImageGallery;
         public string AdoptLabel => IsEmployee ? "選択したセリフを採用" : "選択した文章を採用";
@@ -100,7 +104,7 @@ namespace PromptMatrixStudio.ViewModels
                 if (lines.Any(string.IsNullOrWhiteSpace)) return "空欄を選択から外してください。";
                 if (lines.Distinct().Count() != lines.Length) return "同じ文章が選択されています。";
                 if (lines.Length is not (1 or 3)) return "1案または3案を選択してください。";
-                if (!CanApply(lines)) return "従業員とセルを選び直してください。";
+                if (!CanApply(lines)) return "人物とセルを選び直してください。";
                 return "";
             }
         }
@@ -116,7 +120,10 @@ namespace PromptMatrixStudio.ViewModels
             partner = source as PartnerDialogueModel;
             narration = source as NarrationEditor;
             if (partner != null && partner == owner.PartnerDialogue)
+            {
                 variants = partner.Current;
+                Message = partner.Message;
+            }
             else if (narration != null && Settings.NarrationEditors.Contains(narration))
                 variants = narration.BeforeSpeech ? Settings.Current.BeforeSpeech : Settings.Current.AfterSpeech;
             else if (source == Settings)
@@ -211,7 +218,7 @@ namespace PromptMatrixStudio.ViewModels
         }
 
         // Employee adoption is owned by the image gallery, including release.
-        private bool CanApply(string[] lines) => variants != null ||
+        private bool CanApply(string[] lines) => partner != null ? PartnerCell == partner.Current : variants != null ||
             (employee == Settings.EmployeeCell && employeeAdoption?.CanExecute(lines) == true);
 
         private void Apply(string[] lines, bool release = false)

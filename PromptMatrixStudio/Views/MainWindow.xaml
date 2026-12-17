@@ -1,4 +1,5 @@
 <Window xmlns:views="clr-namespace:PromptMatrixStudio.Views"
+        xmlns:vm="clr-namespace:PromptMatrixStudio.ViewModels"
         x:Class="PromptMatrixStudio.Views.MainWindow"
         Style="{DynamicResource {x:Type Window}}"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -359,11 +360,11 @@
                     </Grid>
                 </DockPanel>
             </TabItem>
-            <TabItem x:Name="PartnerTab" Header="相手のセリフ" Selector.Selected="PartnerTabSelected">
-                <DockPanel Margin="16">
-                    <TextBlock DockPanel.Dock="Top" Text="お客・プレイヤーのセリフ" FontSize="20"/>
-                    <TextBlock DockPanel.Dock="Top" Text="従業員に共通のセリフです。交流と行動・反応の選択は交流Matrixと連動します。" Margin="0,6,0,14"/>
-                    <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,14" VerticalAlignment="Center">
+            <TabItem x:Name="PartnerTab" Header="客・プレイヤーのセリフ" Selector.Selected="PartnerTabSelected">
+                <DockPanel Margin="12">
+                    <TextBlock DockPanel.Dock="Top" Text="客・プレイヤーのセリフ" FontSize="20"/>
+                    <TextBlock DockPanel.Dock="Top" Text="全従業員に共通です。追加プロンプト・候補・パターン・採用文は相手とセルごとに管理し、「保存」で全員分を保存します。" Margin="0,4,0,6"/>
+                    <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6" VerticalAlignment="Center">
                         <TextBlock Text="相手" VerticalAlignment="Center"/>
                         <ComboBox x:Name="PartnerBox" ItemsSource="{Binding PartnerDialogue.Partners}" SelectedItem="{Binding PartnerDialogue.SelectedPartner}"
                                   IsSynchronizedWithCurrentItem="False" Width="220" Margin="8,0,24,0" AutomationProperties.Name="セリフを編集する相手">
@@ -394,104 +395,56 @@
                         <ComboBox ItemsSource="{Binding Matrix.Cells}" SelectedItem="{Binding Matrix.SelectedCell}" DisplayMemberPath="Label"
                                   Width="250" Margin="8,0,0,0" AutomationProperties.Name="相手の行動と反応"/>
                     </WrapPanel>
-                    <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
-                        <Button DockPanel.Dock="Right" Content="相手のセリフをすべて保存" Command="{Binding PartnerDialogue.Save}" Padding="16,7"/>
-                        <TextBlock Text="{Binding PartnerDialogue.Message}" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                    </DockPanel>
-                    <ScrollViewer VerticalScrollBarVisibility="Auto">
-                        <StackPanel DataContext="{Binding PartnerDialogue}">
-                            <GroupBox DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}"
-                                      Header="ローカルLLM（「従業員のセリフ」と設定を共有）" Padding="8" Margin="0,0,0,10">
-                                <StackPanel>
-                                    <WrapPanel VerticalAlignment="Center">
-                                        <TextBlock Text="API URL" VerticalAlignment="Center"/>
-                                        <TextBox Text="{Binding InteractionText.TextServer, UpdateSourceTrigger=PropertyChanged}" Width="240" Margin="8,0"/>
-                                        <Button Content="モデル一覧を取得" Command="{Binding InteractionText.RefreshTextModels}" Padding="8,4"/>
-                                        <ComboBox ItemsSource="{Binding InteractionText.TextModels}" SelectedItem="{Binding InteractionText.TextModel, Mode=TwoWay}"
-                                                  Width="220" Margin="8,0" AutomationProperties.Name="相手のセリフ生成モデル"/>
-                                        <Button Content="このセルの空欄を生成" Command="{Binding PartnerDialogue.Generate}" Padding="12,4"/>
-                                    </WrapPanel>
-                                    <TextBlock Text="{Binding InteractionText.ModelListMessage}" TextWrapping="Wrap"/>
-                                </StackPanel>
-                            </GroupBox>
-                            <StackPanel DataContext="{Binding Current}">
-                                <TextBlock Text="セリフへの追加指示（この相手・このセルのみ、任意）"/>
-                                <TextBox Text="{Binding TextInstruction, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap"
-                                         AcceptsReturn="True" MinHeight="44" Margin="0,4,0,8" AutomationProperties.Name="相手のセリフへの追加指示">
-                                    <TextBox.Style>
-                                        <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding}" Value="{x:Null}">
-                                                    <Setter Property="IsEnabled" Value="False"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBox.Style>
-                                </TextBox>
+                    <Expander x:Name="LegacyPartnerPanel" DockPanel.Dock="Top" DataContext="{Binding PartnerDialogue}" Header="従業員の旧文章からセリフをコピー" Margin="0,0,0,6">
+                        <ScrollViewer MaxHeight="185" VerticalScrollBarVisibility="Auto">
+                            <StackPanel Margin="12,8,0,0">
+                                <WrapPanel>
+                                    <TextBlock Text="コピー元の従業員" VerticalAlignment="Center"/>
+                                    <ComboBox ItemsSource="{Binding SourceEmployees}" SelectedItem="{Binding SourceEmployee}"
+                                              DisplayMemberPath="Name" Width="200" Margin="8,0,16,0" IsSynchronizedWithCurrentItem="False"
+                                              AutomationProperties.Name="コピー元の従業員"/>
+                                    <TextBlock Text="{Binding LegacyHint}" VerticalAlignment="Center"/>
+                                </WrapPanel>
+                                <ItemsControl ItemsSource="{Binding LegacyLines}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Margin="0,8,0,0">
+                                                <TextBlock Text="{Binding Source}" Width="100" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{Binding Role}" Width="100" VerticalAlignment="Center"/>
+                                                <Button DockPanel.Dock="Right" Content="候補にコピー" Padding="10,4" Margin="12,0,0,0"
+                                                        Command="{Binding DataContext.CopyLegacyLine, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                        CommandParameter="{Binding}"/>
+                                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
                             </StackPanel>
-                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReferencePanel}"/>
-                            <TextBlock Text="{Binding BatchScope}" TextWrapping="Wrap" Margin="0,4"/>
-                            <WrapPanel>
-                                <Button Content="参考文と対象を事前確認" Tag="Partner" Click="PreviewBatchReferences" IsEnabled="{Binding IsEnabled, ElementName=PartnerBatchButton}" Padding="10,5" Margin="0,0,8,0"/>
-                                <Button Content="全セル再生成・再開" Tag="Partner" Click="ReviewRegeneration" Padding="10,5" Margin="0,0,8,0"/>
-                                <Button Content="参考文なしで一括生成・再開（全空欄）" x:Name="PartnerBatchButton" Command="{Binding GenerateBatch}" Padding="12,5"/>
-                                <Button Content="生成を中断" Command="{Binding StopGeneration}" Padding="12,5" Margin="8,0"/>
-                                <TextBlock Text="一括生成は開始時と1案ごとに自動保存します。" VerticalAlignment="Center"/>
-                            </WrapPanel>
-                            <Expander x:Name="LegacyPartnerPanel" Header="従業員の旧文章からセリフをコピー" Margin="0,12,0,4">
-                                <StackPanel Margin="12,8,0,0">
-                                    <WrapPanel>
-                                        <TextBlock Text="コピー元の従業員" VerticalAlignment="Center"/>
-                                        <ComboBox ItemsSource="{Binding SourceEmployees}" SelectedItem="{Binding SourceEmployee}"
-                                                  DisplayMemberPath="Name" Width="200" Margin="8,0,16,0" IsSynchronizedWithCurrentItem="False"
-                                                  AutomationProperties.Name="コピー元の従業員"/>
-                                        <TextBlock Text="{Binding LegacyHint}" VerticalAlignment="Center"/>
-                                    </WrapPanel>
-                                    <ItemsControl ItemsSource="{Binding LegacyLines}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <DockPanel Margin="0,8,0,0">
-                                                    <TextBlock Text="{Binding Source}" Width="100" VerticalAlignment="Center"/>
-                                                    <TextBlock Text="{Binding Role}" Width="100" VerticalAlignment="Center"/>
-                                                    <Button DockPanel.Dock="Right" Content="候補にコピー" Padding="10,4" Margin="12,0,0,0"
-                                                            Command="{Binding DataContext.CopyLegacyLine, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                                            CommandParameter="{Binding}"/>
-                                                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                                                </DockPanel>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </StackPanel>
-                            </Expander>
-                            <ContentControl Content="{Binding Report}" ContentTemplate="{StaticResource GenerationReportTemplate}"/>
-                            <TextBlock Text="{Binding DraftSummary}" FontSize="16" Margin="0,8"/>
-                            <ItemsControl AlternationCount="3" ItemsSource="{Binding Current.Drafts}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <DockPanel Margin="0,0,0,10">
-                                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource DraftLabel}"/>
-                                            <Button DockPanel.Dock="Right" Content="この1案を採用" Padding="12,6" Margin="12,0,0,0" VerticalAlignment="Center"
-                                                    Command="{Binding DataContext.AdoptOne, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"/>
-                                            <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="72" Padding="6" AutomationProperties.Name="相手のセリフ候補"/>
-                                        </DockPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <StackPanel Orientation="Horizontal">
-                                <Button Content="3案まとめて採用" Command="{Binding AdoptThree}" Padding="12,6"/>
-                                <Button Content="採用を解除" Command="{Binding ClearAdoption}" Padding="12,6" Margin="10,0,0,0"/>
-                            </StackPanel>
-                            <TextBlock Text="採用済みのセリフ" FontSize="16" Margin="0,20,0,6"/>
-                            <TextBlock Text="候補を編集しても採用済みの文章は変わりません。再度採用すると置き換わります。" TextWrapping="Wrap"/>
-                            <ItemsControl ItemsSource="{Binding Current.Adopted}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,10,0,0"/>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </ScrollViewer>
+                        </ScrollViewer>
+                    </Expander>
+                    <Grid>
+                        <TextBlock Text="{Binding PartnerDialogue.Message}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   TextWrapping="Wrap">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding PartnerEditor}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <ContentControl x:Name="PartnerEditorHost" Content="{Binding PartnerEditor}"
+                                        HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                            <ContentControl.Resources>
+                                <DataTemplate DataType="{x:Type vm:TextEditorModel}">
+                                    <views:TextEditor/>
+                                </DataTemplate>
+                            </ContentControl.Resources>
+                        </ContentControl>
+                    </Grid>
                 </DockPanel>
             </TabItem>
             <TabItem x:Name="NarrationTab" Header="発言前の描写・発言後の描写" Selector.Selected="NarrationTabSelected">

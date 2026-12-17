@@ -20,6 +20,7 @@ namespace PromptMatrixStudio.ViewModels
         public ImageGenerationModel ImageGeneration { get; }
         public ThemeSettingsModel Settings { get; }
         public ResponseHistoryModel ResponseHistory { get; }
+        public TextEditorModel PartnerEditor { get; private set; }
         public TextEditorModel EmployeeEditor { get; private set; }
         public InteractionTextModel InteractionText { get; }
         public IReadOnlyList<KeyValuePair<string, string>> CharacterTypes { get; } =
@@ -87,6 +88,14 @@ namespace PromptMatrixStudio.ViewModels
                 OnPropertyChanged(nameof(EmployeeEditor));
             };
             PartnerDialogue = new PartnerDialogueModel(this, Path.Combine(Path.GetDirectoryName(storagePath), "partner-dialogues.json"));
+            PartnerDialogue.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName != nameof(PartnerDialogueModel.Current)) return;
+                if (PartnerEditor?.PartnerCell == PartnerDialogue.Current) return;
+                PartnerEditor = PartnerDialogue.Current == null ? null :
+                    new TextEditorModel(this, PartnerDialogue, regenerate: PartnerDialogue.RegenerateCell);
+                OnPropertyChanged(nameof(PartnerEditor));
+            };
             DataExport = new DataExportModel(this, Path.Combine(Path.GetDirectoryName(storagePath), "generated"));
             try
             {

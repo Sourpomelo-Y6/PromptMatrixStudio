@@ -47,7 +47,8 @@ function Test-ReportLink($tab,$report,$index,$summary) {
         $panel.UpdateLayout()
         $dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::ApplicationIdle)
         Assert (Find-TextLabel $panel $summary) "Live count in $tab"
-        foreach ($label in '第1案','第2案','第3案','入力済み','未生成') {
+        $numbers = if ($tab -eq 'PartnerTab') { '候補 1','候補 2','候補 3' } else { '第1案','第2案','第3案' }
+        foreach ($label in ($numbers + @('入力済み','未生成'))) {
             Assert (Find-TextLabel $panel $label) "$tab shows $label"
         }
         $list = Find-ReportList $panel $report
@@ -338,6 +339,20 @@ try {
     Assert ($vm.ResponseHistory.Items.GetItemAt(0).Kind -eq 'お客のセリフ') 'Customer history'
     Assert (($row.Drafts.Text -join ',') -eq 'manual,second,third' -and $row.Adopted[0] -eq 'adopted') 'Fill only empty partner slots'
     Assert (!$partners.Generate.CanExecute($null)) 'Full partner cell'
+    $task = $partners.RegenerateCellAsync()
+    Send-PartnerLine 'お客' 'first-new' 'manual'
+    Send-PartnerLine 'お客' 'adopted' 'first-new'
+    Send-PartnerLine 'お客' 'third-new' 'first-new'
+    Wait-ResponseTask $task
+    Assert (($row.Drafts.Text -join ',') -eq 'first-new,second,third-new') 'Keep failed partner slot'
+    $partners.Report.Retry.Execute($null)
+    Send-PartnerLine 'お客' 'second-new' 'first-new'
+    Wait-Report $partners.Report
+    Assert (($row.Drafts.Text -join ',') -eq 'first-new,second-new,third-new') 'Retry failed partner slot'
+    $row.Drafts[0].Text='manual edit'
+    $partners.UndoCellRegeneration.Execute($null)
+    Assert (($row.Drafts.Text -join ',') -eq 'manual edit,second,third' -and $row.Adopted[0] -eq 'adopted') 'Undo protects edits and adoption'
+    $row.Drafts[0].Text='manual'
     $partner = $partners.Partners[1]
     $partners.SelectedPartner = $partner
     Assert (!$partners.Report.Rows.Count -and !$partners.Report.Retry.CanExecute($null)) 'Hide customer report for player'

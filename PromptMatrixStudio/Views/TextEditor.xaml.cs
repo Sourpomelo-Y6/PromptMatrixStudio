@@ -10,8 +10,8 @@ namespace PromptMatrixStudio.Views
 
         protected override void OnClick()
         {
-            if (DataContext is TextEditorModel { IsEmployee: true } &&
-                MessageBox.Show(Window.GetWindow(this), Prompt, "従業員のセリフ",
+            if (DataContext is TextEditorModel editor && (editor.IsEmployee || editor.IsPartner && Command == editor.Regenerate) &&
+                MessageBox.Show(Window.GetWindow(this), Prompt, editor.IsEmployee ? "従業員のセリフ" : "客・プレイヤーのセリフ",
                     MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             base.OnClick();
         }
