@@ -26,22 +26,24 @@ namespace PromptMatrixGame
             Caption(Area(bar, "Seat", .01f, .1f, .20f, .8f), serviceMode ? "01番席　接客中" : "単独交流", 24, Paper, true);
             Caption(Area(bar, "Pair", .23f, .1f, .25f, .8f), ExchangePair, 24, Paper, true);
             Caption(Area(bar, "Interaction", .51f, .1f, .31f, .8f), session.Interaction.name, 24, Paper, true);
-            Caption(Area(bar, "Turn", .85f, .1f, .14f, .8f), session.IsNormalPlay ? VisitTurns : $"{session.TurnCount}/1 手", 24, Paper, true);
+            Caption(Area(bar, "Turn", .85f, .1f, .14f, .8f), session.IsRuleV2 ? $"{session.TurnCount} / {NormalPlayRulesV2.TurnLimit} 手" : session.IsNormalPlay ? VisitTurns : $"{session.TurnCount}/1 手", 24, Paper, true);
             foreach (float x in new[] { .22f, .495f, .835f })
                 Fill(Area(bar, "Divider", x, .22f, .0015f, .56f), Brass);
 
             Fill(Area(root, "Trim", 0, .073f, 1, .836f), Brass);
-            var scene = Area(root, "Scene", .005f, .08f, .71f, .614f);
+            float left = session.IsRuleV2 ? .635f : .71f;
+            var scene = Area(root, "Scene", .005f, .08f, left, .614f);
             RenderSceneArt(scene);
-            var controls = Area(root, "Controls", .72f, .08f, .276f, .822f);
-            RenderIndividualControls(controls);
-            RenderConversation(Area(root, "Message", .005f, .697f, .71f, .205f), controls);
+            var controls = Area(root, "Controls", left + .01f, .08f, .986f - left, .822f);
+            if (session.IsRuleV2) RenderRule2(controls);
+            else RenderIndividualControls(controls);
+            RenderConversation(Area(root, "Message", .005f, .697f, left, .205f), controls);
 
             var back = Area(root, "Return", .025f, .919f, .18f, .07f);
             if (serviceMode) Sign(back, "店内へ戻る", Paper, () => viewingStore = true);
             else Sign(back, "参加者を選び直す", Paper, session.ChooseParticipants);
             var status = !serviceMode ? session.Message : service.SaveError ?? (session.Independent ? "自動保存済み" : "精算・取消時に自動保存");
-            Caption(Area(root, "Save", .215f, .913f, .565f, .082f), status, 18, Paper);
+            Caption(Area(root, "Save", .215f, .913f, .565f, .082f), session.IsRuleV2 ? "ルール版2　｜　" + status : status, 18, Paper);
             Sign(Area(root, "History", .795f, .919f, .18f, .07f), "交流履歴", Paper, OpenHistory, refresh: false);
         }
 

@@ -22,7 +22,7 @@ namespace PromptMatrixGame.Rules
             var missing = NormalPlayRulesV2.Actions.Except(actions.Select(a => a.Id)).ToArray();
             return $"ルール版2　利用可能な行動 {actions.Length}/4　" + string.Join("、", actions.Select(a => a.Name))
                 + (missing.Length == 0 ? "" : "　未収録：" + string.Join("、", missing))
-                + "　現在は素材と行動の確認のみ対応しています。";
+                + "　体力8・最大5手（特殊未対応）";
         }
     }
 }

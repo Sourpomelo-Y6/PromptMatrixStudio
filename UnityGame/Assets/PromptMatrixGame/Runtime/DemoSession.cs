@@ -13,6 +13,9 @@ namespace PromptMatrixGame
         private Package package;
         private string directory;
         private NormalPlaySession normalSession;
+        internal NormalPlaySessionV2 Rule2 { get; private set; }
+        private readonly List<Texture2D> rule2Images = new List<Texture2D>();
+        internal Texture2D Rule2Image(int index) => rule2Images[index];
         // Capture the resolved independent tracks on successful turns, including save replay.
         private readonly List<Variant> historyVariants = new List<Variant>();
         internal Variant HistoryVariant(int index) => historyVariants[index];
@@ -62,17 +65,29 @@ namespace PromptMatrixGame
         }
         public bool CanFinish => IsNormalPlay ? State == PlayState.Playing : State == PlayState.Result;
         public bool CanContinue => IsNormalPlay && State == PlayState.Result;
-        public int RemainingStamina => normalSession?.Stamina ?? 0;
-        internal bool NormalPlayMatches => normalSession.Matches;
+        public int RemainingStamina => Rule2?.State.Stamina ?? normalSession?.Stamina ?? 0;
+        internal bool NormalPlayMatches => Rule2?.State.Matches ?? normalSession.Matches;
         internal IReadOnlyList<NormalPlayTurn> NormalPlayHistory => normalSession.History;
-        internal uint NormalPlaySeed => normalSession.Seed;
+        internal uint NormalPlaySeed => Rule2?.State.Seed ?? normalSession.Seed;
         public NormalPlayEnd End => normalSession?.End ?? NormalPlayEnd.None;
-        public string EndReason => End == NormalPlayEnd.Stamina ? "体力切れ"
+        public string EndReason => Rule2 != null ? Rule2.State.End switch
+        {
+            NormalPlayEndV2.Stamina => "体力切れ",
+            NormalPlayEndV2.TurnLimit => "手数上限",
+            NormalPlayEndV2.Refusal => "拒否による中断",
+            NormalPlayEndV2.Burden => "負担度上限",
+            NormalPlayEndV2.Down => "ダウン",
+            NormalPlayEndV2.Manual => "手動終了",
+            NormalPlayEndV2.Cancelled => "0手で取消",
+            _ => ""
+        } : End == NormalPlayEnd.Stamina ? "体力切れ"
             : End == NormalPlayEnd.TurnLimit ? "手数上限" : End == NormalPlayEnd.Manual ? "手動終了" : "";
-        public string[] HistorySummary => normalSession?.History.Select(turn =>
+        public string[] HistorySummary => Rule2 != null ? Rule2.History.Select(t =>
+            $"{t.After.Turns}. {ActionLabel(t.ActionId)} → {ReactionLabel(t.ReactionId)}（残り体力 {t.After.Stamina}）").ToArray()
+            : normalSession?.History.Select(turn =>
             $"{turn.Number}. {ActionLabel(turn.ActionId)} → {ReactionLabel(turn.Draw.ReactionId)}（残り体力 {turn.Stamina}）").ToArray()
             ?? Array.Empty<string>();
-        public bool CanStart => !IsRuleV2 && HasPackage && State == PlayState.Selection && Employees.Contains(Employee) && Customers.Contains(Customer) && Interactions.Contains(Interaction) && AvailableActions.Length > 0;
+        public bool CanStart => HasPackage && State == PlayState.Selection && Employees.Contains(Employee) && Customers.Contains(Customer) && Interactions.Contains(Interaction) && AvailableActions.Length > 0;
         public string SelectionStatus => !HasPackage ? "パッケージ未読込"
             : Employees.Length == 0 ? "従業員が不足しています。"
             : Customers.Length == 0 ? IsFullInteraction ? "客、またはプレイヤーを登録して再出力してください。" : "客、またはプレイヤーが不足しています。"
@@ -122,7 +137,7 @@ namespace PromptMatrixGame
             Interactions = loaded.interaction_types;
             Employee = Employees.FirstOrDefault(c => recordedEmployees.Contains(c.character_id)) ?? Employees.FirstOrDefault();
             Customer = Customers.FirstOrDefault(); Interaction = Interactions.FirstOrDefault();
-            Message = IsRuleV2 ? "版4パッケージ（ルール版2）を読み込みました。プレイは未対応です。"
+            Message = IsRuleV2 ? "版4パッケージ（ルール版2）を読み込みました。単独交流のみ対応します。"
                 : IsFullInteraction ? $"版{package.schema_version}パッケージを読み込みました。通常交流はルール版1を使用します。"
                 : IsNormalPlay ? "通常交流パッケージを読み込みました。" : "1セル部分パッケージを読み込みました。";
         }
@@ -179,7 +194,10 @@ namespace PromptMatrixGame
             ClearResult();
             try
             {
-                if (IsNormalPlay)
+                if (IsRuleV2)
+                    Rule2 = NormalPlayPackage.StartV2(package, directory, Employee.character_id, Customer.character_id,
+                        Interaction.interaction_type_id, normalPlaySeed, image => decodedImage = image, variant => ResultVariant = variant);
+                else if (IsNormalPlay)
                     normalSession = NormalPlayPackage.Start(package, directory, Employee.character_id, Customer.character_id,
                         Interaction.interaction_type_id, seed: normalPlaySeed, receiveImage: image => decodedImage = image,
                         receiveVariant: variant => ResultVariant = variant);
@@ -199,20 +217,35 @@ namespace PromptMatrixGame
             ?? (id == NormalPlayRules.Normal ? "通常" : "戸惑い");
         private bool PlayNormal(string action)
         {
+            if (Rule2 != null)
+            {
+                if (!Rule2.TryPlay(action, TurnCount, out var step, out var block, out var failure))
+                {
+                    Message = failure == null ? "この行動は選べません。" : "素材を確認して再試行してください。" + failure;
+                    return false;
+                }
+                rule2Images.Add(decodedImage);
+                return CommitResult(action, step.ReactionId, step.Asset.ImagePath, step.After.Turns);
+            }
             if (!normalSession.TryPlay(action, TurnCount, out var turn, out var error))
             {
                 Message = Employee.name + "／" + Interaction.name + "／" + error + " 行動回数は進めていません。";
                 return false;
             }
             PackageReader.ReleaseImage(Image);
+            return CommitResult(action, turn.Draw.ReactionId, turn.Asset.ImagePath, turn.Number);
+        }
+
+        private bool CommitResult(string action, string reaction, string path, int number)
+        {
             Image = decodedImage;
             decodedImage = null;
-            ResultCell = FindCell(action, turn.Draw.ReactionId);
-            ResultImagePath = turn.Asset.ImagePath;
+            ResultCell = FindCell(action, reaction);
+            ResultImagePath = path;
             historyVariants.Add(ResultVariant);
             ActionName = ActionLabel(action);
-            ReactionName = ReactionLabel(turn.Draw.ReactionId);
-            TurnCount = turn.Number;
+            ReactionName = ReactionLabel(reaction);
+            TurnCount = number;
             State = PlayState.Result;
             Message = "通常交流の結果を表示しています。";
             return true;
@@ -220,13 +253,15 @@ namespace PromptMatrixGame
         public bool AdvanceResult()
         {
             if (!CanContinue) return false;
-            State = End == NormalPlayEnd.None ? PlayState.Playing : PlayState.Finished;
+            bool active = Rule2 != null ? Rule2.State.End == NormalPlayEndV2.None : End == NormalPlayEnd.None;
+            State = active ? PlayState.Playing : PlayState.Finished;
             Message = State == PlayState.Playing ? "次の行動を選んでください。" : "交流を終了しました。";
             return true;
         }
         public bool Finish()
         {
-            if (!CanFinish || (IsNormalPlay && !normalSession.TryEnd(TurnCount))) return false;
+            if (!CanFinish) return false;
+            if (Rule2 != null ? !Rule2.TryEnd(TurnCount) : IsNormalPlay && !normalSession.TryEnd(TurnCount)) return false;
             State = PlayState.Finished;
             Message = IsNormalPlay ? "交流を終了しました。" : "1回の交流を終了しました。";
             return true;
@@ -238,7 +273,11 @@ namespace PromptMatrixGame
             normalSession = null;
             historyVariants.Clear();
             PackageReader.ReleaseImage(decodedImage); decodedImage = null;
-            PackageReader.ReleaseImage(Image); Image = null; ResultImagePath = null; ResultCell = null; ResultVariant = null; ActionName = null; ReactionName = null; TurnCount = 0;
+            if (Rule2 == null) PackageReader.ReleaseImage(Image);
+            foreach (var texture in rule2Images) PackageReader.ReleaseImage(texture);
+            rule2Images.Clear();
+            Rule2 = null;
+            Image = null; ResultImagePath = null; ResultCell = null; ResultVariant = null; ActionName = null; ReactionName = null; TurnCount = 0;
         }
         public void Dispose() { ClearResult(); }
     }

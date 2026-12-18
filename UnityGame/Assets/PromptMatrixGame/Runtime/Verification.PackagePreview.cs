@@ -47,7 +47,13 @@ namespace PromptMatrixGame
                     Check(demo.AvailableActions.Select(a => a.id).OrderBy(id => id).SequenceEqual(expected.OrderBy(id => id))
                         && demo.SelectionStatus.Contains("ルール版2"), "Rule 2 actions " + folder);
                 }
-                Check(!demo.SupportsService && !demo.CanStart && !demo.Start(), "Rule 2 cannot enter legacy play");
+                Check(!demo.SupportsService, "Rule 2 cannot enter service");
+                if (folder == "v2-empty") Check(!demo.CanStart && !demo.Start(), "Missing partner");
+                else
+                {
+                    Check(demo.CanStart && demo.Start() && demo.RemainingStamina == 8, "Rule 2 start");
+                    Check(demo.Finish() && demo.Rule2.State.End == Rules.NormalPlayEndV2.Cancelled, "Zero turn");
+                }
             }
             Check(demo.Load(Manifest("v4-zero")) && !demo.IsRuleV2 && demo.CanStart && demo.SupportsService
                 && demo.AvailableActions.Length == 2, "Version 4 zero means rule 1");

@@ -29,6 +29,11 @@ namespace PromptMatrixGame
                     session.Image, session.ResultVariant);
                 return;
             }
+            if (session.IsRuleV2)
+            {
+                Rule2History(root);
+                return;
+            }
             var turns = session.NormalPlayHistory;
             if (turns.Count == 0)
             {
@@ -76,7 +81,7 @@ namespace PromptMatrixGame
             ShowHistoryDetail($"{turn.Number}手目　{HistoryTitle(turn)}", historyImages[index], session.HistoryVariant(index));
         }
 
-        private void ShowHistoryDetail(string titleText, Texture2D image, Variant variant)
+        private void ShowHistoryDetail(string titleText, Texture2D image, Variant variant, string changes = null)
         {
             if (historyDetail != null)
             {
@@ -90,7 +95,9 @@ namespace PromptMatrixGame
             Rim(panel, Brass);
             Caption(Area(panel, "Title", .015f, .006f, .97f, .072f),
                 titleText, 26, Pine, true);
-            HistoryArt(Area(panel, "Scene", .009f, .085f, .982f, .57f), image);
+            HistoryArt(Area(panel, "Scene", .009f, .085f, .982f, changes == null ? .57f : .48f), image);
+            if (changes != null)
+                Caption(Area(panel, "Stats", .03f, .57f, .94f, .104f), changes, 19, Pine, true);
             var viewport = Area(panel, "Viewport", .035f, .68f, .93f, .295f);
             var content = ConversationContent(panel, viewport);
             foreach (var page in ConversationPages(session, variant))

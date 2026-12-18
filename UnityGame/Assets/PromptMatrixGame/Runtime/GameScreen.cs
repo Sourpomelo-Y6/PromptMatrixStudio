@@ -10,7 +10,7 @@ namespace PromptMatrixGame
 {
     public sealed partial class GameScreen : MonoBehaviour
     {
-        private readonly DemoSession standalone = new DemoSession();
+        private DemoSession standalone = new DemoSession();
         private DemoSession session => serviceMode ? service.Session : standalone;
         private Font font;
         private InputField manifest;
@@ -28,6 +28,15 @@ namespace PromptMatrixGame
             font = Font.CreateDynamicFontFromOSFont(new[] { "Yu Gothic", "Meiryo", "Noto Sans CJK JP" }, 18);
             BuildScreen();
             var args = Environment.GetCommandLineArgs();
+            var rule2Test = Argument(args, "--verify-rule2");
+            if (!string.IsNullOrWhiteSpace(rule2Test))
+            {
+                if (!Debug.isDebugBuild) { Application.Quit(1); yield break; }
+                yield return null;
+                try { VerifyRule2Screen(PackageReader.Resolve(rule2Test)); Application.Quit(0); }
+                catch (Exception ex) { Debug.LogException(ex); Application.Quit(1); }
+                yield break;
+            }
             manifest.text = Argument(args, "--manifest");
             if (!string.IsNullOrWhiteSpace(manifest.text)) LoadPackage();
             var report = Argument(args, "--verify-report");
@@ -296,7 +305,7 @@ namespace PromptMatrixGame
             title.text = "PromptMatrixGame　単独交流";
             loadedPath.text = session.ManifestPath ?? "manifest.jsonのパスを入力して読込してください。";
             notice.text = !session.HasPackage ? "版1は固定反応、版2～4は通常交流に対応します。"
-                : session.IsRuleV2 ? "版4　ルール版2　行動確認のみ（単独交流・1席営業は未対応）"
+                : session.IsRuleV2 ? "版4　ルール版2　単独交流・最大5手"
                 : session.IsFullInteraction ? (session.Independent ? "版4" : "版3") + "の通常交流　最大3ターン"
                 : session.IsNormalPlay ? "通常交流　最大3ターン" : "検証用　収録セルの固定反応を1回再生";
             if (serviceMode)
@@ -336,7 +345,7 @@ namespace PromptMatrixGame
                 if (serviceLoadError != null) RowText(choices, serviceLoadError);
             }
             RowText(result, "参加者選択", 24);
-            RowText(result, session.IsRuleV2 ? "参加者と交流を選ぶと、対応する行動を確認できます。" : "参加者と交流を選び、開始を押してください。");
+            RowText(result, session.IsRuleV2 ? "参加者と交流を選んで開始してください。1席営業はルール版1で利用できます。" : "参加者と交流を選び、開始を押してください。");
             RowText(result, session.Message);
         }
 

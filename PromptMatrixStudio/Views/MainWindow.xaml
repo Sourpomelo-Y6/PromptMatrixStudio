@@ -799,7 +799,7 @@
                         <TextBlock Text="オフは従来の版3です。版4は画像と従業員のセリフが必須です。任意の文章は採用分のみ収録します。版4はWPFの収録素材の確認とデモプレイで利用できます。" TextWrapping="Wrap" Margin="0,6,0,0"/>
                         <CheckBox x:Name="RuleVersion2Export" Margin="0,8,0,0" Content="通常交流ルール版2を指定する（版4の全セル・全件出力のみ）"
                                   IsEnabled="{Binding DataExport.UseIndependentText}" IsChecked="{Binding DataExport.UseRuleVersion2, Mode=TwoWay}"/>
-                        <TextBlock Text="オフはルール版1です。ルール版2はWPFのデモプレイで遊べます。Unityは素材・行動の確認まで対応します。" TextWrapping="Wrap"/>
+                        <TextBlock Text="オフはルール版1です。ルール版2はWPFのデモプレイとUnityの単独交流で遊べます。1席営業ではオフにしてください。" TextWrapping="Wrap"/>
                         <TextBlock Text="この交流の全セル出力" FontSize="18" Margin="0,20,0,8"/>
                         <WrapPanel>
                             <Button Content="全有効セルを検査" Command="{Binding DataExport.CheckInteraction}" Padding="12,6" Margin="0,0,8,0"/>
