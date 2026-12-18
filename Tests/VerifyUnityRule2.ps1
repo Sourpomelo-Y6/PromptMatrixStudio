@@ -1,5 +1,5 @@
 #requires -Version 7.0
-param([ValidateSet('1600x900','1280x720','1024x768','1400x900','1920x1080')][string]$Size='1600x900')
+param([ValidateSet('1600x900','1280x720','1024x768','1400x900','1920x1080')][string]$Size='1600x900', [switch]$CompareWpf)
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot -Parent
 $root=Join-Path $repo ('TestResults/UnityRule2-'+[guid]::NewGuid().ToString('N'))
@@ -44,6 +44,7 @@ foreach ($scene in $data.scenes) {
 }
 $data | ConvertTo-Json -Depth 20 | Set-Content $manifest
 $width,$height=$Size.Split('x')
+if ($CompareWpf) { & (Join-Path $PSScriptRoot 'CompareRule2Visits.ps1') -Root $root }
 $log=Join-Path $root 'player.log'
 Write-Output "Unity rule 2 verification: $root"
 $process=Start-Process -FilePath $exe -WindowStyle Hidden -PassThru -ArgumentList @(
@@ -53,6 +54,7 @@ if (!$process.WaitForExit(90000)) { Stop-Process -Id $process.Id; throw "Timeout
 if ($process.ExitCode -ne 0 -or !(Select-String -Path $log -SimpleMatch 'PROMPT_MATRIX_RULE2_SCREEN_OK')) {
     throw "Unity verification failed: $log"
 }
+if ($CompareWpf) { & (Join-Path $PSScriptRoot 'CompareRule2Visits.ps1') -Root $root -CheckPlayer }
 Add-Type -AssemblyName System.Drawing
 foreach ($name in 'choice','result','recovery','history','finished','replay') {
     $image=[Drawing.Bitmap]::new((Join-Path $root "$name.png"))

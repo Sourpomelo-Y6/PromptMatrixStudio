@@ -137,7 +137,36 @@ namespace PromptMatrixGame
             foreach (var action in new[] { D, M, M, M, I })
                 Require(retry.Play(action) && retry.AdvanceResult(), "Retry sequence");
             Require(retry.Rule2.State.End == NormalPlayEndV2.Refusal, "Second refusal");
+            if (File.Exists(Path.Combine(root, "routes.tsv"))) RecordRule2Visits(root);
             Debug.Log("PROMPT_MATRIX_RULE2_SCREEN_OK");
+        }
+
+        // Debug fixture only. Drive the actual package and session, independently of WPF's trace.
+        private static void RecordRule2Visits(string root)
+        {
+            using var output = File.CreateText(Path.Combine(root, "unity.tsv"));
+            foreach (var line in File.ReadLines(Path.Combine(root, "routes.tsv")))
+            {
+                var route = line.Split('\t');
+                var folder = route[0] == "matched" ? "matched" : "unmatched";
+                using var visit = new DemoSession(uint.Parse(route[1]));
+                if (!visit.Load(Path.Combine(root, folder, "manifest.json")) || !visit.Start() ||
+                    visit.NormalPlayMatches != (folder == "matched") || visit.SupportsService)
+                    throw new InvalidOperationException(line + " / " + visit.Message);
+                foreach (string action in route.Skip(2))
+                {
+                    if (!visit.Play(action)) throw new InvalidOperationException(line + " / " + visit.Message);
+                    var t = visit.Rule2.History.Last();
+                    var s = t.After;
+                    output.WriteLine(string.Join("\t", folder, route[1], s.Turns, t.ActionId, t.ReactionId,
+                        t.Before.Seed, t.Roll, s.Seed, s.Stamina, s.Intimacy, s.Excitement, s.Burden,
+                        t.StaminaDelta, t.IntimacyDelta, t.ExcitementDelta, t.BurdenDelta,
+                        s.RecoveryOnly, s.RecoveryUsed, s.End, t.Asset.CandidateId, t.Asset.Dialogue,
+                        string.Join("|", visit.ResultLines.Select(x => x.Text))));
+                    if (!visit.AdvanceResult()) throw new InvalidOperationException("Advance " + line);
+                }
+                if (visit.State != PlayState.Finished) throw new InvalidOperationException("Incomplete " + line);
+            }
         }
     }
 }

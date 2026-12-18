@@ -49,4 +49,4 @@ pwsh -NoProfile -Sta -File Tests/VerifyUnityRule2.ps1 -Size 1600x900
 
 - TestResults内に模擬パッケージを作成し、実際のUnityボタンのイベントで進めて各解像度6枚を保存する。制作サンプルは [MossThreeReactions](MaterialComparison/MossThreeReactions/manifest.json) と [NormalPlay](MaterialComparison/NormalPlay/scenes.json) から取得。未収録の組み合わせには他のセルの画像や検証用の文章を当てた。実データの補完機能ではない。
 - 撮影用seed 0では「激しく動かす→相手に合わせる→激しく動かす→相手に合わせる→相手に合わせる」。seed 1077では「素直に動かす→激しく動かす」で限定回復を確認し、制限中の入力拒否、回復後のフェイント、手動終了を検証した。セッション単体でも残体力不足、5手目の体力切れ優先、再拒否終了を確認した。
-- 1024×768、1280×720、1400×900、1600×900、1920×1080で撮影を確認。例として[1024×768の履歴](Stage7EImages/Unity/history-1024x768.png)では5手すべてが収まる。物理マウスによる操作と[第7-E-7の総合回帰](STAGE_7E_PLAN.md)は別途確認する。
+- 1024×768、1280×720、1400×900、1600×900、1920×1080で撮影を確認。例として[1024×768の履歴](Stage7EImages/Unity/history-1024x768.png)では5手すべてが収まる。[第7-E-7の総合回帰検証](STAGE_7E_VERIFICATION.md)ではWPFと全74手を照合した。物理マウスによる操作は未検証。

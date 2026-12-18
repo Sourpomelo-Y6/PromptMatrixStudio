@@ -133,6 +133,13 @@ foreach ($n in 19,20) {
     $s=New-Boundary $n 8 2 $match $match
     Require-Rule ([NormalPlayRulesV2]::DiminishingMatch($s) -eq ($n -eq 19)) 'diminishing'
 }
+foreach ($n in 99,100) {
+    $s=Get-After (New-Boundary ($n-5)) $direct 'normal'
+    Require-Rule ($s.Burden -eq $n -and ($s.End -eq 'Burden') -eq ($n -eq 100)) "burden end $n"
+}
+$afterConfusion=New-Boundary 0 3 2 $match $match 'confused'
+Require-Rule (([NormalPlayRulesV2]::Weights($afterConfusion,$match) -join ',') -eq '55,40,5,4,1,0' -and
+    [NormalPlayRulesV2]::FeintStatus($afterConfusion) -eq 'Blocked') 'after confusion'
 foreach ($n in 39,40,69,70) {
     $s=New-Boundary $n 3 2 $direct $direct
     $w=[NormalPlayRulesV2]::Weights($s,$feint)
@@ -176,15 +183,21 @@ foreach ($matched in $false,$true) {
         $order=''
         for ($i=0;$i -lt 5;$i++) { $order+='DMIF'[($code -shr (2*$i)) -band 3] }
         $steps=$trial.Play($order,1077)
-        $s=[NormalPlayRulesV2]::Start($matched,1077)
+        $pref=if ($matched) {'A'} else {'B'}
+        $game=[NormalPlaySessionV2]::new([string[]]@('A'),[string[]]@($pref),$actions,$hasCell,$loader,1077)
+        $s=$game.State
+        $visits=@{}
         $used=$false; $limited=$false
         for ($i=0;$i -lt 5;$i++) {
             $action=$ids[[string]$order[$i]]
-            $block=[NormalPlayRulesV2]::Check($s,$action)
-            if ($limited -and $action -ne $match) { Require-Rule ($block -eq 'RecoveryOnly') $order; break }
-            if ($i -ge $steps.Count) { Require-Rule ($block -eq 'Stamina') $order; break }
+            if ($limited -and $action -ne $match) { Invoke-Move $game $action RecoveryOnly; break }
+            if ($i -ge $steps.Count) { Invoke-Move $game $action Stamina; break }
             $e=$steps[$i]; $v=$e.After
-            $t=[NormalPlayRulesV2]::Preview($s,$action)
+            $t=Invoke-Move $game $action
+            $key="$action/$($e.Reaction)"
+            $visit=[int]$visits[$key]
+            Require-Rule ($t.Asset.CandidateId -ceq "$key/$visit") "candidate $matched $order $i"
+            $visits[$key]=$visit+1
             $limited=$e.Reaction -eq 'refuse' -and !$used -and $v.Burden -lt 40
             $used=$used -or $limited
             $end=[Trial7D.ScoreTrial]::Reason($e,!$limited,5)
@@ -196,7 +209,10 @@ foreach ($matched in $false,$true) {
                 $t.StaminaDelta -eq $v.Stamina-$s.Stamina -and $t.IntimacyDelta -eq $v.Intimacy-$s.Intimacy -and
                 $t.ExcitementDelta -eq $v.Excitement-$s.Excitement -and $t.BurdenDelta -eq $v.Burden-$s.Burden) "$matched $order step $i"
             $s=$next
-            if ($end -ne 'None') { break }
+            if ($end -ne 'None') {
+                for ($j=$i+1;$j -lt 5;$j++) { Invoke-Move $game $ids[[string]$order[$j]] Ended }
+                break
+            }
         }
     }
 }

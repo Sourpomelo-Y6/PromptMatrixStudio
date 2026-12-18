@@ -1,6 +1,6 @@
 # 第7-E　通常交流ルール版2の実装計画
 
-[第7-D-7の採用仕様](NORMAL_PLAY_RULES_V2.md)に基づく計画。**7-E-5の[WPFデモプレイ](DEMO_PLAY.md)と7-E-6の[Unity単独交流](STAGE_7E_UNITY.md)まで実装。** [画面デザイン案と完成イメージ2枚](STAGE_7E_EXCHANGE.md)を参照。両画面の総合回帰は7-E-7で行う。第7-Eの到達点は、制作側で明示的に版2を指定し、WPFのデモプレイとUnityの単独交流で同じ4行動・6反応・終了理由を再現できること。
+[第7-D-7の採用仕様](NORMAL_PLAY_RULES_V2.md)に基づく計画。**7-E-5の[WPFデモプレイ](DEMO_PLAY.md)と7-E-6の[Unity単独交流](STAGE_7E_UNITY.md)まで実装。** [画面デザイン案と完成イメージ2枚](STAGE_7E_EXCHANGE.md)を参照。[第7-E-7の総合回帰検証](STAGE_7E_VERIFICATION.md)に合格し、第7-Eを完了。第7-Eの到達点は、制作側で明示的に版2を指定し、WPFのデモプレイとUnityの単独交流で同じ4行動・6反応・終了理由を再現できること。
 
 ## 1. 利用の流れと互換性
 
@@ -67,7 +67,7 @@ Unityは左に大型画像・拡大・話者別本文、右上に残体力、実
 
 ## 4. 第7-E-1・第7-E-2の実装と検証記録
 
-[共通判定](../UnityGame/Assets/PromptMatrixGame/Runtime/NormalPlaySessionV2.cs)をUnityのRuntimeに配置し、WPFから同じファイルをリンクした。版1のソースと既存の開始経路は維持。現時点では版2を画面から選択できない。
+[共通判定](../UnityGame/Assets/PromptMatrixGame/Runtime/NormalPlaySessionV2.cs)をUnityのRuntimeに配置し、WPFから同じファイルをリンクした。版1のソースと既存の開始経路は維持。第7-E-2時点では版2を画面から選択できなかった。
 
 - NormalPlayRulesV2.Start と Preview は初期状態と仮の手を返す。Check は選択不可の理由を返す。仮結果の Asset は未確定。FeintStatus と DiminishingMatch で行動選択時の補正を照会できる。
 - NormalPlaySessionV2 は特徴の一致を判定し、宣言済みで6反応の揃う行動を抽出する。TryPlay に行動IDと画面が認識する実行済み手数を渡す。素材取得には行動ID、反応ID、同じセルの確定済み回数（初回0）を渡す。呼出側は画像を読み込んでから素材を返す。未取得や読込エラーなら状態を保持する。
@@ -114,7 +114,7 @@ pwsh -NoProfile -Sta -File Tests/VerifyUnityGame.ps1 -UnityPath 'C:/Program File
 |版4・省略または0|従来のルール版1。0指定の24セルでは既存の2行動のみ利用可能。Unityで営業可|
 |版2指定後に旧版4を再読込|版1での開始が再び可能。版2の選択状態を持ち越さない|
 
-WPFとUnity Editorで既存の共通読込12ケースに合格。Unity Debug Playerでは実際のボタンから版2の素材確認と参加者選択へ進み、通常交流を開始できず営業にも入れないことを確認した。版2のプレイは第7-E-5・6で接続する。
+WPFとUnity Editorで既存の共通読込12ケースに合格。第7-E-3時点のUnity Debug Playerでは実際のボタンから版2の素材確認と参加者選択へ進み、通常交流を開始できず営業にも入れないことを確認した。版2の単独プレイは第7-E-5・6で接続済み。
 
 ## 6. 第7-E-5　WPFのデモプレイ
 
