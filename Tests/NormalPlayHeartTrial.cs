@@ -43,7 +43,7 @@ namespace Trial7D
         public int[][] Actions, Reactions;
         public string[] ActionIds, ReactionIds;
         public int OpenMin = 70, CaptureMin = 80, Chance = 50;
-        public bool Before;
+        public bool Before, DiminishingMatch;
         public static State Start => new State { Stamina = 8, Reaction = -1 };
         public bool CanCapture(State s) => !s.Captured && s.Stamina >= 2 &&
             s.Excitement >= CaptureMin && s.Burden <= 40;
@@ -78,7 +78,9 @@ namespace Trial7D
             var a = Actions[Codes.IndexOf(action)];
             var r = Reactions[reaction];
             s.Stamina -= a[0];
-            s.Intimacy = Math.Clamp(s.Intimacy + a[1] + r[0], 0, 100);
+            bool repeated = DiminishingMatch && action == 'M' && s.Last == 'M' && s.Prior == 'M'
+                && s.Burden < 20 && s.Reaction != 3 && s.Reaction != 4;
+            s.Intimacy = Math.Clamp(s.Intimacy + (repeated ? 5 : a[1]) + r[0], 0, 100);
             s.Excitement = Math.Clamp(s.Excitement + a[2] + r[1], 0, 100);
             s.Burden = Math.Clamp(s.Burden + a[3] + r[2], 0, 100);
             s.Prior = s.Last;
@@ -188,10 +190,18 @@ namespace Trial7D
 
         public List<Step> Play(string order, uint seed, Func<Step, bool> stop = null)
         {
+            return PlayPolicy(8, Math.Min(5, order.Length), seed, (state, index) => order[index], stop);
+        }
+
+        public List<Step> PlayPolicy(int stamina, int limit, uint seed,
+            Func<State,int,char> choose, Func<Step,bool> stop)
+        {
             var s = Start;
+            s.Stamina = stamina;
             var steps = new List<Step>();
-            foreach (char action in order) {
-                if (steps.Count == 5 || !Allowed(s, action)) break;
+            while (steps.Count < limit) {
+                char action = choose(s, steps.Count);
+                if (action == '-' || !Allowed(s, action)) break;
                 var weights = Weights(action, s);
                 int draw = Roll(ref seed, Total(weights));
                 int r = 0;

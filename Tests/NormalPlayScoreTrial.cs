@@ -38,13 +38,13 @@ namespace Trial7D
             this.affinity = affinity;
         }
 
-        public static string Reason(Step step, bool stopForRefusal)
+        public static string Reason(Step step, bool stopForRefusal, int limit = 5)
         {
             if (step.Reaction == "down") return "Down";
             if (step.After.Burden >= 100) return "Burden";
             if (stopForRefusal && step.Reaction == "refuse") return "Refusal";
             if (step.After.Stamina == 0) return "Stamina";
-            if (step.Turn >= 5) return "TurnLimit";
+            if (step.Turn >= limit) return "TurnLimit";
             return null;
         }
 
@@ -89,6 +89,12 @@ namespace Trial7D
                 !manual ? "Pending" : steps.Count == 0 ? "Cancelled" : "Manual");
             if (v.End == "Blocked" || v.End == "Pending" || v.End == "Cancelled") return v;
 
+            return Grade(v);
+        }
+
+        public Visit Grade(Visit v)
+        {
+            var steps = v.Steps;
             var last = steps[steps.Count - 1];
             var state = last.After;
             bool simultaneous = last.Special == "capture_and_open" && last.Reaction != "refuse";

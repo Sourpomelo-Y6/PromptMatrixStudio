@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="550" viewBox="0 0 960 550">
+<rect width="960" height="550" rx="16" fill="#f6f8fc"/>
+<g font-family="Yu Gothic, Meiryo, sans-serif" font-size="15" fill="#182f49">
+<text x="26" y="40" font-size="22">平均満足度　体力8・最大5手</text>
+<rect x="600" y="26" width="26" height="12" fill="#7989a1"/>
+<text x="634" y="39" font-size="15">調整前</text>
+<rect x="730" y="26" width="26" height="12" fill="#00786c"/>
+<text x="764" y="39" font-size="15">限定回復案</text>
+<text x="26" y="137" font-size="15">合わせ続ける</text>
+<text x="26" y="196" font-size="15">激しく動かす</text>
+<text x="26" y="255" font-size="15">素直に動かす</text>
+<text x="26" y="314" font-size="15">交互</text>
+<text x="26" y="373" font-size="15">立て直し</text>
+<text x="26" y="432" font-size="15">特殊狙い</text>
+<text x="26" y="491" font-size="15">状態判断</text>
+<text x="160" y="80" font-size="18">相性一致</text>
+<path d="M160.0 101v409" stroke="#dce3eb"/>
+<text x="155.0" y="531" font-size="13">0</text>
+<path d="M247.5 101v409" stroke="#dce3eb"/>
+<text x="242.5" y="531" font-size="13">25</text>
+<path d="M335.0 101v409" stroke="#dce3eb"/>
+<text x="330.0" y="531" font-size="13">50</text>
+<path d="M422.5 101v409" stroke="#dce3eb"/>
+<text x="417.5" y="531" font-size="13">75</text>
+<path d="M510.0 101v409" stroke="#dce3eb"/>
+<text x="505.0" y="531" font-size="13">100</text>
+<rect x="160" y="112" width="259.39" height="15" rx="3" fill="#7989a1"/>
+<text x="425" y="125" font-size="14">74.11</text>
+<rect x="160" y="171" width="106.98" height="15" rx="3" fill="#7989a1"/>
+<text x="273" y="184" font-size="14">30.57</text>
+<rect x="160" y="230" width="219.83" height="15" rx="3" fill="#7989a1"/>
+<text x="386" y="243" font-size="14">62.81</text>
+<rect x="160" y="289" width="236.82" height="15" rx="3" fill="#7989a1"/>
+<text x="403" y="302" font-size="14">67.66</text>
+<rect x="160" y="348" width="173.08" height="15" rx="3" fill="#7989a1"/>
+<text x="339" y="361" font-size="14">49.45</text>
+<rect x="160" y="407" width="228.77" height="15" rx="3" fill="#7989a1"/>
+<text x="395" y="420" font-size="14">65.36</text>
+<rect x="160" y="466" width="204.94" height="15" rx="3" fill="#7989a1"/>
+<text x="371" y="479" font-size="14">58.56</text>
+<rect x="160" y="133" width="248.80" height="15" rx="3" fill="#00786c"/>
+<text x="415" y="146" font-size="14">71.09</text>
+<rect x="160" y="192" width="133.90" height="15" rx="3" fill="#00786c"/>
+<text x="300" y="205" font-size="14">38.26</text>
+<rect x="160" y="251" width="226.53" height="15" rx="3" fill="#00786c"/>
+<text x="393" y="264" font-size="14">64.72</text>
+<rect x="160" y="310" width="254.08" height="15" rx="3" fill="#00786c"/>
+<text x="420" y="323" font-size="14">72.59</text>
+<rect x="160" y="369" width="201.57" height="15" rx="3" fill="#00786c"/>
+<text x="368" y="382" font-size="14">57.59</text>
+<rect x="160" y="428" width="253.84" height="15" rx="3" fill="#00786c"/>
+<text x="420" y="441" font-size="14">72.53</text>
+<rect x="160" y="487" width="235.01" height="15" rx="3" fill="#00786c"/>
+<text x="401" y="500" font-size="14">67.15</text>
+<text x="565" y="80" font-size="18">相性不一致</text>
+<path d="M565.0 101v409" stroke="#dce3eb"/>
+<text x="560.0" y="531" font-size="13">0</text>
+<path d="M652.5 101v409" stroke="#dce3eb"/>
+<text x="647.5" y="531" font-size="13">25</text>
+<path d="M740.0 101v409" stroke="#dce3eb"/>
+<text x="735.0" y="531" font-size="13">50</text>
+<path d="M827.5 101v409" stroke="#dce3eb"/>
+<text x="822.5" y="531" font-size="13">75</text>
+<path d="M915.0 101v409" stroke="#dce3eb"/>
+<text x="910.0" y="531" font-size="13">100</text>
+<rect x="565" y="112" width="234.35" height="15" rx="3" fill="#7989a1"/>
+<text x="805" y="125" font-size="14">66.96</text>
+<rect x="565" y="171" width="76.17" height="15" rx="3" fill="#7989a1"/>
+<text x="647" y="184" font-size="14">21.76</text>
+<rect x="565" y="230" width="186.55" height="15" rx="3" fill="#7989a1"/>
+<text x="758" y="243" font-size="14">53.30</text>
+<rect x="565" y="289" width="205.86" height="15" rx="3" fill="#7989a1"/>
+<text x="777" y="302" font-size="14">58.82</text>
+<rect x="565" y="348" width="144.97" height="15" rx="3" fill="#7989a1"/>
+<text x="716" y="361" font-size="14">41.42</text>
+<rect x="565" y="407" width="197.12" height="15" rx="3" fill="#7989a1"/>
+<text x="768" y="420" font-size="14">56.32</text>
+<rect x="565" y="466" width="178.48" height="15" rx="3" fill="#7989a1"/>
+<text x="749" y="479" font-size="14">50.99</text>
+<rect x="565" y="133" width="222.02" height="15" rx="3" fill="#00786c"/>
+<text x="793" y="146" font-size="14">63.43</text>
+<rect x="565" y="192" width="105.05" height="15" rx="3" fill="#00786c"/>
+<text x="676" y="205" font-size="14">30.01</text>
+<rect x="565" y="251" width="192.00" height="15" rx="3" fill="#00786c"/>
+<text x="763" y="264" font-size="14">54.86</text>
+<rect x="565" y="310" width="223.78" height="15" rx="3" fill="#00786c"/>
+<text x="795" y="323" font-size="14">63.94</text>
+<rect x="565" y="369" width="173.35" height="15" rx="3" fill="#00786c"/>
+<text x="744" y="382" font-size="14">49.53</text>
+<rect x="565" y="428" width="223.33" height="15" rx="3" fill="#00786c"/>
+<text x="794" y="441" font-size="14">63.81</text>
+<rect x="565" y="487" width="205.89" height="15" rx="3" fill="#00786c"/>
+<text x="777" y="500" font-size="14">58.83</text>
+</g></svg>
