@@ -799,7 +799,7 @@
                         <TextBlock Text="オフは従来の版3です。版4は画像と従業員のセリフが必須です。任意の文章は採用分のみ収録します。版4はWPFの収録素材の確認とデモプレイで利用できます。" TextWrapping="Wrap" Margin="0,6,0,0"/>
                         <CheckBox x:Name="RuleVersion2Export" Margin="0,8,0,0" Content="通常交流ルール版2を指定する（版4の全セル・全件出力のみ）"
                                   IsEnabled="{Binding DataExport.UseIndependentText}" IsChecked="{Binding DataExport.UseRuleVersion2, Mode=TwoWay}"/>
-                        <TextBlock Text="オフはルール版1です。版2は素材・行動の確認のみ対応し、プレイと1席営業は未対応です。" TextWrapping="Wrap"/>
+                        <TextBlock Text="オフはルール版1です。ルール版2はWPFのデモプレイで遊べます。Unityは素材・行動の確認まで対応します。" TextWrapping="Wrap"/>
                         <TextBlock Text="この交流の全セル出力" FontSize="18" Margin="0,20,0,8"/>
                         <WrapPanel>
                             <Button Content="全有効セルを検査" Command="{Binding DataExport.CheckInteraction}" Padding="12,6" Margin="0,0,8,0"/>
@@ -854,11 +854,25 @@
                 </ScrollViewer>
             </TabItem>
             <TabItem Header="デモプレイ">
-                <TabItem.Resources><BooleanToVisibilityConverter x:Key="DemoVisibility"/></TabItem.Resources>
+                <TabItem.Resources>
+                    <BooleanToVisibilityConverter x:Key="DemoVisibility"/>
+                    <DataTemplate x:Key="DemoGaugeRow">
+                        <Grid Margin="0,3">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="60"/><ColumnDefinition/><ColumnDefinition Width="78"/><ColumnDefinition Width="42"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{Binding Label}" FontWeight="SemiBold"/>
+                            <ProgressBar Grid.Column="1" Height="12" VerticalAlignment="Center" Maximum="{Binding Maximum}"
+                                         Value="{Binding Value, Mode=OneWay}" Foreground="{Binding Color}" AutomationProperties.Name="{Binding Label}"/>
+                            <TextBlock Grid.Column="2" HorizontalAlignment="Right"><Run Text="{Binding Value, Mode=OneWay}"/> / <Run Text="{Binding Maximum, Mode=OneWay}"/></TextBlock>
+                            <TextBlock Grid.Column="3" Text="{Binding Change}" FontWeight="Bold" HorizontalAlignment="Right"/>
+                        </Grid>
+                    </DataTemplate>
+                </TabItem.Resources>
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="24">
                         <TextBlock Text="出力パッケージのデモプレイ" FontSize="20" Margin="0,0,0,12"/>
-                        <TextBlock Text="版1は固定反応を1回再生します。版2～4のルール版1は通常交流、版4のルール版2は行動の確認に対応します。" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                        <TextBlock Text="版1は固定反応を1回再生します。版2～4のルール版1は通常交流、版4のルール版2は基本4行動・最大5手に対応します。" TextWrapping="Wrap" Margin="0,0,0,12"/>
                         <DockPanel>
                             <Button DockPanel.Dock="Right" Content="参照…" Command="{Binding DemoPlay.ChoosePackage}" Padding="12,6" Margin="8,0,0,0"/>
                             <Button DockPanel.Dock="Right" Content="読込" Command="{Binding DemoPlay.LoadPackage}" Padding="12,6" Margin="8,0,0,0"/>
@@ -886,6 +900,7 @@
                             <Button Content="同じ組でもう一度" Command="{Binding DemoPlay.Replay}" Padding="12,6" Margin="0,0,8,0"/>
                             <Button Content="参加者を選び直す" Command="{Binding DemoPlay.ChooseParticipants}" Padding="12,6"/>
                         </WrapPanel>
+                        <StackPanel Visibility="{Binding DemoPlay.ShowLegacy, Converter={StaticResource DemoVisibility}}">
                         <TextBlock Text="{Binding DemoPlay.SessionStatus}" FontSize="16" Margin="0,16,0,8"/>
                         <ItemsControl ItemsSource="{Binding DemoPlay.AvailableActions}" IsEnabled="{Binding DemoPlay.IsPlaying}">
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -920,6 +935,69 @@
                                 Visibility="{Binding DemoPlay.CanContinue, Converter={StaticResource DemoVisibility}}" Padding="12,6" Margin="0,8,0,0"/>
                         <TextBlock Text="{Binding DemoPlay.HistorySummary}" TextWrapping="Wrap" Margin="0,8,0,0"
                                    Visibility="{Binding DemoPlay.IsFinished, Converter={StaticResource DemoVisibility}}"/>
+                        </StackPanel>
+                        <StackPanel Visibility="{Binding DemoPlay.IsRuleV2, Converter={StaticResource DemoVisibility}}" Margin="0,12,0,0">
+                            <Border Background="#104D40" Padding="14,9">
+                                <DockPanel TextBlock.Foreground="#FFF6DB" TextBlock.FontSize="16" TextBlock.FontWeight="SemiBold">
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding DemoPlay.TurnLabel}"/>
+                                    <TextBlock Text="{Binding DemoPlay.LatestResult}" TextWrapping="Wrap"/>
+                                </DockPanel>
+                            </Border>
+                            <Grid Background="#FFF9EC">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*" MinWidth="385"/></Grid.ColumnDefinitions>
+                                <StackPanel Margin="12">
+                                    <Image Source="{Binding DemoPlay.ResultImage}" MaxHeight="310" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="版2の採用画像"/>
+                                    <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto" Margin="0,10,0,0">
+                                        <ItemsControl ItemsSource="{Binding DemoPlay.ResultLines}" ItemTemplate="{StaticResource PackageSceneLineTemplate}">
+                                            <ItemsControl.InputBindings>
+                                                <MouseBinding MouseAction="LeftClick" Command="{Binding DemoPlay.Continue}"/>
+                                            </ItemsControl.InputBindings>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Visibility="{Binding DemoPlay.CanContinue, Converter={StaticResource DemoVisibility}}">
+                                        <TextBlock Text="{Binding DemoPlay.PageLabel}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                        <Button x:Name="DemoRule2Continue" Content="{Binding DemoPlay.ContinueCaption}" Command="{Binding DemoPlay.Continue}"
+                                                Background="#104D40" Foreground="White" Padding="24,8"/>
+                                    </StackPanel>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Margin="10,12,14,12">
+                                    <TextBlock Text="{Binding DemoPlay.SelectedEmployee.Name}" FontSize="19" FontWeight="Bold" Foreground="#104D40"/>
+                                    <ItemsControl ItemsSource="{Binding DemoPlay.Gauges}" ItemTemplate="{StaticResource DemoGaugeRow}" Margin="0,8"/>
+                                    <TextBlock Text="{Binding DemoPlay.Rule2Prompt}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8"/>
+                                    <ItemsControl ItemsSource="{Binding DemoPlay.Choices}" x:Name="DemoRule2Choices">
+                                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate><DataTemplate>
+                                            <StackPanel Margin="3">
+                                                <Button Command="{Binding DataContext.DemoPlay.PlayAction, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="{Binding Action}" Background="#F6E7C6" BorderBrush="#BA914F" Padding="4,10">
+                                                    <TextBlock Text="{Binding Caption}" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center"/>
+                                                </Button>
+                                                <TextBlock Text="{Binding Hint}" TextWrapping="Wrap" HorizontalAlignment="Center" Margin="0,4"/>
+                                            </StackPanel>
+                                        </DataTemplate></ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Grid>
+                            <Expander Header="交流履歴" x:Name="DemoRule2History" Margin="0,10,0,0">
+                                <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto">
+                                    <ItemsControl ItemsSource="{Binding DemoPlay.HistoryV2}">
+                                        <ItemsControl.ItemTemplate><DataTemplate>
+                                            <Border BorderBrush="#CEBE99" BorderThickness="0,0,0,1" Padding="8">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="155"/><ColumnDefinition/><ColumnDefinition Width="335"/></Grid.ColumnDefinitions>
+                                                    <Image Source="{Binding Image}" Height="140" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                    <StackPanel Grid.Column="1" Margin="10,0">
+                                                        <TextBlock Text="{Binding Title}" FontWeight="Bold" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                                                        <ItemsControl ItemsSource="{Binding Lines}" ItemTemplate="{StaticResource PackageSceneLineTemplate}"/>
+                                                    </StackPanel>
+                                                    <ItemsControl Grid.Column="2" ItemsSource="{Binding Gauges}" ItemTemplate="{StaticResource DemoGaugeRow}"/>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate></ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </Expander>
+                        </StackPanel>
                         <TextBlock Text="{Binding DemoPlay.Message}" TextWrapping="Wrap" Margin="0,12,0,0"/>
                     </StackPanel>
                 </ScrollViewer>

@@ -1,0 +1,175 @@
+using PromptMatrixGame.Rules;
+using PromptMatrixStudio.Models;
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Windows.Media.Imaging;
+
+namespace PromptMatrixStudio.ViewModels
+{
+    public sealed record DemoGauge(string Label, int Value, int Maximum, string Change, string Color);
+    public sealed record DemoChoice(PackageLabel Action, string Caption, string Hint);
+    public sealed record DemoHistoryEntry(string Title, NormalPlayTurnV2 Turn, BitmapImage Image,
+        IReadOnlyList<PackageSceneLine> Lines, IReadOnlyList<DemoGauge> Gauges);
+
+    public partial class DemoPlayModel
+    {
+        private NormalPlaySessionV2 sessionV2;
+        private int firstPageLength;
+        private bool lastPage;
+        private readonly ObservableCollection<DemoHistoryEntry> historyV2 = new();
+        public IReadOnlyList<DemoHistoryEntry> HistoryV2 => historyV2;
+        public NormalPlayStateV2 Rule2State => sessionV2?.State;
+        public bool ShowLegacy => !IsRuleV2;
+        public string ContinueCaption => lastPage ? "読み終えた" : "次へ";
+        public string PageLabel => firstPageLength == 0 ? "1 / 1" : lastPage ? "2 / 2" : "1 / 2";
+        public string TurnLabel => $"ルール版2　{TurnCount} / {NormalPlayRulesV2.TurnLimit} 手";
+        public string LatestResult => TurnCount > 0 ? $"{ResultAction} → {ResultReaction}" :
+            IsChoosing ? "通常交流" : IsFinished ? "行動履歴なし" : "最初の行動を選んでください。";
+        public IReadOnlyList<DemoGauge> Gauges { get; private set; } = Array.Empty<DemoGauge>();
+        public IReadOnlyList<DemoChoice> Choices { get; private set; } = Array.Empty<DemoChoice>();
+
+        private string Rule2Selection => "ルール版2　基本4行動・特殊未対応　体力8・最大5手　" +
+            (AvailableActions.Count == 0 ? "利用可能な行動がありません。" :
+                $"利用可能な行動 {AvailableActions.Count}/4　" + string.Join("、", AvailableActions.Select(a => a.Name)));
+
+        private string Rule2End => Rule2State?.End switch
+        {
+            NormalPlayEndV2.Down => "ダウン",
+            NormalPlayEndV2.Burden => "負担度上限",
+            NormalPlayEndV2.Refusal => "拒否による中断",
+            NormalPlayEndV2.Stamina => "体力切れ",
+            NormalPlayEndV2.TurnLimit => "手数上限",
+            NormalPlayEndV2.Manual => "手動終了",
+            NormalPlayEndV2.Cancelled => "0手で取消",
+            _ => ""
+        };
+
+        public string Rule2Prompt
+        {
+            get
+            {
+                if (IsChoosing) return "参加者と交流を選んでください。";
+                if (IsFinished) return SessionStatus;
+                if (IsShowingResult) return Rule2End.Length > 0 ? $"読了後に終了（{Rule2End}）" : "今回の結果";
+                if (Rule2State?.RecoveryOnly == true)
+                    return AvailableActions.Any(a => a.Id == NormalPlayRulesV2.Match)
+                        ? "限定回復　相手に合わせるか、交流を終えてください。"
+                        : "限定回復の素材がありません。交流を終えてください。";
+                return Choices.Any(c => CanPlayAction(c.Action)) ? "行動を選択" : "選べる行動がありません。交流を終えてください。";
+            }
+        }
+
+        private bool CanPlayAction(PackageLabel action) => IsPlaying && action != null && AvailableActions.Contains(action)
+            && (!IsRuleV2 || sessionV2?.Check(action.Id) == ActionBlockV2.None);
+
+        private DemoChoice Choice(string id)
+        {
+            var action = AvailableActions.FirstOrDefault(a => a.Id == id);
+            string name = action?.Name ?? (id switch
+            {
+                NormalPlayRulesV2.Direct => "素直に動かす",
+                NormalPlayRulesV2.Match => "相手に合わせる",
+                NormalPlayRulesV2.Intense => "激しく動かす",
+                _ => "フェイント"
+            });
+            var hint = action == null ? "素材なし" : sessionV2?.Check(id) switch
+            {
+                ActionBlockV2.Stamina => "体力不足",
+                ActionBlockV2.RecoveryOnly => "限定回復中",
+                ActionBlockV2.Ended => "終了",
+                _ => id switch
+                {
+                    NormalPlayRulesV2.Direct => "親密度・高揚度 ↑",
+                    NormalPlayRulesV2.Intense => "高揚度 ↑↑　負担度 ↑",
+                    NormalPlayRulesV2.Match => Rule2State != null && NormalPlayRulesV2.DiminishingMatch(Rule2State)
+                        ? "親密度の効果低下　負担度 ↓" : "親密度 ↑　負担度 ↓",
+                    _ => Rule2State == null ? "タイミング重視" : NormalPlayRulesV2.FeintStatus(Rule2State) switch
+                    {
+                        FeintTiming.Prepared => "好機　熱心になりやすい",
+                        FeintTiming.Repeated => "連続使用に注意",
+                        _ => "タイミング重視"
+                    }
+                }
+            };
+            return new DemoChoice(action, $"{name}（消費体力 {NormalPlayRulesV2.StaminaCost(id)}）", hint);
+        }
+
+        private static DemoGauge[] BuildGauges(NormalPlayStateV2 s, NormalPlayTurnV2 turn)
+        {
+            string Delta(int? n) => n?.ToString("+0;-0;±0") ?? "";
+            return new[]
+            {
+                new DemoGauge("体力", s.Stamina, NormalPlayRulesV2.DefaultStamina, Delta(turn?.StaminaDelta), "#14654F"),
+                new DemoGauge("親密度", s.Intimacy, 100, Delta(turn?.IntimacyDelta), "#C74771"),
+                new DemoGauge("高揚度", s.Excitement, 100, Delta(turn?.ExcitementDelta), "#C16A08"),
+                new DemoGauge("負担度", s.Burden, 100, Delta(turn?.BurdenDelta), "#805797")
+            };
+        }
+
+        private void RefreshRule2()
+        {
+            Gauges = IsRuleV2 ? BuildGauges(Rule2State ?? NormalPlayRulesV2.Start(false),
+                IsShowingResult ? historyV2.LastOrDefault()?.Turn : null) : Array.Empty<DemoGauge>();
+            Choices = IsRuleV2 ? NormalPlayRulesV2.Actions.Select(Choice).ToArray() : Array.Empty<DemoChoice>();
+            foreach (var name in new[] { nameof(Rule2State), nameof(Gauges), nameof(Choices), nameof(Rule2Prompt),
+                nameof(LatestResult), nameof(ContinueCaption), nameof(PageLabel), nameof(TurnLabel), nameof(ShowLegacy) })
+                OnPropertyChanged(name);
+        }
+
+        private void ResetRule2()
+        {
+            sessionV2 = null;
+            historyV2.Clear();
+            firstPageLength = 0;
+            lastPage = true;
+        }
+
+        private void ReceiveRule2Asset(BitmapImage image, PackageVariant variant)
+        {
+            var lines = PackageSceneText.Read(variant, SelectedEmployee.Name, IsPlayer);
+            decodedAsset = (image, lines);
+            // The partner's line and pre-speech narration precede the mandatory employee line.
+            var partner = IsPlayer ? variant.PlayerDialogue : variant.CustomerDialogue;
+            firstPageLength = (partner == null ? 0 : 1) + (variant.PreDialogueNarration == null ? 0 : 1);
+        }
+
+        private bool TryPlayRule2(PackageLabel action)
+        {
+            if (!sessionV2.TryPlay(action.Id, TurnCount, out var turn, out var reason, out var error))
+            {
+                Message = $"行動を確定できません。{error ?? reason.ToString()}　再試行できます。";
+                return false;
+            }
+            ResultImage = decodedAsset.Image;
+            ResultDialogue = turn.Asset.Dialogue;
+            ResultNarration = turn.Asset.Narration;
+            ResultCandidateId = turn.Asset.CandidateId;
+            ResultAction = action.Name;
+            ResultReaction = ReactionName(turn.ReactionId);
+            SpeakerName = SelectedEmployee.Name;
+            TurnCount = turn.After.Turns;
+            var lines = decodedAsset.Lines;
+            decodedAsset = default;
+            historyV2.Add(new DemoHistoryEntry($"{TurnCount}手目　{LatestResult}", turn, ResultImage,
+                lines, BuildGauges(turn.After, turn)));
+            lastPage = firstPageLength == 0;
+            ResultLines = lastPage ? lines : lines.Take(firstPageLength).ToArray();
+            NotifyResult();
+            SetState("result");
+            Message = "行動と反応、状態の変化を確認してください。";
+            return true;
+        }
+
+        private bool NextRule2Page()
+        {
+            if (lastPage) return false;
+            ResultLines = historyV2.Last().Lines.Skip(firstPageLength).ToArray();
+            lastPage = true;
+            NotifyResult();
+            NotifyState();
+            return true;
+        }
+    }
+}

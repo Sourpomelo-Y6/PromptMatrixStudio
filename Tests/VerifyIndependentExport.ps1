@@ -265,7 +265,12 @@ foreach ($folder in 'v2-single','v2-all','v2-partial','v2-empty') {
         Assert ((($demo.AvailableActions.Id | Sort-Object) -join ',') -eq $expected) "Actions $folder"
         Assert ($demo.SelectionStatus -match 'ルール版2') "Rule summary $folder"
     }
-    Assert (!$demo.CanStart -and !$demo.TryStart()) "No legacy start $folder"
+    if ($folder -eq 'v2-empty') {
+        Assert (!$demo.CanStart -and !$demo.TryStart()) 'No playable partner'
+    } else {
+        Assert ($demo.CanStart -and $demo.TryStart() -and $demo.RemainingStamina -eq 8) "WPF rule 2 start $folder"
+        Assert ($demo.FinishSession() -and $demo.Rule2State.End -eq 'Cancelled') "Cancel $folder"
+    }
 }
 $raw=Get-Content (Join-Path $dir 'v2-single/manifest.json') -Raw
 $zero=Join-Path $dir 'v4-zero'

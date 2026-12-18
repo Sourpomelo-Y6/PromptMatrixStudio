@@ -1,6 +1,6 @@
 # 第7-E　通常交流ルール版2の実装計画
 
-[第7-D-7の採用仕様](NORMAL_PLAY_RULES_V2.md)に基づく計画。**7-E-4の[画面デザイン案と完成イメージ2枚](STAGE_7E_EXCHANGE.md)を作成。** 実装は7-E-3の素材と行動の確認まで。低解像度での実画面確認は画面実装後に行う。第7-Eの到達点は、制作側で明示的に版2を指定し、WPFのデモプレイとUnityの単独交流で同じ4行動・6反応・終了理由を再現できること。
+[第7-D-7の採用仕様](NORMAL_PLAY_RULES_V2.md)に基づく計画。**7-E-5の[WPFデモプレイ](DEMO_PLAY.md)まで実装。** [画面デザイン案と完成イメージ2枚](STAGE_7E_EXCHANGE.md)を参照。Unityは素材と行動の確認まで対応。低解像度での実画面確認は画面実装後に行う。第7-Eの到達点は、制作側で明示的に版2を指定し、WPFのデモプレイとUnityの単独交流で同じ4行動・6反応・終了理由を再現できること。
 
 ## 1. 利用の流れと互換性
 
@@ -115,3 +115,21 @@ pwsh -NoProfile -Sta -File Tests/VerifyUnityGame.ps1 -UnityPath 'C:/Program File
 |版2指定後に旧版4を再読込|版1での開始が再び可能。版2の選択状態を持ち越さない|
 
 WPFとUnity Editorで既存の共通読込12ケースに合格。Unity Debug Playerでは実際のボタンから版2の素材確認と参加者選択へ進み、通常交流を開始できず営業にも入れないことを確認した。版2のプレイは第7-E-5・6で接続する。
+
+## 6. 第7-E-5　WPFのデモプレイ
+
+[操作手順](DEMO_PLAY.md)に沿って版4・ルール版2で開始する。[素材読込](../PromptMatrixStudio/Services/NormalPlayPackage.cs)は版1・2で共用し、判定は各版のセッションに任せる。[版2の表示処理](../PromptMatrixStudio/ViewModels/DemoPlayModel.Rule2.cs)は確定済みの画像と全ページの文章、実差分を各手の履歴に保持する。Unityのコード・営業・保存形式は変更していない。
+
+WPFのDebugビルド後にリポジトリ直下で実行する。模擬パッケージはTestResultsの実行別フォルダーに作成する。
+
+```powershell
+pwsh -NoProfile -Sta -File Tests/VerifyWpfRule2.ps1 -Capture
+pwsh -NoProfile -Sta -File Tests/VerifyPackageReaders.ps1 -FixtureOnly
+pwsh -NoProfile -Sta -File Tests/VerifyDataExport.ps1
+pwsh -NoProfile -File Tests/VerifyNormalPlayRulesV2.ps1 -Target Wpf
+```
+
+- [WPF版2検証](../Tests/VerifyWpfRule2.ps1)は243項目に合格。6反応、各終了理由、5手の履歴、体力不足、素材不足、2ページの読了、候補循環、画像失敗後の再試行、再プレイを確認。
+- seed 1077・相性不一致で「素直に動かす → 激しく動かす」の後に負担35で拒否。実際のWPFボタンで4行動中「相手に合わせる」のみ有効、回復後に2ページを読めることを確認。別の試行で回復中の手動終了と再拒否による中断を確認。
+- `-Capture` を指定すると[制作サンプル](MaterialComparison/NormalPlay/move-intensely-confused.png)を使った1手目の結果と読了後の選択画面を result.png、choice.png に保存する。1400×950のオフスクリーン描画。検証はボタンイベントによるもので、物理マウスでの全座標や低解像度の操作確認は含まない。
+- 版1の既存デモ18項目、パッケージ検査と出力、WPF DLLによる共通判定の相性2条件×1,024行動列も合格。

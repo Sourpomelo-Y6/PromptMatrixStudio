@@ -29,43 +29,75 @@ namespace PromptMatrixStudio.Services
         {
             if (RuleVersion(package) != 1)
                 throw new InvalidDataException("この開始処理には通常交流ルール版1が必要です。");
-            var employee = package.Characters.SingleOrDefault(c => c.Id == employeeId && c.CharacterType == Character.EmployeeType);
-            var customer = package.Characters.SingleOrDefault(c => c.Id == customerId && c.CharacterType == Character.CustomerOrPlayerType);
-            var interaction = package.Interactions.SingleOrDefault(i => i.Id == interactionId);
-            if (employee == null || customer == null || interaction == null)
-                throw new InvalidDataException("従業員・客・交流の選択が不正です。");
+            var source = new SessionSource(package, directory, employeeId, customerId, interactionId, receiveAsset);
+            return new NormalPlaySession(source.Employee.FeatureIds, source.Customer.PreferredFeatureIds,
+                source.Actions, source.HasCell, source.Load, stamina, seed);
+        }
 
-            PackageScene Find(string action, string reaction) => package.FindScene(new PackageCell
+        internal static NormalPlaySessionV2 StartV2(GamePackage package, string directory, string employeeId,
+            string customerId, string interactionId, uint seed, Action<BitmapImage, PackageVariant> receiveAsset)
+        {
+            if (RuleVersion(package) != 2)
+                throw new InvalidDataException("版4パッケージのルール版2を指定してください。");
+            var source = new SessionSource(package, directory, employeeId, customerId, interactionId, receiveAsset);
+            return new NormalPlaySessionV2(source.Employee.FeatureIds, source.Customer.PreferredFeatureIds,
+                source.Actions, source.HasCell, source.Load, seed);
+        }
+
+        private sealed class SessionSource
+        {
+            private readonly GamePackage package;
+            private readonly string directory;
+            private readonly PackageInteraction interaction;
+            private readonly Action<BitmapImage, PackageVariant> receiveAsset;
+            public PackageCharacter Employee { get; }
+            public PackageCharacter Customer { get; }
+            public IEnumerable<string> Actions => interaction.Actions.Select(a => a.Id);
+
+            public SessionSource(GamePackage package, string directory, string employeeId, string customerId,
+                string interactionId, Action<BitmapImage, PackageVariant> receiveAsset)
             {
-                CharacterId = employeeId, InteractionId = interactionId, ActionId = action, ReactionId = reaction
+                this.package = package;
+                this.directory = directory;
+                this.receiveAsset = receiveAsset;
+                Employee = package.Characters.SingleOrDefault(c => c.Id == employeeId && c.CharacterType == Character.EmployeeType);
+                Customer = package.Characters.SingleOrDefault(c => c.Id == customerId && c.CharacterType == Character.CustomerOrPlayerType);
+                interaction = package.Interactions.SingleOrDefault(i => i.Id == interactionId);
+                if (Employee == null || Customer == null || interaction == null)
+                    throw new InvalidDataException("従業員・客・交流の選択が不正です。");
+            }
+
+            private PackageScene Find(string action, string reaction) => package.FindScene(new PackageCell
+            {
+                CharacterId = Employee.Id, InteractionId = interaction.Id, ActionId = action, ReactionId = reaction
             });
 
-            return new NormalPlaySession(employee.FeatureIds, customer.PreferredFeatureIds,
-                interaction.Actions.Select(action => action.Id), (action, reaction) => Find(action, reaction) != null,
-                (action, reaction, visits) =>
+            public bool HasCell(string action, string reaction) => Find(action, reaction) != null;
+
+            public NormalPlayAsset Load(string action, string reaction, int visits)
+            {
+                var scene = Find(action, reaction);
+                var variants = scene == null ? null : PackageSceneText.Resolve(package, scene, Customer);
+                if (variants == null || variants.Count == 0) throw new InvalidDataException("採用素材がありません。");
+                var variant = variants[visits % variants.Count];
+                try
                 {
-                    var scene = Find(action, reaction);
-                    var variants = scene == null ? null : PackageSceneText.Resolve(package, scene, customer);
-                    if (variants == null || variants.Count == 0) throw new InvalidDataException("採用素材がありません。");
-                    var variant = variants[visits % variants.Count];
-                    try
-                    {
-                        var path = GamePackageStorage.ResolveImage(directory, variant.Image);
-                        var image = GamePackageStorage.ReadImage(path);
-                        var dialogue = variant.Dialogue?.GetValueOrDefault("ja");
-                        var narration = variant.Narration?.GetValueOrDefault("ja");
-                        var asset = new NormalPlayAsset(variant.Id, path, dialogue, narration,
-                            allowMissingNarration: package.SchemaVersion == GamePackageStorage.IndependentTextVersion);
-                        receiveAsset?.Invoke(image, variant);
-                        return asset;
-                    }
-                    catch (Exception ex) when (ex is FormatException || ex is NotSupportedException || ex is ArgumentException
-                        || ex is UnauthorizedAccessException || ex is InvalidOperationException || ex is System.Security.SecurityException
-                        || ex is System.Runtime.InteropServices.COMException)
-                    {
-                        throw new InvalidDataException(ex.Message, ex);
-                    }
-                }, stamina, seed);
+                    var path = GamePackageStorage.ResolveImage(directory, variant.Image);
+                    var image = GamePackageStorage.ReadImage(path);
+                    var dialogue = variant.Dialogue?.GetValueOrDefault("ja");
+                    var narration = variant.Narration?.GetValueOrDefault("ja");
+                    var asset = new NormalPlayAsset(variant.Id, path, dialogue, narration,
+                        allowMissingNarration: package.SchemaVersion == GamePackageStorage.IndependentTextVersion);
+                    receiveAsset?.Invoke(image, variant);
+                    return asset;
+                }
+                catch (Exception ex) when (ex is FormatException || ex is NotSupportedException || ex is ArgumentException
+                    || ex is UnauthorizedAccessException || ex is InvalidOperationException || ex is System.Security.SecurityException
+                    || ex is System.Runtime.InteropServices.COMException)
+                {
+                    throw new InvalidDataException(ex.Message, ex);
+                }
+            }
         }
     }
 }
