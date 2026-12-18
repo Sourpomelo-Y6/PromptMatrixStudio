@@ -186,7 +186,7 @@ namespace Trial7D
             return result;
         }
 
-        public List<Step> Play(string order, uint seed)
+        public List<Step> Play(string order, uint seed, Func<Step, bool> stop = null)
         {
             var s = Start;
             var steps = new List<Step>();
@@ -207,6 +207,7 @@ namespace Trial7D
                     After = after, Seed = seed, OpenRoll = openRoll
                 });
                 s = after;
+                if (stop != null && stop(steps[steps.Count - 1])) break;
             }
             return steps;
         }

@@ -1,6 +1,6 @@
 # 第7-D段階　通常交流ルール版2の実装プラン
 
-**進捗**　[7-D-1・7-D-2の試算と検証結果](STAGE_7D_SIMULATION.md)と[7-D-3の6反応・フェイント比較](STAGE_7D_REACTIONS.md)を記録。[7-D-4の特殊成立の試算](STAGE_7D_HEARTS.md)まで実施。7-D-5以降は計画段階。
+**進捗**　[7-D-1・7-D-2の試算と検証結果](STAGE_7D_SIMULATION.md)と[7-D-3の6反応・フェイント比較](STAGE_7D_REACTIONS.md)を記録。[7-D-4の特殊成立の試算](STAGE_7D_HEARTS.md)と[7-D-5の終了条件・満足度の試算](STAGE_7D_SCORE.md)まで実施。7-D-6以降は計画段階。
 
 [第7-Aの設計案](STAGE_7A_GAMEPLAY.md)を引き継ぎ、[第7-Cで共通化した個別交流画面](STAGE_7C_VERIFICATION.md)に導入するルールを検討する。第7-Dではゲーム本体と切り離して試算し、採用値とその根拠を決める。以下の版2の数値は初期候補であり、最終的な採用値は未決定。
 
