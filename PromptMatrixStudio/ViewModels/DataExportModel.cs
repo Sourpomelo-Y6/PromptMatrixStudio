@@ -364,7 +364,7 @@ namespace PromptMatrixStudio.ViewModels
                 return false;
             }
 
-            if (UseIndependentText) heading = "版4　" + heading;
+            if (UseIndependentText) heading = (UseRuleVersion2 ? "版4　ルール版2　" : "版4　ルール版1　") + heading;
             heading += $"：対象 {targetCount} セル、採用済み {adoptedCount} セル、出力可能 {scenes.Count} セル";
             try
             {
@@ -414,7 +414,9 @@ namespace PromptMatrixStudio.ViewModels
         {
             return new GamePackage
             {
-                SchemaVersion = version, RuleVersion = version == 2 ? 1 : 0, DefaultLanguage = "ja",
+                SchemaVersion = version, DefaultLanguage = "ja",
+                RuleVersion = version == 2 ? 1 :
+                    version == GamePackageStorage.IndependentTextVersion && UseRuleVersion2 ? 2 : 0,
                 Scope = new PackageScope { Mode = scope, Cells = scenes.Select(scene => new PackageCell
                 {
                     CharacterId = scene.CharacterId, InteractionId = scene.InteractionId,

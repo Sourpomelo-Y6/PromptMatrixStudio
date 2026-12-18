@@ -11,6 +11,7 @@
   <ItemGroup>
     <Folder Include="Models\" />
     <Compile Include="../UnityGame/Assets/PromptMatrixGame/Runtime/NormalPlaySession.cs" Link="Rules/NormalPlaySession.cs" />
+    <Compile Include="../UnityGame/Assets/PromptMatrixGame/Runtime/NormalPlayContract.cs" Link="Rules/NormalPlayContract.cs" />
     <Compile Include="../UnityGame/Assets/PromptMatrixGame/Runtime/NormalPlaySessionV2.cs" Link="Rules/NormalPlaySessionV2.cs" />
   </ItemGroup>
 

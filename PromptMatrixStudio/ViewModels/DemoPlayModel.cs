@@ -18,11 +18,11 @@ namespace PromptMatrixStudio.ViewModels
     {
         public string ButtonText { get; }
 
-        internal DemoAction(PackageLabel action, bool normalPlay)
+        internal DemoAction(PackageLabel action, bool normalPlay, bool ruleV2)
         {
             Id = action.Id;
             Name = action.Name;
-            ButtonText = normalPlay ? $"{Name}（消費体力 {NormalPlayRules.StaminaCost(Id)}）" : Name;
+            ButtonText = normalPlay ? $"{Name}（消費体力 {(ruleV2 ? NormalPlayRulesV2.StaminaCost(Id) : NormalPlayRules.StaminaCost(Id))}）" : Name;
         }
     }
 
@@ -49,6 +49,7 @@ namespace PromptMatrixStudio.ViewModels
         public string LoadedManifestPath { get; private set; }
         public string Message { get => message; private set { message = value; OnPropertyChanged(); } }
         public string State => state;
+        public bool IsRuleV2 => NormalPlayPackage.RuleVersion(package) == 2;
         public bool IsNormalPlay => NormalPlayPackage.Supports(package);
         public bool IsFullInteraction => CanChooseRole || package?.SchemaVersion == GamePackageStorage.IndependentTextVersion;
         public bool CanChooseRole => package?.SchemaVersion == GamePackageStorage.FullInteractionVersion;
@@ -63,7 +64,7 @@ namespace PromptMatrixStudio.ViewModels
         public bool IsPlaying => state == "playing";
         public bool IsShowingResult => state == "result";
         public bool IsFinished => state == "finished";
-        public bool CanStart => IsChoosing && Employees.Contains(SelectedEmployee) && Customers.Contains(SelectedCustomer)
+        public bool CanStart => !IsRuleV2 && IsChoosing && Employees.Contains(SelectedEmployee) && Customers.Contains(SelectedCustomer)
             && Interactions.Contains(SelectedInteraction) && AvailableActions.Count > 0;
         private bool SessionActive => state != "selection";
         public PackageCharacter SelectedEmployee
@@ -100,6 +101,7 @@ namespace PromptMatrixStudio.ViewModels
             : Employees.Count == 0 ? "従業員が不足しています。制作側で登録して再出力してください。"
             : Customers.Count == 0 ? "客、またはプレイヤーが不足しています。制作側で登録して再出力してください。"
             : SelectedEmployee == null || SelectedCustomer == null || SelectedInteraction == null ? "参加者と交流を選択してください。"
+            : IsRuleV2 ? NormalPlayContract.DescribeV2(AvailableActions.Select(a => (a.Id, a.Name)))
             : IsFullInteraction && !SelectedInteraction.Actions.Any(HasNormalPlayRule) ? "この交流には通常交流の判定規則がある行動がありません。収録素材の確認タブで確認できます。"
             : IsNormalPlay ? AvailableActions.Count > 0 ? "採用素材の揃った行動で通常交流を始められます。"
                 : "選択した従業員・交流に必要な反応セルが未収録です。別の組を選ぶか、制作側で出力してください。"
@@ -190,7 +192,8 @@ namespace PromptMatrixStudio.ViewModels
                 SelectedEmployee = Employees.FirstOrDefault(c => recordedEmployees.Contains(c.Id)) ?? Employees.FirstOrDefault();
                 SelectedCustomer = Customers.FirstOrDefault();
                 SelectedInteraction = Interactions.FirstOrDefault();
-                Message = IsFullInteraction ? $"版{loaded.SchemaVersion}パッケージを読み込みました。通常交流はルール版1を使用します。"
+                Message = IsRuleV2 ? "版4パッケージ（ルール版2）を読み込みました。プレイは未対応です。"
+                    : IsFullInteraction ? $"版{loaded.SchemaVersion}パッケージを読み込みました。通常交流はルール版1を使用します。"
                     : IsNormalPlay ? "通常交流パッケージを読み込みました。" : "1セル部分パッケージを読み込みました。";
                 return true;
             }
@@ -219,7 +222,8 @@ namespace PromptMatrixStudio.ViewModels
                     var missing = new List<string>();
                     foreach (var action in SelectedInteraction.Actions.Where(HasNormalPlayRule))
                     {
-                        var absent = new[] { NormalPlayRules.Normal, NormalPlayRules.Confused }.Where(reaction =>
+                        var reactions = IsRuleV2 ? NormalPlayRulesV2.Reactions : new[] { NormalPlayRules.Normal, NormalPlayRules.Confused };
+                        var absent = reactions.Where(reaction =>
                             package.FindScene(new PackageCell { CharacterId = SelectedEmployee.Id, InteractionId = SelectedInteraction.Id,
                                 ActionId = action.Id, ReactionId = reaction }) == null).ToArray();
                         if (absent.Length == 0) AvailableActions.Add(GetActionButton(action));
@@ -238,14 +242,14 @@ namespace PromptMatrixStudio.ViewModels
             OnPropertyChanged(nameof(CanStart));
             CommandManager.InvalidateRequerySuggested();
         }
-        private static bool HasNormalPlayRule(PackageLabel action) =>
+        private bool HasNormalPlayRule(PackageLabel action) => IsRuleV2 ? NormalPlayRulesV2.Actions.Contains(action.Id) :
             action.Id == NormalPlayRules.MatchPartner || action.Id == NormalPlayRules.MoveIntensely;
 
         private DemoAction GetActionButton(PackageLabel action)
         {
             if (!actionButtons.TryGetValue(action, out var button))
             {
-                button = new DemoAction(action, IsNormalPlay);
+                button = new DemoAction(action, IsNormalPlay, IsRuleV2);
                 actionButtons.Add(action, button);
             }
             return button;
@@ -268,7 +272,7 @@ namespace PromptMatrixStudio.ViewModels
         private void NotifyState()
         {
             foreach (var name in new[] { nameof(State), nameof(IsChoosing), nameof(IsPlaying), nameof(IsShowingResult), nameof(IsFinished),
-                nameof(CanStart), nameof(SessionStatus), nameof(IsNormalPlay), nameof(IsFullInteraction), nameof(CanChooseRole), nameof(CanContinue), nameof(HistorySummary) }) OnPropertyChanged(name);
+                nameof(CanStart), nameof(SessionStatus), nameof(IsNormalPlay), nameof(IsRuleV2), nameof(IsFullInteraction), nameof(CanChooseRole), nameof(CanContinue), nameof(HistorySummary) }) OnPropertyChanged(name);
             CommandManager.InvalidateRequerySuggested();
         }
         public bool TryStart()

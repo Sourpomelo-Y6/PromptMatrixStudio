@@ -10,13 +10,10 @@ namespace PromptMatrixStudio.Services
 {
     public static class NormalPlayPackage
     {
-        internal static bool Supports(GamePackage package) => package?.SchemaVersion switch
-        {
-            2 => package.RuleVersion == 1,
-            GamePackageStorage.FullInteractionVersion => package.RuleVersion is 0 or 1,
-            GamePackageStorage.IndependentTextVersion => package.RuleVersion == 0,
-            _ => false
-        };
+        public static int RuleVersion(GamePackage package) => package == null ? 0 :
+            NormalPlayContract.Resolve(package.SchemaVersion, package.RuleVersion);
+
+        internal static bool Supports(GamePackage package) => RuleVersion(package) != 0;
 
         public static NormalPlaySession Start(GamePackage package, string directory, string employeeId, string customerId,
             string interactionId, int stamina = NormalPlayRules.DefaultStamina, uint seed = NormalPlayRules.DefaultSeed)
@@ -30,8 +27,8 @@ namespace PromptMatrixStudio.Services
         internal static NormalPlaySession StartWithAsset(GamePackage package, string directory, string employeeId, string customerId,
             string interactionId, int stamina, uint seed, Action<BitmapImage, PackageVariant> receiveAsset)
         {
-            if (!Supports(package))
-                throw new InvalidDataException("通常交流にはパッケージ版2～4と、対応するルール版が必要です。");
+            if (RuleVersion(package) != 1)
+                throw new InvalidDataException("この開始処理には通常交流ルール版1が必要です。");
             var employee = package.Characters.SingleOrDefault(c => c.Id == employeeId && c.CharacterType == Character.EmployeeType);
             var customer = package.Characters.SingleOrDefault(c => c.Id == customerId && c.CharacterType == Character.CustomerOrPlayerType);
             var interaction = package.Interactions.SingleOrDefault(i => i.Id == interactionId);

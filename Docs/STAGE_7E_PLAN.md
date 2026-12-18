@@ -1,6 +1,6 @@
 # 第7-E　通常交流ルール版2の実装計画
 
-[第7-D-7の採用仕様](NORMAL_PLAY_RULES_V2.md)に基づく計画。**7-E-1・7-E-2の共通判定と検証を完了。** 出力・読込は7-E-3から着手する。第7-Eの到達点は、制作側で明示的に版2を指定し、WPFのデモプレイとUnityの単独交流で同じ4行動・6反応・終了理由を再現できること。
+[第7-D-7の採用仕様](NORMAL_PLAY_RULES_V2.md)に基づく計画。**7-E-3まで完了。** ルール版2は素材と行動の確認まで対応。プレイ画面は7-E-4で設計する。第7-Eの到達点は、制作側で明示的に版2を指定し、WPFのデモプレイとUnityの単独交流で同じ4行動・6反応・終了理由を再現できること。
 
 ## 1. 利用の流れと互換性
 
@@ -8,7 +8,7 @@
 2. 素材確認から通常交流に進む。開始前にルール版、使用可能な行動、相性、体力8・最大5手を示す。担当者・相手・交流を確認して開始する。進行中の版切替は行わない。
 3. 版2は第7-Eでは「基本4行動・特殊未対応」と明記する。終了後は理由と履歴を確認し、同じ組で再プレイ、参加者選択、素材確認に戻れる。再プレイは初期seed、状態、本文の位置、各セルの候補位置、履歴を初期化する。
 
-### パッケージ受入表（第7-Eでの採用案）
+### パッケージ受入表（第7-E完了時の利用範囲）
 
 |schema_version|rule_version|扱い|
 |---|---|---|
@@ -91,3 +91,27 @@ pwsh -NoProfile -File Tests/VerifyNormalPlayRulesV2.ps1 -Target Player
 - 抽選区間、重み0、状態補正の境界、体力不足、回復中の入力制限・手動終了、0手取消、セル不足、読込再試行、古い手数と再入の拒否を確認した。
 
 既存の[Unity総合検証](../Tests/VerifyUnityGame.ps1)もDebug Playerを再ビルドして実施。WPFデモ18項目、Unity Editor・Player各39項目、通常交流画面16項目、営業画面15項目、営業保存48項目を含む回帰検証に合格した。画面検証は既存の版1が対象。
+
+## 5. 第7-E-3　版4の明示出力と読込
+
+[データ出力](DATA_EXPORT.md)の版4チェックをオンにすると、通常交流ルール版2を指定できる。指定時は交流全セル・全件の検査結果にルール版を表示し、出力時に整数の `rule_version: 2` を記録する。版4をオフにすると指定も解除する。既定の版4出力は引き続きこの項目を省略する。
+
+[共通の版判定](../UnityGame/Assets/PromptMatrixGame/Runtime/NormalPlayContract.cs)を[WPF](../PromptMatrixStudio/Services/NormalPlayPackage.cs)と[Unity](../UnityGame/Assets/PromptMatrixGame/Runtime/NormalPlayPackage.cs)で使用する。既存の版1用開始処理はルール版2を拒否する。Unityの1席営業・営業保存もルール版1に限定する。ルール版2は選択した従業員と交流について、基本4行動のうち6反応が揃った行動を提示する。未宣言の行動は利用対象外。宣言された行動で1セルでも欠落した場合は版4の完全性検査で読込を止める。
+
+[WPF出力検証](../Tests/VerifyIndependentExport.ps1)がTestResults内に作成した同じ模擬パッケージを[Unityの読込検証](../UnityGame/Assets/PromptMatrixGame/Runtime/Verification.PackagePreview.cs)でも使用した。WPFのDebugビルド後、リポジトリ直下で次を実行する。Unityのパスはインストール先に合わせる。
+
+```powershell
+pwsh -NoProfile -Sta -File Tests/VerifyPackageReaders.ps1
+pwsh -NoProfile -Sta -File Tests/VerifyUnityGame.ps1 -UnityPath 'C:/Program Files/Unity 2021.3.45f2/Editor/Unity.exe'
+```
+
+|検証入力|WPF・Unityで確認した結果|
+|---|---|
+|版4・ルール版2、交流全セルと全件|基本4行動を特定。交流全セルは4×6の24セル|
+|フェイントだけを有効にして出力|利用可能な行動は feint_stop のみ|
+|相手未登録、開始素材のみ|素材確認可、基本行動0件、開始不可|
+|明示値1・99・文字列・小数・null・重複、宣言済みセル欠落|読込拒否。直前に読み込んだ候補を残さない|
+|版4・省略または0|従来のルール版1。0指定の24セルでは既存の2行動のみ利用可能。Unityで営業可|
+|版2指定後に旧版4を再読込|版1での開始が再び可能。版2の選択状態を持ち越さない|
+
+WPFとUnity Editorで既存の共通読込12ケースに合格。Unity Debug Playerでは実際のボタンから版2の素材確認と参加者選択へ進み、通常交流を開始できず営業にも入れないことを確認した。版2のプレイは第7-E-5・6で接続する。

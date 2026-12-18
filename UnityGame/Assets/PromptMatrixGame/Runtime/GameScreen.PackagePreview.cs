@@ -139,6 +139,15 @@ namespace PromptMatrixGame
                     throw new InvalidOperationException(prefix + " version 4 text differs from WPF");
             }
 
+            Verification.VerifyRule2Packages(root);
+            manifest.text = Path.Combine(root, "v2-single", "manifest.json");
+            Click(loadButton);
+            Click(Named("EnterNormalFromPreview"));
+            if (!session.IsRuleV2 || session.AvailableActions.Length != 4 ||
+                Buttons().Any(b => b.interactable && (b.GetComponentInChildren<Text>().text == "開始"
+                    || b.GetComponentInChildren<Text>().text == "1席営業へ")))
+                throw new InvalidOperationException("Rule 2 selection controls");
+
             manifest.text = Path.Combine(root, "all", "manifest.json");
             Click(loadButton);
             var row = suite.rows.First(r => r.is_player && r.variant_index == 2 && r.lines.Length == 4);

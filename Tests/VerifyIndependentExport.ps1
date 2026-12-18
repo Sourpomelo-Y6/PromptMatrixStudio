@@ -69,12 +69,25 @@ try {
     [Windows.Threading.Dispatcher]::CurrentDispatcher.Invoke([Action]{}, [Windows.Threading.DispatcherPriority]::Background)
     $toggle.SetCurrentValue([Windows.Controls.Primitives.ToggleButton]::IsCheckedProperty,$true)
     Assert ($export.UseIndependentText) 'Version switch binding'
+    $ruleToggle = $window.FindName('RuleVersion2Export')
+    Assert (!$export.UseRuleVersion2) 'Rule 1 remains default'
+    $ruleToggle.SetCurrentValue([Windows.Controls.Primitives.ToggleButton]::IsCheckedProperty,$true)
+    Assert ($export.UseRuleVersion2) 'Rule 2 binding'
+    $toggle.SetCurrentValue([Windows.Controls.Primitives.ToggleButton]::IsCheckedProperty,$false)
+    Assert (!$export.UseRuleVersion2) 'Version 3 clears rule 2'
+    $toggle.SetCurrentValue([Windows.Controls.Primitives.ToggleButton]::IsCheckedProperty,$true)
 } finally { $window.Close() }
 Assert (!$export.TryPrepareAll($true) -and $export.AllInspection -match '発言後の描写 6 件' -and $export.AllIssues.Count -eq 6 -and !(Test-Path $export.OutputDirectory)) 'Missing images block publication'
 Set-Scenes $first $tea
 Assert ($export.TryPrepareInteraction($false) -and $export.InteractionInspection -match '発言前の描写 6 件' -and !(Test-Path $export.OutputDirectory)) 'Optional count without publishing'
 Assert ($export.TryPrepareInteraction($true)) 'Allow no partner or narration'
 $empty = Read-Moved 'empty'
+Assert ((Get-Content (Join-Path $dir 'empty/manifest.json') -Raw) -notmatch '"rule_version"') 'Default v4 omits rule'
+$export.UseRuleVersion2=$true
+Assert ($export.TryPrepareInteraction($true)) 'Rule 2 without customer'
+$noPartner=Read-Moved 'v2-empty'
+Assert ($noPartner.RuleVersion -eq 2) 'Explicit rule 2'
+$export.UseRuleVersion2=$false
 Assert ($empty.PartnerDialogues.Count -eq 0 -and $empty.Narrations.Count -eq 0 -and $empty.Scenes.Count -eq 6) 'Empty optional lists'
 $cell = $vm.InteractionText.Current
 $cell.Adoption.AdditionalText = @([PromptMatrixStudio.Models.SceneTextDraft]@{EmployeeDialogue='second'; Narration='PRIVATE-old'},[PromptMatrixStudio.Models.SceneTextDraft]@{EmployeeDialogue='third'})
@@ -223,4 +236,57 @@ Assert (!$export.TryPrepareInteraction($false) -and $export.InteractionInspectio
 if ($RunDirectory) {
     @{rows=$rows; turns=$turns} | ConvertTo-Json -Depth 12 | Set-Content (Join-Path $dir 'wpf.json')
 }
-'Independent export checks passed'
+# Export real version 4 manifests through the same commands as the UI.
+$export.UseIndependentText=$true
+$export.UseRuleVersion2=$true
+$basic=New-Interaction 'Basic4'
+$ids=@('move_directly','match_partner','move_intensely','feint_stop')
+foreach ($a in $basic.Actions) { $a.Enabled=$a.Id -in $ids }
+Set-Scenes $second $basic
+Set-Scenes $first $basic
+Assert ($export.TryPrepareInteraction($true)) 'Rule 2 interaction'
+$v2=Read-Moved 'v2-single'
+Assert ($v2.RuleVersion -eq 2 -and $v2.Scenes.Count -eq 24 -and $v2.Scope.Mode -eq 'interaction') 'Rule 2 full matrix'
+Assert ($export.TryPrepareAll($true)) 'Rule 2 all'
+$v2all=Read-Moved 'v2-all'
+Assert ($v2all.RuleVersion -eq 2 -and $v2all.Scope.Mode -eq 'all') 'Rule 2 all manifest'
+foreach ($a in $basic.Actions) { $a.Enabled=$a.Id -eq 'feint_stop' }
+Assert ($export.TryPrepareInteraction($true)) 'Rule 2 one action'
+$null=Read-Moved 'v2-partial'
+foreach ($folder in 'v2-single','v2-all','v2-partial','v2-empty') {
+    $manifest=Join-Path $dir "$folder/manifest.json"
+    Assert ($preview.TryLoad($manifest) -and $preview.IsIndependent) "Preview $folder"
+    Assert ($demo.TryLoad($manifest) -and $demo.IsRuleV2) "Load $folder"
+    if ($folder -eq 'v2-empty') {
+        Assert (!$demo.Customers.Count -and !$demo.AvailableActions.Count) 'No customer or basic action'
+    } else {
+        $demo.SelectedInteraction=$demo.Interactions | Where-Object Id -eq $basic.Id
+        $expected=if ($folder -eq 'v2-partial') { 'feint_stop' } else { ($ids | Sort-Object) -join ',' }
+        Assert ((($demo.AvailableActions.Id | Sort-Object) -join ',') -eq $expected) "Actions $folder"
+        Assert ($demo.SelectionStatus -match 'ルール版2') "Rule summary $folder"
+    }
+    Assert (!$demo.CanStart -and !$demo.TryStart()) "No legacy start $folder"
+}
+$raw=Get-Content (Join-Path $dir 'v2-single/manifest.json') -Raw
+$zero=Join-Path $dir 'v4-zero'
+Copy-Item -LiteralPath (Join-Path $dir 'v2-single') -Destination $zero -Recurse
+$zeroPath=Join-Path $zero 'manifest.json'
+($raw -replace '"rule_version"\s*:\s*2','"rule_version":0') | Set-Content $zeroPath
+Assert ($demo.TryLoad($zeroPath) -and !$demo.IsRuleV2 -and $demo.CanStart -and $demo.AvailableActions.Count -eq 2) 'Explicit zero remains rule 1'
+$invalid=@{one='1'; unknown='99'; quoted='"2"'; fraction='2.5'; nullValue='null'; duplicate='2,"rule_version":2'}
+foreach ($key in $invalid.Keys) {
+    $dest=Join-Path $dir "v2-bad-$key"
+    Copy-Item -LiteralPath (Join-Path $dir 'v2-single') -Destination $dest -Recurse
+    $file=Join-Path $dest 'manifest.json'
+    ($raw -replace '"rule_version"\s*:\s*2',('"rule_version":'+$invalid[$key])) | Set-Content $file
+    Assert (!$demo.TryLoad($file) -and !$demo.AvailableActions.Count) "Reject $key"
+}
+$broken=Join-Path $dir 'v2-bad-cell'
+Copy-Item -LiteralPath (Join-Path $dir 'v2-single') -Destination $broken -Recurse
+$data=$raw | ConvertFrom-Json
+$data.scenes=$data.scenes[1..23]
+$data.scope.cells=$data.scope.cells[1..23]
+$data | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $broken 'manifest.json')
+Assert (!$demo.TryLoad((Join-Path $broken 'manifest.json'))) 'Reject incomplete matrix'
+Assert ($demo.TryLoad($path) -and !$demo.IsRuleV2 -and $demo.CanStart) 'Return to legacy v4'
+'Independent export and rule 2 checks passed'

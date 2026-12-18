@@ -1,6 +1,6 @@
 # 第7-D段階　通常交流ルール版2の実装プラン
 
-**進捗**　[7-D-1・7-D-2の試算と検証結果](STAGE_7D_SIMULATION.md)と[7-D-3の6反応・フェイント比較](STAGE_7D_REACTIONS.md)を記録。[7-D-4の特殊成立の試算](STAGE_7D_HEARTS.md)と[7-D-5の終了条件・満足度の試算](STAGE_7D_SCORE.md)まで実施。[7-D-6の大量試算と調整案](STAGE_7D_BALANCE.md)を記録。[7-D-7の採用仕様](NORMAL_PLAY_RULES_V2.md)と[第7-Eの実装計画](STAGE_7E_PLAN.md)を作成。第7-E-2までの共通判定を実装済み。画面接続は後続段階。
+**進捗**　[7-D-1・7-D-2の試算と検証結果](STAGE_7D_SIMULATION.md)と[7-D-3の6反応・フェイント比較](STAGE_7D_REACTIONS.md)を記録。[7-D-4の特殊成立の試算](STAGE_7D_HEARTS.md)と[7-D-5の終了条件・満足度の試算](STAGE_7D_SCORE.md)まで実施。[7-D-6の大量試算と調整案](STAGE_7D_BALANCE.md)を記録。[7-D-7の採用仕様](NORMAL_PLAY_RULES_V2.md)と[第7-Eの実装計画](STAGE_7E_PLAN.md)を作成。第7-E-3までの共通判定と版4の出力・読込を実装済み。版2のプレイ画面は後続段階。
 
 [第7-Aの設計案](STAGE_7A_GAMEPLAY.md)を引き継ぎ、[第7-Cで共通化した個別交流画面](STAGE_7C_VERIFICATION.md)に導入するルールを検討する。第7-Dではゲーム本体と切り離して試算し、採用値とその根拠を決める。以下は試算前の初期候補を記録したもの。実装時は第7-D-7の採用仕様を参照する。
 

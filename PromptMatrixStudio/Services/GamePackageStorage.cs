@@ -22,7 +22,15 @@ namespace PromptMatrixStudio.Services
         {
             var root = StudioStorage.ResolveDataFile(directory);
             var manifest = StudioStorage.ResolveDataFile(Path.Combine(root, "manifest.json"));
-            var package = JsonSerializer.Deserialize<GamePackage>(File.ReadAllText(manifest, Encoding.UTF8));
+            var json = File.ReadAllText(manifest, Encoding.UTF8);
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("パッケージの形式が不正です。");
+            var versions = new HashSet<string>();
+            foreach (var field in document.RootElement.EnumerateObject())
+                if ((field.Name == "schema_version" || field.Name == "rule_version") && !versions.Add(field.Name))
+                    throw new InvalidDataException(field.Name + " が重複しています。");
+            var package = JsonSerializer.Deserialize<GamePackage>(json);
             Validate(package);
             foreach (var image in package.Scenes.SelectMany(scene => scene.Variants).Select(variant => variant.Image).Distinct())
                 ReadImage(ResolveImage(root, image));
@@ -66,8 +74,8 @@ namespace PromptMatrixStudio.Services
                 throw new InvalidDataException("未対応の版または言語です。");
             var independent = package.SchemaVersion == IndependentTextVersion;
             var complete = package.SchemaVersion == FullInteractionVersion || independent;
-            if (independent ? package.RuleVersion != 0 : (package.SchemaVersion == 2 || complete) && !NormalPlayPackage.Supports(package))
-                throw new InvalidDataException("未対応の通常交流ルール版です。");
+            if ((package.SchemaVersion == 2 || complete) && !NormalPlayPackage.Supports(package))
+                throw new InvalidDataException($"未対応の通常交流ルール版です。版{package.SchemaVersion} / rule_version={package.RuleVersion}");
             var mode = package.Scope?.Mode;
             var all = complete && mode == AllInteractionsScope;
             var validMode = complete ? all || mode == FullInteractionScope : mode == "partial";

@@ -28,9 +28,25 @@ namespace PromptMatrixStudio.ViewModels
             {
                 if (useIndependentText == value) return;
                 useIndependentText = value;
+                if (!value) UseRuleVersion2 = false;
                 OnPropertyChanged();
                 InteractionInspection = InspectInteractionPrompt;
                 SetCompleteInspection(true, "全従業員・全交流の有効セルを検査します。", Array.Empty<ExportCellIssue>());
+            }
+        }
+
+        private bool useRuleVersion2;
+        public bool UseRuleVersion2
+        {
+            get => useRuleVersion2;
+            set
+            {
+                var enabled = UseIndependentText && value;
+                if (useRuleVersion2 == enabled) return;
+                useRuleVersion2 = enabled;
+                OnPropertyChanged();
+                InteractionInspection = InspectInteractionPrompt;
+                SetCompleteInspection(true, "ルール版が変更されました。全件を再検査してください。", Array.Empty<ExportCellIssue>());
             }
         }
 

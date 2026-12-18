@@ -8,20 +8,17 @@ namespace PromptMatrixGame
 {
     public static class NormalPlayPackage
     {
-        internal static bool Supports(Package package) => package?.schema_version switch
-        {
-            2 => package.rule_version == 1,
-            PackageReader.PreviewVersion => package.rule_version == 0 || package.rule_version == 1,
-            PackageReader.IndependentVersion => package.rule_version == 0,
-            _ => false
-        };
+        public static int RuleVersion(Package package) => package == null ? 0 :
+            NormalPlayContract.Resolve(package.schema_version, package.rule_version);
+
+        internal static bool Supports(Package package) => RuleVersion(package) != 0;
 
         public static NormalPlaySession Start(Package package, string directory, string employeeId, string customerId,
             string interactionId, int stamina = NormalPlayRules.DefaultStamina, uint seed = NormalPlayRules.DefaultSeed,
             Action<Texture2D> receiveImage = null, Action<Variant> receiveVariant = null)
         {
-            if (!Supports(package))
-                throw new InvalidDataException("通常交流にはパッケージ版2～4と、対応するルール版が必要です。");
+            if (RuleVersion(package) != 1)
+                throw new InvalidDataException("この開始処理には通常交流ルール版1が必要です。");
             var employee = package.characters.SingleOrDefault(c => c.character_id == employeeId && c.character_type == "employee");
             var customer = package.characters.SingleOrDefault(c => c.character_id == customerId && c.character_type == "customer_or_player");
             var interaction = package.interaction_types.SingleOrDefault(i => i.interaction_type_id == interactionId);

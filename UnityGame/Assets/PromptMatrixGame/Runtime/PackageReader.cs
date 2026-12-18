@@ -2,6 +2,9 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Globalization;
+using System.Runtime.Serialization.Json;
+using System.Xml;
 using UnityEngine;
 
 namespace PromptMatrixGame
@@ -54,7 +57,11 @@ namespace PromptMatrixGame
                 fingerprint = BitConverter.ToString(hash.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
             Package package;
             using (var reader = new StreamReader(new MemoryStream(bytes), Encoding.UTF8))
-                package = JsonUtility.FromJson<Package>(reader.ReadToEnd());
+            {
+                var json = reader.ReadToEnd();
+                package = JsonUtility.FromJson<Package>(json);
+                if (package != null) ValidateVersions(json, package);
+            }
             Validate(package);
             var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
             try
@@ -65,12 +72,38 @@ namespace PromptMatrixGame
             finally { ReleaseImage(texture); }
             return package;
         }
+        // JsonUtility can silently coerce a string, fraction or null to an integer.
+        // Check the original top-level tokens so invalid versions cannot enable rule 1 or 2.
+        private static void ValidateVersions(string json, Package package)
+        {
+            bool schema = false, rule = false;
+            try
+            {
+                using var reader = JsonReaderWriterFactory.CreateJsonReader(Encoding.UTF8.GetBytes(json), XmlDictionaryReaderQuotas.Max);
+                while (reader.Read())
+                {
+                    if (reader.Depth != 1 || reader.NodeType != XmlNodeType.Element) continue;
+                    var key = reader.LocalName;
+                    if (key != "schema_version" && key != "rule_version") continue;
+                    bool isRule = key == "rule_version";
+                    Require(!(isRule ? rule : schema) && reader.GetAttribute("type") == "number",
+                        key + " は重複しない整数で指定してください。");
+                    reader.ReadStartElement();
+                    Require(int.TryParse(reader.ReadContentAsString(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int value)
+                        && value == (isRule ? package.rule_version : package.schema_version), key + " は整数で指定してください。");
+                    if (isRule) rule = true;
+                    else schema = true;
+                }
+            }
+            catch (XmlException ex) { throw new InvalidDataException("パッケージの版を確認できません。", ex); }
+        }
+
         public static void Validate(Package p)
         {
             Require(p != null && (p.schema_version == 1 || p.schema_version == 2 || p.FullInteraction)
                 && p.default_language == "ja", "未対応の版または言語です。");
             var preview = p.FullInteraction;
-            Require((p.schema_version != 2 && !preview) || NormalPlayPackage.Supports(p), "未対応の通常交流ルール版です。");
+            Require((p.schema_version != 2 && !preview) || NormalPlayPackage.Supports(p), $"未対応の通常交流ルール版です。版{p.schema_version} / rule_version={p.rule_version}");
             var mode = p.scope?.mode;
             var all = preview && mode == AllScope;
             var validMode = preview ? all || mode == InteractionScope : mode == "partial";

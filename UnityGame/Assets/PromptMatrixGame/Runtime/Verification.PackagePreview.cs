@@ -29,9 +29,38 @@ namespace PromptMatrixGame
 
     public static partial class Verification
     {
+        internal static void VerifyRule2Packages(string root)
+        {
+            using var demo = new DemoSession();
+            string Manifest(string folder) => Path.Combine(root, folder, "manifest.json");
+            foreach (var folder in new[] { "v2-single", "v2-all", "v2-partial", "v2-empty" })
+            {
+                Check(demo.Load(Manifest(folder)) && demo.IsRuleV2 && demo.Independent, folder + " " + demo.Message);
+                if (folder == "v2-empty")
+                    Check(demo.Customers.Length == 0 && demo.AvailableActions.Length == 0, "No customer or basic action");
+                else
+                {
+                    var basic = demo.Interactions.Single(i => i.name == "Basic4");
+                    Check(demo.Select(demo.Employee, demo.Customer, basic), "Rule 2 selection");
+                    var expected = folder == "v2-partial" ? new[] { "feint_stop" } :
+                        new[] { "move_directly", "match_partner", "move_intensely", "feint_stop" };
+                    Check(demo.AvailableActions.Select(a => a.id).OrderBy(id => id).SequenceEqual(expected.OrderBy(id => id))
+                        && demo.SelectionStatus.Contains("ルール版2"), "Rule 2 actions " + folder);
+                }
+                Check(!demo.SupportsService && !demo.CanStart && !demo.Start(), "Rule 2 cannot enter legacy play");
+            }
+            Check(demo.Load(Manifest("v4-zero")) && !demo.IsRuleV2 && demo.CanStart && demo.SupportsService
+                && demo.AvailableActions.Length == 2, "Version 4 zero means rule 1");
+            foreach (var bad in new[] { "one", "unknown", "quoted", "fraction", "nullValue", "duplicate", "cell" })
+                Check(!demo.Load(Manifest("v2-bad-" + bad)) && !demo.HasPackage, "Rejected invalid " + bad);
+            Check(demo.Load(Manifest("single")) && !demo.IsRuleV2 && demo.CanStart && demo.SupportsService, "Return to rule 1");
+            Debug.Log("PROMPT_MATRIX_RULE2_PACKAGES_OK");
+        }
+
         public static void VerifyIndependent(string root)
         {
             Check(Application.isEditor, "Editor required.");
+            VerifyRule2Packages(root);
             var suite = JsonUtility.FromJson<IndependentSuite>(File.ReadAllText(Path.Combine(root, "wpf.json")));
             string Manifest(string folder) => Path.Combine(root, folder, "manifest.json");
             using var preview = new PackagePreview();

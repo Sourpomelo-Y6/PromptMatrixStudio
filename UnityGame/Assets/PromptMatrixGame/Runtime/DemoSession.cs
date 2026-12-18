@@ -31,8 +31,9 @@ namespace PromptMatrixGame
             : IsNormalPlay ? NormalActions.Where(a => !MissingReactions(a).Any()).ToArray()
             : Interaction.actions.Where(a => package.scenes.Any(s => s.character_id == Employee.character_id && s.interaction_type_id == Interaction.interaction_type_id && s.action_id == a.id)).ToArray();
         private Label[] NormalActions => Interaction.actions.Where(a =>
-            a.id == NormalPlayRules.MatchPartner || a.id == NormalPlayRules.MoveIntensely).ToArray();
-        private string[] MissingReactions(Label action) => new[] { NormalPlayRules.Normal, NormalPlayRules.Confused }
+            IsRuleV2 ? NormalPlayRulesV2.Actions.Contains(a.id) : a.id == NormalPlayRules.MatchPartner || a.id == NormalPlayRules.MoveIntensely).ToArray();
+        private string[] MissingReactions(Label action) =>
+            (IsRuleV2 ? NormalPlayRulesV2.Reactions : new[] { NormalPlayRules.Normal, NormalPlayRules.Confused })
             .Where(reaction => FindCell(action.id, reaction) == null).ToArray();
         private Scene FindCell(string action, string reaction) => package.FindScene(new Cell
         {
@@ -46,9 +47,10 @@ namespace PromptMatrixGame
         internal string ManifestFingerprint { get; private set; }
         public string Message { get; private set; } = "出力済みのmanifest.jsonを指定してください。";
         public bool HasPackage => package != null;
+        public bool IsRuleV2 => NormalPlayPackage.RuleVersion(package) == 2;
         public bool IsNormalPlay => NormalPlayPackage.Supports(package);
         public bool IsFullInteraction => package?.FullInteraction == true;
-        internal bool SupportsService => (package?.schema_version == 2 || Independent) && IsNormalPlay;
+        internal bool SupportsService => !IsRuleV2 && (package?.schema_version == 2 || Independent) && IsNormalPlay;
         internal Character[] Guests => Independent ? Customers.Where(c => c.partner_role == "customer").ToArray() : Customers;
 
         internal DemoSession NewSelection()
@@ -70,11 +72,12 @@ namespace PromptMatrixGame
         public string[] HistorySummary => normalSession?.History.Select(turn =>
             $"{turn.Number}. {ActionLabel(turn.ActionId)} → {ReactionLabel(turn.Draw.ReactionId)}（残り体力 {turn.Stamina}）").ToArray()
             ?? Array.Empty<string>();
-        public bool CanStart => HasPackage && State == PlayState.Selection && Employees.Contains(Employee) && Customers.Contains(Customer) && Interactions.Contains(Interaction) && AvailableActions.Length > 0;
+        public bool CanStart => !IsRuleV2 && HasPackage && State == PlayState.Selection && Employees.Contains(Employee) && Customers.Contains(Customer) && Interactions.Contains(Interaction) && AvailableActions.Length > 0;
         public string SelectionStatus => !HasPackage ? "パッケージ未読込"
             : Employees.Length == 0 ? "従業員が不足しています。"
             : Customers.Length == 0 ? IsFullInteraction ? "客、またはプレイヤーを登録して再出力してください。" : "客、またはプレイヤーが不足しています。"
             : Employee == null || Customer == null || Interaction == null ? "参加者と交流を選んでください。"
+            : IsRuleV2 ? NormalPlayContract.DescribeV2(AvailableActions.Select(a => (a.id, a.name)))
             : IsFullInteraction && NormalActions.Length == 0 ? "この交流には通常交流の判定規則がある行動がありません。収録素材の確認に戻れます。"
             : AvailableActions.Length == 0 ? "選択した従業員・交流のセルは未収録です。" : IsNormalPlay ? "採用素材の揃った行動で通常交流を始められます。" : "収録された行動を1回選択できます。";
         private IEnumerable<string> Preferences(Character employee = null) =>
@@ -119,7 +122,8 @@ namespace PromptMatrixGame
             Interactions = loaded.interaction_types;
             Employee = Employees.FirstOrDefault(c => recordedEmployees.Contains(c.character_id)) ?? Employees.FirstOrDefault();
             Customer = Customers.FirstOrDefault(); Interaction = Interactions.FirstOrDefault();
-            Message = IsFullInteraction ? $"版{package.schema_version}パッケージを読み込みました。通常交流はルール版1を使用します。"
+            Message = IsRuleV2 ? "版4パッケージ（ルール版2）を読み込みました。プレイは未対応です。"
+                : IsFullInteraction ? $"版{package.schema_version}パッケージを読み込みました。通常交流はルール版1を使用します。"
                 : IsNormalPlay ? "通常交流パッケージを読み込みました。" : "1セル部分パッケージを読み込みました。";
         }
         internal void ClearPackage()
