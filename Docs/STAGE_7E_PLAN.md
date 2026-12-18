@@ -1,6 +1,6 @@
 # 第7-E　通常交流ルール版2の実装計画
 
-[第7-D-7の採用仕様](NORMAL_PLAY_RULES_V2.md)に基づく計画。まだ実装していない。第7-Eの到達点は、制作側で明示的に版2を指定し、WPFのデモプレイとUnityの単独交流で同じ4行動・6反応・終了理由を再現できること。
+[第7-D-7の採用仕様](NORMAL_PLAY_RULES_V2.md)に基づく計画。**7-E-1・7-E-2の共通判定と検証を完了。** 出力・読込は7-E-3から着手する。第7-Eの到達点は、制作側で明示的に版2を指定し、WPFのデモプレイとUnityの単独交流で同じ4行動・6反応・終了理由を再現できること。
 
 ## 1. 利用の流れと互換性
 
@@ -64,3 +64,30 @@ Unityは左に大型画像・拡大・話者別本文、右上に残体力、実
 - **検証環境**　ビルド・起動はDebug限定。自動検証はTestResults内の一時データと模擬LLMのみ。Release保存領域にはアクセスしない。完成イメージと実画面を区別して記録する。
 
 第7-Fで特殊操作・追加抽選・演出を接続し、限定回復案と同じ条件で再比較する。第7-Gで営業・満足度・料金・保存を導入する。再開には版、確定状態と履歴、特殊・回復の使用状況、乱数、候補位置、未読位置、終了・精算状態を引き継ぐ。未知の版を自動変換しない。
+
+## 4. 第7-E-1・第7-E-2の実装と検証記録
+
+[共通判定](../UnityGame/Assets/PromptMatrixGame/Runtime/NormalPlaySessionV2.cs)をUnityのRuntimeに配置し、WPFから同じファイルをリンクした。版1のソースと既存の開始経路は維持。現時点では版2を画面から選択できない。
+
+- NormalPlayRulesV2.Start と Preview は初期状態と仮の手を返す。Check は選択不可の理由を返す。仮結果の Asset は未確定。FeintStatus と DiminishingMatch で行動選択時の補正を照会できる。
+- NormalPlaySessionV2 は特徴の一致を判定し、宣言済みで6反応の揃う行動を抽出する。TryPlay に行動IDと画面が認識する実行済み手数を渡す。素材取得には行動ID、反応ID、同じセルの確定済み回数（初回0）を渡す。呼出側は画像を読み込んでから素材を返す。未取得や読込エラーなら状態を保持する。
+- 成功時だけ履歴に素材と前後状態を記録する。TryEnd は0手で取消、1手以上で手動終了。履歴の最終手は実行時の状態を保持するため、手動終了後の終了理由はセッションの State.End を使う。
+- 第7-E-1の模擬パッケージはメモリ上で宣言行動、24セルの有無、候補取得を模擬する。実際のmanifestの往復、版4独立文章の保持、未読ページ、画面側の操作制御は後続段階で検証する。
+
+[検証スクリプト](../Tests/VerifyNormalPlayRulesV2.ps1)はPowerShell 7の新規プロセスで実行する。Source はビルド不要。ほかは最新のWPF Debug、Unity Editor、Unity Debug Playerの各ビルド成果物が必要。各DLLの判定処理をPowerShellから直接呼び出す。
+
+```powershell
+pwsh -NoProfile -File Tests/VerifyNormalPlayRulesV2.ps1 -Target Source
+pwsh -NoProfile -File Tests/VerifyNormalPlayRulesV2.ps1 -Target Wpf
+pwsh -NoProfile -File Tests/VerifyNormalPlayRulesV2.ps1 -Target Unity
+pwsh -NoProfile -File Tests/VerifyNormalPlayRulesV2.ps1 -Target Player
+```
+
+4対象で以下の検証に合格した。
+
+- 版1の既存5事例12手と抽選境界7件。消費超過、手動終了、体力切れ優先を含む。
+- [版2の固定5事例](../Tests/NormalPlayV2Cases.json)で6反応と各手の状態・乱数を確認。相性不一致のDMMMI（seed 1950）は初手の拒否後にMで回復し、5手目の再拒否で終了。IIII（seed 2732519868）は4手目に負担100、体力0でもダウン優先。
+- seed 1077、相性2条件×全1,024入力列を[試算処理](../Tests/NormalPlayHeartTrial.cs)と照合。Mの連続補正を有効化、Iの負担を15、開く条件を到達不能な101に設定して追加抽選を除外。終了・入力保留までの反応、状態、実差分、乱数、回復使用状況を比較した。
+- 抽選区間、重み0、状態補正の境界、体力不足、回復中の入力制限・手動終了、0手取消、セル不足、読込再試行、古い手数と再入の拒否を確認した。
+
+既存の[Unity総合検証](../Tests/VerifyUnityGame.ps1)もDebug Playerを再ビルドして実施。WPFデモ18項目、Unity Editor・Player各39項目、通常交流画面16項目、営業画面15項目、営業保存48項目を含む回帰検証に合格した。画面検証は既存の版1が対象。
