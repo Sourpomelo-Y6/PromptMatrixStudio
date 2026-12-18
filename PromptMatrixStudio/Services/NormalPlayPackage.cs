@@ -35,13 +35,14 @@ namespace PromptMatrixStudio.Services
         }
 
         internal static NormalPlaySessionV2 StartV2(GamePackage package, string directory, string employeeId,
-            string customerId, string interactionId, uint seed, Action<BitmapImage, PackageVariant> receiveAsset)
+            string customerId, string interactionId, uint seed, Action<BitmapImage, PackageVariant> receiveAsset,
+            bool enableSpecials = true)
         {
             if (RuleVersion(package) != 2)
                 throw new InvalidDataException("版4パッケージのルール版2を指定してください。");
             var source = new SessionSource(package, directory, employeeId, customerId, interactionId, receiveAsset);
             return new NormalPlaySessionV2(source.Employee.FeatureIds, source.Customer.PreferredFeatureIds,
-                source.Actions, source.HasCell, source.Load, seed);
+                source.Actions, source.HasCell, source.Load, seed, enableSpecials);
         }
 
         private sealed class SessionSource
@@ -87,7 +88,9 @@ namespace PromptMatrixStudio.Services
                     var dialogue = variant.Dialogue?.GetValueOrDefault("ja");
                     var narration = variant.Narration?.GetValueOrDefault("ja");
                     var asset = new NormalPlayAsset(variant.Id, path, dialogue, narration,
-                        allowMissingNarration: package.SchemaVersion == GamePackageStorage.IndependentTextVersion);
+                        allowMissingNarration: package.SchemaVersion == GamePackageStorage.IndependentTextVersion,
+                        variant.CustomerDialogue?.GetValueOrDefault("ja") ?? variant.PlayerDialogue?.GetValueOrDefault("ja"),
+                        variant.PreDialogueNarration?.GetValueOrDefault("ja"));
                     receiveAsset?.Invoke(image, variant);
                     return asset;
                 }

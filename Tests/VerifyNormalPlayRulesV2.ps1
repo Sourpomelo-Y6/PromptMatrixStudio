@@ -26,7 +26,7 @@ $loader = [Func[string,string,int,NormalPlayAsset]]{
     [NormalPlayAsset]::new("$action/$reaction/$visit",'mock.png','台詞','描写')
 }
 function New-Game([uint32]$seed,$cells=$hasCell,$load=$loader) {
-    [NormalPlaySessionV2]::new([string[]]@('A'),[string[]]@('B'),$actions,$cells,$load,$seed)
+    [NormalPlaySessionV2]::new([string[]]@('A'),[string[]]@('B'),$actions,$cells,$load,$seed,$false)
 }
 function Invoke-Move($game,$action,$expect='None',$number=$game.State.Turns) {
     $before=$game.State
@@ -112,11 +112,11 @@ Require-Rule ($attempts[0] -eq $attempts[1] -and $attempts[2] -eq 'match_partner
 # Inject boundary states only in tests, without adding a production state override.
 $ctor=[NormalPlayStateV2].GetConstructors('Instance,NonPublic')[0]
 $advance=[NormalPlayRulesV2].GetMethod('Advance',[Reflection.BindingFlags]'Static,NonPublic')
-function New-Boundary($burden,$stamina=8,$turns=0,$last='',$prior='',$reaction='normal',$intimacy=0,$excitement=0,$used=$false) {
-    $ctor.Invoke(@($false,[uint32]0,$turns,$stamina,$intimacy,$excitement,$burden,$last,$prior,$reaction,$used,[NormalPlayEndV2]::None))
+function New-Boundary($burden,$stamina=8,$turns=0,$last='',$prior='',$reaction='normal',$intimacy=0,$excitement=0,$used=$false,$seed=0,$captured=$false,$opened=$false) {
+    $ctor.Invoke(@($false,[uint32]$seed,$turns,$stamina,$intimacy,$excitement,$burden,$last,$prior,$reaction,$used,[NormalPlayEndV2]::None,$captured,$opened))
 }
 function Get-After($state,$action,$reaction) {
-    $advance.Invoke($null,@($state,$action,$reaction,[uint32]1))
+    $advance.Invoke($null,@($state,$action,$reaction,[uint32]1,$true,$null))
 }
 foreach ($n in 39,40) {
     $s=Get-After (New-Boundary ($n-25)) $direct 'refuse'
@@ -172,48 +172,115 @@ foreach ($roll in -1,100) {
     catch [ArgumentOutOfRangeException] {}
 }
 
-# Independent 7-D reference: no opening roll, tuned M and I, stop at the first illegal input.
-$OpenMin=101; $CaptureMin=80; $OpenChance=50; $Timing='After'
-foreach ($matched in $false,$true) {
-    $Affinity=[switch]$matched
-    . (Join-Path $PSScriptRoot 'InitializeNormalPlayHeartTrial.ps1')
-    $trial.DiminishingMatch=$true
-    $trial.Actions[2][3]=15
-    for ($code=0;$code -lt 1024;$code++) {
-        $order=''
-        for ($i=0;$i -lt 5;$i++) { $order+='DMIF'[($code -shr (2*$i)) -band 3] }
-        $steps=$trial.Play($order,1077)
-        $pref=if ($matched) {'A'} else {'B'}
-        $game=[NormalPlaySessionV2]::new([string[]]@('A'),[string[]]@($pref),$actions,$hasCell,$loader,1077)
-        $s=$game.State
-        $visits=@{}
-        $used=$false; $limited=$false
-        for ($i=0;$i -lt 5;$i++) {
-            $action=$ids[[string]$order[$i]]
-            if ($limited -and $action -ne $match) { Invoke-Move $game $action RecoveryOnly; break }
-            if ($i -ge $steps.Count) { Invoke-Move $game $action Stamina; break }
-            $e=$steps[$i]; $v=$e.After
-            $t=Invoke-Move $game $action
-            $key="$action/$($e.Reaction)"
-            $visit=[int]$visits[$key]
-            Require-Rule ($t.Asset.CandidateId -ceq "$key/$visit") "candidate $matched $order $i"
-            $visits[$key]=$visit+1
-            $limited=$e.Reaction -eq 'refuse' -and !$used -and $v.Burden -lt 40
-            $used=$used -or $limited
-            $end=[Trial7D.ScoreTrial]::Reason($e,!$limited,5)
-            if (!$end) { $end='None' }
-            $next=$t.After
-            Require-Rule ($next.End.ToString() -eq $end -and $next.Seed -eq $e.Seed -and $t.ReactionId -eq $e.Reaction -and
-                $next.Turns -eq $i+1 -and $next.RecoveryUsed -eq $used -and $next.Stamina -eq $v.Stamina -and
-                $next.Intimacy -eq $v.Intimacy -and $next.Excitement -eq $v.Excitement -and $next.Burden -eq $v.Burden -and
-                $t.StaminaDelta -eq $v.Stamina-$s.Stamina -and $t.IntimacyDelta -eq $v.Intimacy-$s.Intimacy -and
-                $t.ExcitementDelta -eq $v.Excitement-$s.Excitement -and $t.BurdenDelta -eq $v.Burden-$s.Burden) "$matched $order step $i"
-            $s=$next
-            if ($end -ne 'None') {
-                for ($j=$i+1;$j -lt 5;$j++) { Invoke-Move $game $ids[[string]$order[$j]] Ended }
-                break
+$capture='capture_heart'
+$all=[string[]]($actions+$capture)
+foreach ($pair in @(@(79,40,2,'LowExcitement'),@(80,41,2,'HighBurden'),@(80,40,1,'Stamina'),@(80,40,2,'None'))) {
+    $s=New-Boundary $pair[1] $pair[2] -excitement $pair[0]
+    Require-Rule ([NormalPlayRulesV2]::Check($s,$capture).ToString() -eq $pair[3]) "capture $pair"
+    Require-Rule (([NormalPlayRulesV2]::Weights($s,$capture) -join ',') -eq ([NormalPlayRulesV2]::Weights($s,$direct) -join ',')) 'borrow D'
+}
+foreach ($pair in @(@(64,30,256,$null),@(65,31,256,$null),@(65,30,256,49),@(65,30,212,50))) {
+    $s=New-Boundary $pair[1] -intimacy $pair[0] -excitement 80 -seed $pair[2]
+    $t=[NormalPlayRulesV2]::Preview($s,$capture)
+    Require-Rule ($t.OpenRoll -eq $pair[3] -and $t.After.Opened -eq ($pair[3] -eq 49) -and
+        $t.After.Captured -and $t.After.End -eq 'None' -and $t.IntimacyDelta -eq 0 -and
+        $t.ExcitementDelta -eq 0 -and $t.BurdenDelta -eq 0 -and
+        [NormalPlayRulesV2]::Check($t.After,$capture) -eq 'CaptureUsed') "opening $pair"
+}
+$s=New-Boundary 0 -intimacy 75 -excitement 80 -seed 1949
+$t=[NormalPlayRulesV2]::Preview($s,$capture)
+Require-Rule ($t.ReactionId -eq 'refuse' -and $t.SpecialId -eq 'capture_and_open' -and !$t.SpecialCounts -and
+    $t.After.Opened -and $t.After.Captured -and $t.After.RecoveryOnly -and
+    [NormalPlayRulesV2]::Check($t.After,$capture) -eq 'RecoveryOnly') 'refusal priority'
+$s=Get-After (New-Boundary 0 -intimacy 90) $direct 'down'
+Require-Rule ($s.Seed -eq 1 -and !$s.Opened) 'down skips opening'
+
+$retry=[Collections.Generic.List[string]]::new()
+$failCapture=[Func[string,string,int,NormalPlayAsset]]{
+    param($a,$r,$n)
+    if ($a -eq 'capture_heart') {
+        $retry.Add("$a/$r/$n")
+        if ($retry.Count -eq 1) { return $null }
+    }
+    $loader.Invoke($a,$r,$n)
+}
+$partialCapture=[Func[string,string,bool]]{param($a,$r) $a -ne 'capture_heart' -or $r -ne 'down'}
+foreach ($seed in 387276917,48,1077) {
+    foreach ($cells in $partialCapture,$hasCell) {
+        $g=[NormalPlaySessionV2]::new([string[]]@('A'),[string[]]@('A'),$all,$cells,$failCapture,$seed)
+        foreach ($a in $intense,$match,$intense,$match) { $fourth=Invoke-Move $g $a }
+        if ($cells -eq $partialCapture) { Invoke-Move $g $capture MissingCells; continue }
+        if ($seed -eq 387276917) { Invoke-Move $g $capture AssetFailure }
+        $t=Invoke-Move $g $capture
+        Require-Rule ($t.After.End -eq 'Stamina' -and $t.SpecialCounts) 'final capture'
+        switch ($seed) {
+            48 { Require-Rule ($fourth.OpenRoll -eq 37 -and $fourth.SpecialId -eq 'open_heart' -and
+                $null -eq $t.OpenRoll -and $t.SpecialId -eq $capture -and $t.After.Opened) 'separate' }
+            387276917 { Require-Rule ($fourth.OpenRoll -eq 97 -and $fourth.ReactionSeed -eq 3161163897 -and
+                $fourth.After.Seed -eq 4195751812 -and $t.OpenRoll -eq 31 -and $t.After.Seed -eq 1362698070 -and
+                $t.SpecialId -eq 'capture_and_open' -and $t.After.Intimacy -eq 80 -and $t.After.Excitement -eq 85 -and
+                $t.After.Burden -eq 0 -and $retry[0] -eq $retry[1]) 'retry together' }
+            1077 { Require-Rule (!$t.After.Opened -and $t.SpecialId -eq $capture) 'capture only' }
+        }
+    }
+}
+# Independent 7-D reference with the adopted tuning.
+function Test-Orders([bool]$specials) {
+    $alphabet=if ($specials) { 'DMIFC' } else { 'DMIF' }
+    $plans=[int][math]::Pow($alphabet.Length,5)
+    $OpenMin=if ($specials) { 65 } else { 101 }
+     $CaptureMin=80; $OpenChance=50; $Timing='After'
+    foreach ($matched in $false,$true) {
+        $Affinity=[switch]$matched
+        . (Join-Path $PSScriptRoot 'InitializeNormalPlayHeartTrial.ps1')
+        $trial.DiminishingMatch=$true
+        $trial.Actions[2][3]=15
+        for ($code=0;$code -lt $plans;$code++) {
+            $order=''; $digits=$code
+            for ($i=0;$i -lt 5;$i++) { $order+=$alphabet[$digits % $alphabet.Length]; $digits=[math]::Floor($digits/$alphabet.Length) -as [int] }
+            $steps=$trial.Play($order,1077)
+            $pref=if ($matched) {'A'} else {'B'}
+            $game=[NormalPlaySessionV2]::new([string[]]@('A'),[string[]]@($pref),$all,$hasCell,$loader,1077,$specials)
+            $s=$game.State
+            $visits=@{}
+            $used=$false; $limited=$false
+            for ($i=0;$i -lt 5;$i++) {
+                $action=$ids[[string]$order[$i]]
+                if ($limited -and $action -ne $match) { Invoke-Move $game $action RecoveryOnly; break }
+                if ($action -eq $capture) {
+                    if ($s.Captured) { Invoke-Move $game $action CaptureUsed; break }
+                    if ($s.Excitement -lt 80) { Invoke-Move $game $action LowExcitement; break }
+                    if ($s.Burden -gt 40) { Invoke-Move $game $action HighBurden; break }
+                }
+                if ($i -ge $steps.Count) { Invoke-Move $game $action Stamina; break }
+                $e=$steps[$i]; $v=$e.After
+                $t=Invoke-Move $game $action
+                $key="$action/$($e.Reaction)"
+                $visit=[int]$visits[$key]
+                Require-Rule ($t.Asset.CandidateId -ceq "$key/$visit") "candidate $matched $order $i"
+                $visits[$key]=$visit+1
+                $limited=$e.Reaction -eq 'refuse' -and !$used -and $v.Burden -lt 40
+                $used=$used -or $limited
+                $end=[Trial7D.ScoreTrial]::Reason($e,!$limited,5)
+                if (!$end) { $end='None' }
+                $next=$t.After
+                Require-Rule ($t.SpecialId -ceq $e.Special -and $t.OpenRoll -eq $e.OpenRoll -and
+                    $next.Opened -eq $v.Opened -and $next.Captured -eq $v.Captured -and
+                    $t.ReactionSeed -eq ((1664525L*$s.Seed+1013904223L) % 4294967296L)) "special $matched $order $i"
+                Require-Rule ($next.End.ToString() -eq $end -and $next.Seed -eq $e.Seed -and $t.ReactionId -eq $e.Reaction -and
+                    $next.Turns -eq $i+1 -and $next.RecoveryUsed -eq $used -and $next.Stamina -eq $v.Stamina -and
+                    $next.Intimacy -eq $v.Intimacy -and $next.Excitement -eq $v.Excitement -and $next.Burden -eq $v.Burden -and
+                    $t.StaminaDelta -eq $v.Stamina-$s.Stamina -and $t.IntimacyDelta -eq $v.Intimacy-$s.Intimacy -and
+                    $t.ExcitementDelta -eq $v.Excitement-$s.Excitement -and $t.BurdenDelta -eq $v.Burden-$s.Burden) "$matched $order step $i"
+                $s=$next
+                if ($end -ne 'None') {
+                    for ($j=$i+1;$j -lt 5;$j++) { Invoke-Move $game $ids[[string]$order[$j]] Ended }
+                    break
+                }
             }
         }
     }
 }
-"$Target OK: v1 compatibility, v2 fixtures, retry, boundaries and 2 x 1024 plans"
+Test-Orders $false
+Test-Orders $true
+"$Target OK: v1 compatibility, v2 fixtures, retry, boundaries specials, 2 x 1024 legacy and 2 x 3125 plans"

@@ -25,12 +25,13 @@ namespace PromptMatrixGame
         }
 
         internal static NormalPlaySessionV2 StartV2(Package package, string directory, string employeeId, string customerId,
-            string interactionId, uint seed, Action<Texture2D> receiveImage, Action<Variant> receiveVariant)
+            string interactionId, uint seed, Action<Texture2D> receiveImage, Action<Variant> receiveVariant,
+            bool enableSpecials = true)
         {
             if (RuleVersion(package) != 2) throw new InvalidDataException("版4のルール版2が必要です。");
             var source = new SessionSource(package, directory, employeeId, customerId, interactionId, receiveImage, receiveVariant);
             return new NormalPlaySessionV2(source.Employee.feature_ids, source.Customer.preferred_feature_ids,
-                source.Actions, source.HasCell, source.Load, seed);
+                source.Actions, source.HasCell, source.Load, seed, enableSpecials);
         }
 
         private sealed class SessionSource
@@ -76,7 +77,8 @@ namespace PromptMatrixGame
                 {
                     var path = PackageReader.ImagePath(directory, variant.image);
                     var asset = new NormalPlayAsset(variant.id, path, variant.dialogue?.ja, variant.narration?.ja,
-                        allowMissingNarration: package.Independent);
+                        allowMissingNarration: package.Independent,
+                        variant.customer_dialogue?.ja ?? variant.player_dialogue?.ja, variant.pre_dialogue_narration?.ja);
                     var image = PackageReader.ReadImage(path);
                     if (receiveImage == null) PackageReader.ReleaseImage(image);
                     else receiveImage(image);

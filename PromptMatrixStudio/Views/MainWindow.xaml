@@ -871,8 +871,9 @@
                 </TabItem.Resources>
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="24">
+                        <StackPanel Visibility="{Binding DemoPlay.ShowSetup, Converter={StaticResource DemoVisibility}}">
                         <TextBlock Text="出力パッケージのデモプレイ" FontSize="20" Margin="0,0,0,12"/>
-                        <TextBlock Text="版1は固定反応を1回再生します。版2～4のルール版1は通常交流、版4のルール版2は基本4行動・最大5手に対応します。" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                        <TextBlock Text="版1は固定反応を1回再生します。版2～4のルール版1は通常交流、版4のルール版2は基本4行動・特殊発動・最大5手に対応します。" TextWrapping="Wrap" Margin="0,0,0,12"/>
                         <DockPanel>
                             <Button DockPanel.Dock="Right" Content="参照…" Command="{Binding DemoPlay.ChoosePackage}" Padding="12,6" Margin="8,0,0,0"/>
                             <Button DockPanel.Dock="Right" Content="読込" Command="{Binding DemoPlay.LoadPackage}" Padding="12,6" Margin="8,0,0,0"/>
@@ -900,6 +901,7 @@
                             <Button Content="同じ組でもう一度" Command="{Binding DemoPlay.Replay}" Padding="12,6" Margin="0,0,8,0"/>
                             <Button Content="参加者を選び直す" Command="{Binding DemoPlay.ChooseParticipants}" Padding="12,6"/>
                         </WrapPanel>
+                        </StackPanel>
                         <StackPanel Visibility="{Binding DemoPlay.ShowLegacy, Converter={StaticResource DemoVisibility}}">
                         <TextBlock Text="{Binding DemoPlay.SessionStatus}" FontSize="16" Margin="0,16,0,8"/>
                         <ItemsControl ItemsSource="{Binding DemoPlay.AvailableActions}" IsEnabled="{Binding DemoPlay.IsPlaying}">
@@ -940,45 +942,213 @@
                             <Border Background="#104D40" Padding="14,9">
                                 <DockPanel TextBlock.Foreground="#FFF6DB" TextBlock.FontSize="16" TextBlock.FontWeight="SemiBold">
                                     <TextBlock DockPanel.Dock="Right" Text="{Binding DemoPlay.TurnLabel}"/>
+                                    <TextBlock DockPanel.Dock="Left" Margin="0,0,18,0" Text="{Binding DemoPlay.SelectedInteraction.Name}" MaxWidth="260" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Text="{Binding DemoPlay.LatestResult}" TextWrapping="Wrap"/>
                                 </DockPanel>
                             </Border>
                             <Grid Background="#FFF9EC">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*" MinWidth="385"/></Grid.ColumnDefinitions>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="64*"/><ColumnDefinition Width="36*" MinWidth="369"/></Grid.ColumnDefinitions>
                                 <StackPanel Margin="12">
-                                    <Image Source="{Binding DemoPlay.ResultImage}" MaxHeight="310" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="版2の採用画像"/>
-                                    <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto" Margin="0,10,0,0">
+                                    <Grid Height="310" Background="#F3E8CF">
+                                        <Image Source="{Binding DemoPlay.ResultImage}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="版2の採用画像"/>
+                                        <ToggleButton x:Name="Rule2Zoom" IsChecked="{Binding DemoPlay.Zoomed, Mode=TwoWay}" HorizontalAlignment="Right" VerticalAlignment="Top" Content="＋ 拡大" Padding="10,5">
+                                            <ToggleButton.Style>
+                                                <Style TargetType="ToggleButton">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding DemoPlay.ResultImage}" Value="{x:Null}">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </ToggleButton.Style>
+                                        </ToggleButton>
+                                        <Grid IsHitTestVisible="False" ClipToBounds="True">
+                                            <Grid.Style>
+                                                <Style TargetType="Grid">
+                                                    <Setter Property="Opacity" Value="0"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding DemoPlay.Celebration}" Value="">
+                                                            <DataTrigger.ExitActions>
+                                                                <BeginStoryboard>
+                                                                    <Storyboard>
+                                                                        <DoubleAnimationUsingKeyFrames Storyboard.TargetProperty="Opacity" FillBehavior="Stop">
+                                                                            <LinearDoubleKeyFrame Value="0" KeyTime="0:0:0"/>
+                                                                            <LinearDoubleKeyFrame Value="1" KeyTime="0:0:0.2"/>
+                                                                            <LinearDoubleKeyFrame Value="0" KeyTime="0:0:1.1"/>
+                                                                        </DoubleAnimationUsingKeyFrames>
+                                                                    </Storyboard>
+                                                                </BeginStoryboard>
+                                                            </DataTrigger.ExitActions>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Grid.Style>
+                                            <TextBlock Text="✦  ✧&#10;    ✦" Foreground="#C7830A" FontSize="32" Margin="16,60"
+                                                       Visibility="{Binding DemoPlay.ShowGold, Converter={StaticResource DemoVisibility}}"/>
+                                            <TextBlock Text="    ❀&#10;❀  ❀" Foreground="#D55583" FontSize="28" Margin="16,64" HorizontalAlignment="Right"
+                                                       Visibility="{Binding DemoPlay.ShowPink, Converter={StaticResource DemoVisibility}}"/>
+                                            <Path StrokeThickness="3" Stretch="Fill" Margin="12,50,12,30" Data="M0,0 Q0,90 24,98 M100,0 Q100,90 76,98">
+                                                <Path.Style>
+                                                    <Style TargetType="Path">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding DemoPlay.Celebration}" Value="capture_and_open">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Path.Style>
+                                                <Path.Stroke>
+                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                        <GradientStop Color="#FFB800" Offset="0"/>
+                                                        <GradientStop Color="#ED4D94" Offset="1"/>
+                                                    </LinearGradientBrush>
+                                                </Path.Stroke>
+                                            </Path>
+                                        </Grid>
+                                    </Grid>
+                                    <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto" Margin="0,10,0,0" FontSize="15" Foreground="#103D32">
                                         <ItemsControl ItemsSource="{Binding DemoPlay.ResultLines}" ItemTemplate="{StaticResource PackageSceneLineTemplate}">
                                             <ItemsControl.InputBindings>
                                                 <MouseBinding MouseAction="LeftClick" Command="{Binding DemoPlay.Continue}"/>
                                             </ItemsControl.InputBindings>
                                         </ItemsControl>
                                     </ScrollViewer>
-                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Visibility="{Binding DemoPlay.CanContinue, Converter={StaticResource DemoVisibility}}">
-                                        <TextBlock Text="{Binding DemoPlay.PageLabel}" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                                        <Button x:Name="DemoRule2Continue" Content="{Binding DemoPlay.ContinueCaption}" Command="{Binding DemoPlay.Continue}"
-                                                Background="#104D40" Foreground="White" Padding="24,8"/>
-                                    </StackPanel>
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Margin="10,12,14,12">
-                                    <TextBlock Text="{Binding DemoPlay.SelectedEmployee.Name}" FontSize="19" FontWeight="Bold" Foreground="#104D40"/>
-                                    <ItemsControl ItemsSource="{Binding DemoPlay.Gauges}" ItemTemplate="{StaticResource DemoGaugeRow}" Margin="0,8"/>
+                                    <DockPanel>
+                                        <Border DockPanel.Dock="Right" Background="#104D40" Padding="16,3" CornerRadius="5"
+                                                Visibility="{Binding DemoPlay.IsShowingResult, Converter={StaticResource DemoVisibility}}">
+                                            <TextBlock Text="{Binding DemoPlay.ResultReaction}" Foreground="#FFF6DB" FontSize="15"/>
+                                        </Border>
+                                        <TextBlock Text="{Binding DemoPlay.SelectedEmployee.Name}" FontSize="19" FontWeight="Bold" Foreground="#104D40" TextTrimming="CharacterEllipsis"/>
+                                    </DockPanel>
+                                    <ItemsControl ItemsSource="{Binding DemoPlay.Gauges}" FontSize="14" ItemTemplate="{StaticResource DemoGaugeRow}" Margin="0,8"/>
+                                    <TextBlock Text="{Binding DemoPlay.OpenStatus}" FontSize="15" Foreground="#963253" FontWeight="Bold" HorizontalAlignment="Center"/>
                                     <TextBlock Text="{Binding DemoPlay.Rule2Prompt}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8"/>
-                                    <ItemsControl ItemsSource="{Binding DemoPlay.Choices}" x:Name="DemoRule2Choices">
-                                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate><DataTemplate>
-                                            <StackPanel Margin="3">
-                                                <Button Command="{Binding DataContext.DemoPlay.PlayAction, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                        CommandParameter="{Binding Action}" Background="#F6E7C6" BorderBrush="#BA914F" Padding="4,10">
-                                                    <TextBlock Text="{Binding Caption}" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center"/>
-                                                </Button>
-                                                <TextBlock Text="{Binding Hint}" TextWrapping="Wrap" HorizontalAlignment="Center" Margin="0,4"/>
+                                    <StackPanel Visibility="{Binding DemoPlay.IsPlaying, Converter={StaticResource DemoVisibility}}">
+                                        <ItemsControl ItemsSource="{Binding DemoPlay.Choices}" x:Name="DemoRule2Choices">
+                                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate><DataTemplate>
+                                                <StackPanel Margin="3">
+                                                    <Button Command="{Binding DataContext.DemoPlay.PlayAction, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding Action}" Background="#F6E7C6" BorderBrush="#BA914F" Padding="4,10">
+                                                        <TextBlock Text="{Binding Caption}" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center"/>
+                                                    </Button>
+                                                    <TextBlock Text="{Binding Hint}" TextWrapping="Wrap" HorizontalAlignment="Center" Margin="0,4"/>
+                                                </StackPanel>
+                                            </DataTemplate></ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <Button x:Name="DemoRule2Capture" Command="{Binding DemoPlay.PlayAction}"
+                                                CommandParameter="{Binding DemoPlay.CaptureAction}" Content="♥　心をつかむ　消費体力 2"
+                                                FontSize="17" FontWeight="Bold" Padding="6,8" Margin="3" BorderThickness="2">
+                                            <Button.Style>
+                                                <Style TargetType="Button">
+                                                    <Setter Property="Background" Value="#FFDC72"/>
+                                                    <Setter Property="BorderBrush" Value="#B58324"/>
+                                                    <Setter Property="Foreground" Value="#103D32"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding DemoPlay.TogetherChance}" Value="True">
+                                                            <Setter Property="BorderBrush" Value="#BC2659"/>
+                                                            <Setter Property="Foreground" Value="#912046"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
+                                        <TextBlock Text="{Binding DemoPlay.CaptureHint}" Foreground="#872345" HorizontalAlignment="Center" Margin="0,2,0,7"/>
+                                        <Button Command="{Binding DemoPlay.Finish}" Content="交流を終了" Background="#FFF7DC" BorderBrush="#B48A39" Padding="6" Margin="3"/>
+                                    </StackPanel>
+                                    <StackPanel Visibility="{Binding DemoPlay.IsShowingResult, Converter={StaticResource DemoVisibility}}">
+                                        <Border x:Name="DemoRule2Card" CornerRadius="10" BorderThickness="2" MinHeight="178" Padding="10,16">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="#F4EDDD"/>
+                                                    <Setter Property="BorderBrush" Value="#D3C59F"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding DemoPlay.Celebration}" Value="capture_heart">
+                                                            <Setter Property="Background" Value="#FFF0AF"/>
+                                                            <Setter Property="BorderBrush" Value="#BB8111"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding DemoPlay.Celebration}" Value="open_heart">
+                                                            <Setter Property="Background" Value="#FFE3EB"/>
+                                                            <Setter Property="BorderBrush" Value="#CB5880"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding DemoPlay.Celebration}" Value="capture_and_open">
+                                                            <Setter Property="BorderBrush" Value="#B42758"/>
+                                                            <Setter Property="Background">
+                                                                <Setter.Value>
+                                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                                        <GradientStop Color="#FFE489" Offset="0"/>
+                                                                        <GradientStop Color="#FFD5E6" Offset="1"/>
+                                                                    </LinearGradientBrush>
+                                                                </Setter.Value>
+                                                            </Setter>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <StackPanel VerticalAlignment="Center" TextBlock.TextAlignment="Center" TextBlock.Foreground="#103D32">
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" IsHitTestVisible="False">
+                                                    <StackPanel.Style>
+                                                        <Style TargetType="StackPanel">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding DemoPlay.Celebration}" Value="">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                    <DataTrigger.ExitActions>
+                                                                        <BeginStoryboard>
+                                                                            <Storyboard>
+                                                                                <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.35"/>
+                                                                            </Storyboard>
+                                                                        </BeginStoryboard>
+                                                                    </DataTrigger.ExitActions>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </StackPanel.Style>
+                                                    <Border Background="#FFDC68" BorderBrush="#AE750B" BorderThickness="2" CornerRadius="19" Width="38" Height="38"
+                                                            Visibility="{Binding DemoPlay.ShowGold, Converter={StaticResource DemoVisibility}}">
+                                                        <TextBlock Text="♥" FontSize="23" Foreground="#92520B" VerticalAlignment="Center"/>
+                                                    </Border>
+                                                    <TextBlock Text="❀ ♥ ❀" FontSize="24" Foreground="#B92559" VerticalAlignment="Center"
+                                                               Visibility="{Binding DemoPlay.ShowPink, Converter={StaticResource DemoVisibility}}"/>
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding DemoPlay.ResultHeading}" FontSize="23" FontWeight="Bold" TextWrapping="Wrap"/>
+                                                <TextBlock Text="{Binding DemoPlay.ResultDetail}" Margin="0,6" TextWrapping="Wrap"/>
+                                                <TextBlock Text="{Binding DemoPlay.ChangeSummary}" TextWrapping="Wrap" FontSize="16" FontWeight="SemiBold"/>
                                             </StackPanel>
-                                        </DataTemplate></ItemsControl.ItemTemplate>
-                                    </ItemsControl>
+                                        </Border>
+                                        <TextBlock Text="{Binding DemoPlay.PageLabel}" HorizontalAlignment="Center" Margin="0,6"/>
+                                        <Button x:Name="DemoRule2Continue" Content="{Binding DemoPlay.ContinueCaption}" Command="{Binding DemoPlay.Continue}"
+                                                Background="#104D40" Foreground="White" Padding="24,9"/>
+                                    </StackPanel>
+                                    <Button Command="{Binding DemoPlay.Replay}" Content="同じ組でもう一度" Padding="8"
+                                            Visibility="{Binding DemoPlay.IsFinished, Converter={StaticResource DemoVisibility}}"/>
                                 </StackPanel>
+                                <ToggleButton x:Name="DemoZoomOverlay" Grid.ColumnSpan="2" IsChecked="{Binding DemoPlay.Zoomed, Mode=TwoWay}"
+                                              Visibility="{Binding DemoPlay.Zoomed, Converter={StaticResource DemoVisibility}}"
+                                              HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" ToolTip="クリックで閉じる">
+                                    <ToggleButton.Template>
+                                        <ControlTemplate TargetType="ToggleButton">
+                                            <Grid Background="#FF103D32">
+                                                <Image Source="{Binding DemoPlay.ResultImage}" MaxHeight="440" Stretch="Uniform"/>
+                                                <TextBlock Text="× 閉じる" Background="#104D40" Foreground="White" Padding="12,6" HorizontalAlignment="Right" VerticalAlignment="Top"/>
+                                            </Grid>
+                                        </ControlTemplate>
+                                    </ToggleButton.Template>
+                                </ToggleButton>
                             </Grid>
-                            <Expander Header="交流履歴" x:Name="DemoRule2History" Margin="0,10,0,0">
+                            <DockPanel Background="#104D40" LastChildFill="False">
+                                <Button Content="参加者を選び直す" Command="{Binding DemoPlay.ChooseParticipants}" Background="#FFF6DB" Padding="12,5" Margin="10,6"/>
+                                <ToggleButton x:Name="DemoHistoryToggle" DockPanel.Dock="Right" Content="交流履歴" IsChecked="{Binding IsExpanded, ElementName=DemoRule2History, Mode=TwoWay}"
+                                              Background="#FFF6DB" Padding="24,5" Margin="10,6"/>
+                            </DockPanel>
+                            <Expander x:Name="DemoRule2History">
+                                <Expander.Template>
+                                    <ControlTemplate TargetType="Expander">
+                                        <ContentPresenter Visibility="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource DemoVisibility}}"/>
+                                    </ControlTemplate>
+                                </Expander.Template>
                                 <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto">
                                     <ItemsControl ItemsSource="{Binding DemoPlay.HistoryV2}">
                                         <ItemsControl.ItemTemplate><DataTemplate>

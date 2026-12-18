@@ -1,3 +1,4 @@
+using PromptMatrixGame.Rules;
 using PromptMatrixStudio.Common;
 using PromptMatrixStudio.Models;
 using PromptMatrixStudio.Services;
@@ -368,6 +369,12 @@ namespace PromptMatrixStudio.ViewModels
             heading += $"：対象 {targetCount} セル、採用済み {adoptedCount} セル、出力可能 {scenes.Count} セル";
             try
             {
+                if (version == GamePackageStorage.IndependentTextVersion && UseRuleVersion2)
+                {
+                    int CountCells(string action) => scenes.Count(scene => scene.ActionId == action);
+                    heading += Environment.NewLine + $"特殊素材（出力可能セル数） 心をつかむ {CountCells(NormalPlayRulesV2.Capture)}、"
+                        + $"心を開く {CountCells(NormalPlayRulesV2.Open)}、同時発動 {CountCells(NormalPlayRulesV2.Together)}";
+                }
                 var package = BuildPackage(version, interactions, scenes, scope);
                 if (UseIndependentText)
                     heading += Environment.NewLine + AddIndependentText(package, employees, all);

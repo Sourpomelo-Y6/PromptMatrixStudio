@@ -13,11 +13,14 @@ namespace PromptMatrixGame.Rules
         public string ImagePath { get; }
         public string Dialogue { get; }
         public string Narration { get; }
+        public string PartnerDialogue { get; }
+        public string PreDialogueNarration { get; }
 
         public NormalPlayAsset(string candidateId, string imagePath, string dialogue, string narration)
             : this(candidateId, imagePath, dialogue, narration, false) { }
 
-        internal NormalPlayAsset(string candidateId, string imagePath, string dialogue, string narration, bool allowMissingNarration)
+        internal NormalPlayAsset(string candidateId, string imagePath, string dialogue, string narration, bool allowMissingNarration,
+            string partnerDialogue = null, string preDialogueNarration = null)
         {
             if (new[] { candidateId, imagePath, dialogue }.Any(string.IsNullOrWhiteSpace)
                 || (!allowMissingNarration && string.IsNullOrWhiteSpace(narration)))
@@ -26,6 +29,8 @@ namespace PromptMatrixGame.Rules
             ImagePath = imagePath;
             Dialogue = dialogue;
             Narration = narration;
+            PartnerDialogue = partnerDialogue;
+            PreDialogueNarration = preDialogueNarration;
         }
     }
 

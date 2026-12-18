@@ -32,8 +32,11 @@ foreach ($case in $fixture.cases) {
     for ($i=0;$i -lt $case.order.Length;$i++) {
         Invoke-Turn $d $case.order[$i]
         $s=$d.Rule2State
-        $actual=$s.LastReaction,$s.Stamina,$s.Intimacy,$s.Excitement,$s.Burden,$s.Seed
+        $actual=$s.LastReaction,$s.Stamina,$s.Intimacy,$s.Excitement,$s.Burden,$d.HistoryV2[$i].Turn.ReactionSeed
         Confirm-Demo (($actual -join ',') -eq ($case.steps[$i] -join ',')) "$($case.order) step $i"
+        if ($case.order -eq 'MMFIM' -and $i -eq 4) {
+            Confirm-Demo ($s.Seed -eq 3893007059 -and $d.HistoryV2[$i].Turn.OpenRoll -eq 90) 'extra opening draw'
+        }
         $null=$seen.Add($s.LastReaction)
         $entry=$d.HistoryV2[$i]
         Confirm-Demo ($entry.Image -eq $d.ResultImage -and $entry.Lines[0].Text -eq $d.ResultDialogue -and
@@ -119,16 +122,18 @@ $tabs.SelectedItem=$tabs.Items | Where-Object Header -eq 'デモプレイ'
 $demo=$vm.DemoPlay
 $demo.ManifestPath=$path
 $click=[Windows.Controls.Primitives.ButtonBase].GetMethod('OnClick',[Reflection.BindingFlags]'Instance,NonPublic')
+$width=1400
+$height=950
 function Update-Tab {
-    $panel.Measure([Windows.Size]::new(1400,950))
-    $panel.Arrange([Windows.Rect]::new(0,0,1400,950))
+    $panel.Measure([Windows.Size]::new($width,$height))
+    $panel.Arrange([Windows.Rect]::new(0,0,$width,$height))
     $panel.UpdateLayout()
     $window.Dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::ApplicationIdle)
 }
 function Save-DemoPreview($name) {
     if (!$Capture) { return }
     Update-Tab
-    $bitmap=[Windows.Media.Imaging.RenderTargetBitmap]::new(1400,950,96,96,[Windows.Media.PixelFormats]::Pbgra32)
+    $bitmap=[Windows.Media.Imaging.RenderTargetBitmap]::new($width,$height,96,96,[Windows.Media.PixelFormats]::Pbgra32)
     $bitmap.Render($panel)
     $encoder=[Windows.Media.Imaging.PngBitmapEncoder]::new()
     $encoder.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bitmap))
@@ -153,6 +158,7 @@ function Invoke-Control($command,$action='') {
 try {
     Invoke-Control $demo.LoadPackage
     Invoke-Control $demo.Start
+    Confirm-Demo ($demo.CaptureHint -match '素材不足') 'basic package only'
     Invoke-Control $demo.PlayAction $ids.I
     Confirm-Demo ($demo.ResultDialogue -eq $sample.dialogue -and $demo.ResultNarration -eq $sample.narration -and
         $demo.ResultImage.PixelWidth -gt 1 -and $demo.ResultReaction -eq '戸惑い') 'published artwork and dialogue'
@@ -193,5 +199,118 @@ try {
     Confirm-Demo ($demo.Rule2State.End -eq 'Cancelled' -and !$demo.HistoryV2.Count) 'cancel replay'
     Invoke-Control $demo.ChooseParticipants
     Confirm-Demo ($demo.IsChoosing) 'select again'
+    $expander.IsExpanded=$false
+    $heartPath=Join-Path $root 'hearts-full/manifest.json'
+    $heart=Get-Content $heartPath -Raw | ConvertFrom-Json
+    $heart.features=@(@{feature_id='tea';name='Tea'})
+    ($heart.characters | Where-Object name -eq 'Alice').feature_ids=@('tea')
+    ($heart.characters | Where-Object name -eq 'guest').preferred_feature_ids=@('tea')
+    $sampleArt=Join-Path $sampleRoot 'move-intensely-normal.png'
+    foreach ($scene in $heart.scenes) {
+        Copy-Item -LiteralPath $sampleArt -Destination (Join-Path $root "hearts-full/$($scene.variants[0].image)") -Force
+    }
+    $lines=@{capture_heart='ぴったり合いましたね！';open_heart='ふふっ、もう緊張しませんね。';capture_and_open='すごい、息がぴったりですね！';match_partner='次は、どんな動きですか？'}
+    foreach ($scene in $heart.scenes) {
+        if ($lines.ContainsKey($scene.action_id)) {
+            $scene.variants[0].dialogue.ja=if ($scene.reaction_id -eq 'refuse') {'少し休ませてください。'} else {$lines[$scene.action_id]}
+            $scene.variants[1].dialogue.ja='もう一度、合わせてみましょう。'
+            $scene.variants[2].dialogue.ja='ゆっくり動かしてみますね。'
+        }
+    }
+    foreach ($track in $heart.narrations) {
+        if ($track.position -eq 'after') { $track.lines[0].ja='花音はゆっくりと手を下ろした。'
+            $track.lines[1].ja='次の動きを待っている。'
+            $track.lines[2].ja='手の位置を合わせた。' }
+    }
+    ($heart.characters | Where-Object name -eq 'Alice').name='花音'
+    $heart | ConvertTo-Json -Depth 20 | Set-Content $heartPath
+    $ids.C='capture_heart'
+    foreach ($seed in 387276917,48,1077,601) {
+        $width,$height=switch ($seed) {
+            387276917 {1280,720}
+            48 {1400,900}
+            1077 {1600,900}
+            601 {1024,768}
+        }
+        # Use the production seeded constructor with the tab's actual WPF controls.
+        $demo=[PromptMatrixStudio.ViewModels.DemoPlayModel]::new([uint32]$seed)
+        $window.DataContext=[pscustomobject]@{DemoPlay=$demo}
+        $demo.ManifestPath=$heartPath
+        Invoke-Control $demo.LoadPackage
+        Confirm-Demo $demo.IsRuleV2 $demo.Message
+        $demo.SelectedCustomer=$demo.Customers | Where-Object Name -eq 'guest'
+        Invoke-Control $demo.Start
+        Update-Tab
+        $c=$window.FindName('DemoRule2Capture')
+        Confirm-Demo (!$c.IsEnabled -and $demo.CaptureHint -match '80' -and $demo.Rule2State.Matches) "initial C $seed"
+        foreach ($code in 'I','M','I','M','C') {
+            if ($code -eq 'C') {
+                Update-Tab
+                Confirm-Demo ($c.IsEnabled -and $demo.TogetherChance -eq ($seed -in 387276917,601)) "C available $seed"
+                if ($seed -eq 387276917) {
+                    Save-DemoPreview 'heart-choice'
+                    $old=$demo.Rule2State
+                    $scene=$heart.scenes | Where-Object { $_.action_id -eq 'capture_and_open' -and $_.reaction_id -eq 'normal' }
+                    $file=Join-Path $root "hearts-full/$($scene.variants[0].image)"
+                    $bytes=[IO.File]::ReadAllBytes($file)
+                    try {
+                        [IO.File]::WriteAllBytes($file,[byte[]]@(1,2,3))
+                        Invoke-Control $demo.PlayAction $ids.C
+                        Confirm-Demo ($demo.IsPlaying -and $demo.Rule2State -eq $old -and $demo.HistoryV2.Count -eq 4 -and
+                            !$demo.Celebration -and $demo.Message -match '再試行') 'dedicated image retry'
+                    } finally { [IO.File]::WriteAllBytes($file,$bytes) }
+                }
+            }
+            Invoke-Control $demo.PlayAction $ids[$code]
+            Update-Tab
+            $t=$demo.HistoryV2[-1].Turn
+            Confirm-Demo ($demo.IsShowingResult -and !$demo.TryPlay($demo.CaptureAction) -and
+                $demo.Rule2State -eq $t.After -and $demo.ResultCandidateId -eq $t.Asset.CandidateId) "result $code"
+            if ($t.SpecialId) {
+                $expected=switch ($seed) {
+                    387276917 {'同時発動'}
+                    601 {'拒否'}
+                    default {if ($code -eq 'M') {'心を開く'} else {'心をつかむ'}}
+                }
+                Confirm-Demo ($demo.ResultHeading -eq $expected -and $demo.HistoryV2[-1].Title.Contains($expected) -and
+                    $demo.HistoryV2[-1].Lines.Count -eq 4 -and $demo.HistoryV2[-1].Image -eq $demo.ResultImage) "special $seed $code"
+                if ($seed -eq 601) {
+                    Confirm-Demo (!$demo.OpenStatus -and !$demo.Celebration -and $demo.HistorySummary.Contains('同時発動（評価対象外）') -and
+                        $t.AssetActionId -eq 'capture_heart') 'refusal before celebration'
+                } else {
+                    Confirm-Demo ($demo.Celebration -eq $t.SpecialId -and $t.AssetActionId -eq $t.SpecialId) 'dedicated'
+                }
+                if ($code -eq 'M') { Confirm-Demo ($demo.ChangeSummary.Contains('負担度 -15')) 'clamped burden' }
+                $zoom=$window.FindName('Rule2Zoom')
+                $overlay=$window.FindName('DemoZoomOverlay')
+                $history=$window.FindName('DemoHistoryToggle')
+                $toggle=[Windows.Controls.Primitives.ToggleButton].GetMethod('OnClick',[Reflection.BindingFlags]'Instance,NonPublic')
+                $toggle.Invoke($zoom,@())
+                Update-Tab
+                Confirm-Demo ($demo.Zoomed -and $overlay.Visibility -eq 'Visible') 'zoom in'
+                $toggle.Invoke($overlay,@())
+                $toggle.Invoke($history,@())
+                Update-Tab
+                Confirm-Demo (!$demo.Zoomed -and $expander.IsExpanded -and $demo.Rule2State -eq $t.After) 'history without redraw'
+                $toggle.Invoke($history,@())
+            }
+            Invoke-Control $demo.Continue
+            Confirm-Demo ($demo.IsShowingResult -and $demo.Rule2State -eq $t.After -and $demo.PageLabel -eq '2 / 2') 'page without redraw'
+            if ($t.SpecialId) { Save-DemoPreview "heart-$seed-$code" }
+            Invoke-Control $demo.Continue
+        }
+        Confirm-Demo ($demo.IsFinished -and $demo.HistoryV2.Count -eq 5 -and $demo.Rule2State.Captured -and
+            $demo.Rule2State.Opened -eq ($seed -ne 1077)) "finished $seed"
+        if ($seed -eq 387276917) {
+            $width=1920
+            $height=1080
+            $expander.IsExpanded=$true
+            Save-DemoPreview 'heart-history'
+            $expander.IsExpanded=$false
+        }
+        Invoke-Control $demo.Replay
+        Confirm-Demo (!$demo.HistoryV2.Count -and !$demo.Rule2State.Opened -and !$demo.Rule2State.Captured -and
+            !$demo.Celebration -and $demo.Rule2State.Seed -eq $seed) 'reset hearts'
+    }
 } finally { $window.Close() }
 "WPF rule 2 passed $($checks.Count) checks. $root"

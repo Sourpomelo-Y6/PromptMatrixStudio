@@ -6,7 +6,7 @@ using System.Linq;
 namespace PromptMatrixGame.Rules
 {
     public enum NormalPlayEndV2 { None, Down, Burden, Refusal, Stamina, TurnLimit, Manual, Cancelled }
-    public enum ActionBlockV2 { None, Ended, Unknown, MissingCells, RecoveryOnly, Stamina, Stale, Busy, AssetFailure }
+    public enum ActionBlockV2 { None, Ended, Unknown, MissingCells, RecoveryOnly, Stamina, Stale, Busy, AssetFailure, CaptureUsed, LowExcitement, HighBurden }
     public enum FeintTiming { None, Unprepared, Prepared, Blocked, Repeated }
 
     // Immutable snapshots allow a host to discard a failed attempt without rolling back the RNG.
@@ -22,12 +22,15 @@ namespace PromptMatrixGame.Rules
         public string LastAction { get; }
         public string PriorAction { get; }
         public string LastReaction { get; }
+        public bool Captured { get; }
+        public bool Opened { get; }
         public bool RecoveryUsed { get; }
         public bool RecoveryOnly => End == NormalPlayEndV2.None && LastReaction == "refuse";
         public NormalPlayEndV2 End { get; }
 
         internal NormalPlayStateV2(bool matches, uint seed, int turns, int stamina, int intimacy,
-            int excitement, int burden, string last, string prior, string reaction, bool recoveryUsed, NormalPlayEndV2 end)
+            int excitement, int burden, string last, string prior, string reaction, bool recoveryUsed, NormalPlayEndV2 end,
+            bool captured = false, bool opened = false)
         {
             Matches = matches;
             Seed = seed;
@@ -40,12 +43,14 @@ namespace PromptMatrixGame.Rules
             PriorAction = prior;
             LastReaction = reaction;
             RecoveryUsed = recoveryUsed;
+            Captured = captured;
+            Opened = opened;
             End = end;
         }
 
         internal NormalPlayStateV2 Finish() => new NormalPlayStateV2(Matches, Seed, Turns, Stamina,
             Intimacy, Excitement, Burden, LastAction, PriorAction, LastReaction, RecoveryUsed,
-            Turns == 0 ? NormalPlayEndV2.Cancelled : NormalPlayEndV2.Manual);
+            Turns == 0 ? NormalPlayEndV2.Cancelled : NormalPlayEndV2.Manual, Captured, Opened);
     }
 
     public sealed class NormalPlayTurnV2
@@ -60,15 +65,29 @@ namespace PromptMatrixGame.Rules
         public int BurdenDelta => After.Burden - Before.Burden;
         public IReadOnlyList<int> Weights { get; }
         public int Roll { get; }
+        public uint ReactionSeed { get; }
+        public int? OpenRoll { get; }
+        public bool OpenSucceeded => OpenRoll < 50;
+        public string SpecialId => ActionId == NormalPlayRulesV2.Capture
+            ? (OpenSucceeded ? NormalPlayRulesV2.Together : NormalPlayRulesV2.Capture)
+            : (OpenSucceeded ? NormalPlayRulesV2.Open : "");
+        public bool SpecialCounts => SpecialId.Length != 0 && ReactionId != "refuse";
+        public string AssetActionId { get; }
+        public int AssetVisit { get; }
         public NormalPlayAsset Asset { get; }
 
         internal NormalPlayTurnV2(NormalPlayStateV2 before, NormalPlayStateV2 after,
-            IReadOnlyList<int> weights, int roll, NormalPlayAsset asset)
+            IReadOnlyList<int> weights, int roll, uint reactionSeed, int? openRoll,
+            NormalPlayAsset asset = null, string assetActionId = null, int assetVisit = 0)
         {
             Before = before;
             After = after;
             Weights = weights;
             Roll = roll;
+            ReactionSeed = reactionSeed;
+            OpenRoll = openRoll;
+            AssetActionId = assetActionId;
+            AssetVisit = assetVisit;
             Asset = asset;
         }
     }
@@ -78,7 +97,8 @@ namespace PromptMatrixGame.Rules
         public const int Version = 2, DefaultStamina = 8, TurnLimit = 5;
         public const uint DefaultSeed = 1077;
         public const string Direct = "move_directly", Match = "match_partner",
-            Intense = "move_intensely", Feint = "feint_stop";
+            Intense = "move_intensely", Feint = "feint_stop",
+            Capture = "capture_heart", Open = "open_heart", Together = "capture_and_open";
         public static readonly IReadOnlyList<string> Actions = Array.AsReadOnly(new[] { Direct, Match, Intense, Feint });
         public static readonly IReadOnlyList<string> Reactions = Array.AsReadOnly(
             new[] { "normal", "favorable", "eager", "confused", "refuse", "down" });
@@ -88,15 +108,21 @@ namespace PromptMatrixGame.Rules
 
         public static int StaminaCost(string action)
         {
-            if (!Actions.Contains(action)) throw new ArgumentException("未対応の行動です。", nameof(action));
-            return action == Intense ? 2 : 1;
+            if (action != Capture && !Actions.Contains(action)) throw new ArgumentException("未対応の行動です。", nameof(action));
+            return action == Intense || action == Capture ? 2 : 1;
         }
 
         public static ActionBlockV2 Check(NormalPlayStateV2 state, string action)
         {
             if (state.End != NormalPlayEndV2.None) return ActionBlockV2.Ended;
-            if (!Actions.Contains(action)) return ActionBlockV2.Unknown;
+            if (action != Capture && !Actions.Contains(action)) return ActionBlockV2.Unknown;
             if (state.RecoveryOnly && action != Match) return ActionBlockV2.RecoveryOnly;
+            if (action == Capture)
+            {
+                if (state.Captured) return ActionBlockV2.CaptureUsed;
+                if (state.Excitement < 80) return ActionBlockV2.LowExcitement;
+                if (state.Burden > 40) return ActionBlockV2.HighBurden;
+            }
             return state.Stamina < StaminaCost(action) ? ActionBlockV2.Stamina : ActionBlockV2.None;
         }
 
@@ -120,6 +146,7 @@ namespace PromptMatrixGame.Rules
             int[] w;
             switch (action)
             {
+                case Capture:
                 case Direct: w = new[] { 55, 15, 10, 18, 2, 0 }; break;
                 case Match: w = new[] { 55, 25, 5, 14, 1, 0 }; break;
                 case Intense: w = new[] { 35, 5, 25, 30, 5, 0 }; break;
@@ -158,23 +185,28 @@ namespace PromptMatrixGame.Rules
             throw new ArgumentOutOfRangeException(nameof(roll));
         }
 
-        // One ordinary draw only. Special effects and their RNG are reserved for 7-F.
-        public static NormalPlayTurnV2 Preview(NormalPlayStateV2 s, string action)
+        private static uint NextSeed(uint seed) => unchecked(1664525u * seed + 1013904223u);
+        private static int Draw(uint seed, int range) => (int)(((ulong)seed * (uint)range) >> 32);
+
+        public static NormalPlayTurnV2 Preview(NormalPlayStateV2 s, string action, bool enableSpecials = true)
         {
-            var block = Check(s, action);
+            var block = !enableSpecials && action == Capture ? ActionBlockV2.Unknown : Check(s, action);
             if (block != ActionBlockV2.None) throw new InvalidOperationException(block.ToString());
             var weights = Weights(s, action);
-            uint seed = unchecked(1664525u * s.Seed + 1013904223u);
-            int roll = (int)(((ulong)seed * (uint)weights.Sum()) >> 32);
+            uint seed = NextSeed(s.Seed);
+            int roll = Draw(seed, weights.Sum());
             var reaction = SelectReaction(weights, roll);
-            return new NormalPlayTurnV2(s, Advance(s, action, reaction, seed), weights, roll, null);
+            var after = Advance(s, action, reaction, seed, enableSpecials, out var openRoll);
+            return new NormalPlayTurnV2(s, after, weights, roll, seed, openRoll);
         }
 
-        internal static NormalPlayStateV2 Advance(NormalPlayStateV2 s, string action, string reaction, uint seed)
+        internal static NormalPlayStateV2 Advance(NormalPlayStateV2 s, string action, string reaction, uint seed,
+            bool enableSpecials, out int? openRoll)
         {
             int intimacy = s.Intimacy, excitement = s.Excitement, burden = s.Burden;
             switch (action)
             {
+                case Capture: break;
                 case Direct: intimacy += 10; excitement += 15; burden += 5; break;
                 case Match: intimacy += DiminishingMatch(s) ? 5 : 20; excitement += 5; burden -= 15; break;
                 case Intense: intimacy += 5; excitement += 30; burden += 15; break;
@@ -194,6 +226,12 @@ namespace PromptMatrixGame.Rules
             burden = Clamp(burden);
             int stamina = s.Stamina - StaminaCost(action);
             int turns = s.Turns + 1;
+            openRoll = null;
+            if (enableSpecials && !s.Opened && reaction != "down" && intimacy >= 65 && burden <= 30)
+            {
+                seed = NextSeed(seed);
+                openRoll = Draw(seed, 100);
+            }
             bool recover = reaction == "refuse" && !s.RecoveryUsed && burden < 40;
             var end = reaction == "down" ? NormalPlayEndV2.Down :
                 burden == 100 ? NormalPlayEndV2.Burden :
@@ -201,7 +239,8 @@ namespace PromptMatrixGame.Rules
                 stamina == 0 ? NormalPlayEndV2.Stamina :
                 turns == TurnLimit ? NormalPlayEndV2.TurnLimit : NormalPlayEndV2.None;
             return new NormalPlayStateV2(s.Matches, seed, turns, stamina, Clamp(intimacy), Clamp(excitement),
-                burden, action, s.LastAction, reaction, s.RecoveryUsed || recover, end);
+                burden, action, s.LastAction, reaction, s.RecoveryUsed || recover, end,
+                s.Captured || action == Capture, s.Opened || openRoll < 50);
         }
     }
 
@@ -209,6 +248,10 @@ namespace PromptMatrixGame.Rules
     {
         private readonly List<NormalPlayTurnV2> history = new List<NormalPlayTurnV2>();
         private readonly Func<string, string, int, NormalPlayAsset> loadAsset;
+        private readonly HashSet<string> declared;
+        private readonly Func<string, string, bool> hasCell;
+        private readonly bool enableSpecials;
+        public bool HasCaptureCells { get; }
         private bool resolving;
         public NormalPlayStateV2 State { get; private set; }
         public IReadOnlyList<NormalPlayTurnV2> History { get; }
@@ -216,13 +259,18 @@ namespace PromptMatrixGame.Rules
 
         public NormalPlaySessionV2(IEnumerable<string> employeeFeatures, IEnumerable<string> customerPreferences,
             IEnumerable<string> declaredActions, Func<string, string, bool> hasCell,
-            Func<string, string, int, NormalPlayAsset> loadAsset, uint seed = NormalPlayRulesV2.DefaultSeed)
+            Func<string, string, int, NormalPlayAsset> loadAsset, uint seed = NormalPlayRulesV2.DefaultSeed,
+            bool enableSpecials = true)
         {
             this.loadAsset = loadAsset ?? throw new ArgumentNullException(nameof(loadAsset));
             if (hasCell == null) throw new ArgumentNullException(nameof(hasCell));
             State = NormalPlayRulesV2.Start(employeeFeatures.Intersect(customerPreferences, StringComparer.Ordinal).Any(), seed);
             History = history.AsReadOnly();
-            var declared = new HashSet<string>(declaredActions, StringComparer.Ordinal);
+            this.hasCell = hasCell;
+            declared = new HashSet<string>(declaredActions, StringComparer.Ordinal);
+            this.enableSpecials = enableSpecials;
+            HasCaptureCells = enableSpecials && declared.Contains(NormalPlayRulesV2.Capture) &&
+                NormalPlayRulesV2.Reactions.All(r => hasCell(NormalPlayRulesV2.Capture, r));
             AvailableActions = Array.AsReadOnly(NormalPlayRulesV2.Actions.Where(a =>
                 declared.Contains(a) && NormalPlayRulesV2.Reactions.All(r => hasCell(a, r))).ToArray());
             if (AvailableActions.Count == 0) throw new InvalidDataException("6反応の素材が揃った行動がありません。");
@@ -231,8 +279,10 @@ namespace PromptMatrixGame.Rules
         public ActionBlockV2 Check(string action)
         {
             if (resolving) return ActionBlockV2.Busy;
+            if (!enableSpecials && action == NormalPlayRulesV2.Capture) return ActionBlockV2.Unknown;
             var reason = NormalPlayRulesV2.Check(State, action);
             if (reason != ActionBlockV2.None) return reason;
+            if (action == NormalPlayRulesV2.Capture) return HasCaptureCells ? ActionBlockV2.None : ActionBlockV2.MissingCells;
             return AvailableActions.Contains(action) ? ActionBlockV2.None : ActionBlockV2.MissingCells;
         }
 
@@ -246,11 +296,17 @@ namespace PromptMatrixGame.Rules
             resolving = true;
             try
             {
-                var attempt = NormalPlayRulesV2.Preview(State, action);
-                var visits = history.Count(t => t.ActionId == action && t.ReactionId == attempt.ReactionId);
-                var asset = loadAsset(action, attempt.ReactionId, visits)
+                var attempt = NormalPlayRulesV2.Preview(State, action, enableSpecials);
+                // Select one cell for all tracks. A failed read must never trigger a fallback.
+                var cell = action;
+                if (attempt.SpecialCounts && attempt.OpenSucceeded && declared.Contains(attempt.SpecialId)
+                    && hasCell(attempt.SpecialId, attempt.ReactionId))
+                    cell = attempt.SpecialId;
+                var visits = history.Count(t => t.AssetActionId == cell && t.ReactionId == attempt.ReactionId);
+                var asset = loadAsset(cell, attempt.ReactionId, visits)
                     ?? throw new InvalidDataException("採用素材がありません。");
-                turn = new NormalPlayTurnV2(State, attempt.After, attempt.Weights, attempt.Roll, asset);
+                turn = new NormalPlayTurnV2(State, attempt.After, attempt.Weights, attempt.Roll,
+                    attempt.ReactionSeed, attempt.OpenRoll, asset, cell, visits);
                 history.Add(turn);
                 State = turn.After;
                 return true;

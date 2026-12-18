@@ -63,10 +63,74 @@ namespace PromptMatrixGame
             Debug.Log("PROMPT_MATRIX_RULE2_PACKAGES_OK");
         }
 
+#if UNITY_EDITOR
+        [Serializable] private class HeartSuite { public HeartCase[] cases; }
+        [Serializable] private class HeartCase
+        {
+            public string folder, employee, customer, interaction;
+            public int seed;
+            public bool capture;
+            public HeartStep[] steps;
+        }
+        [Serializable] private class HeartStep
+        {
+            public string action, tag, candidate, dialogue, partner, before, after, special, stateSeed, image;
+            public int visit;
+            public bool damage;
+        }
+
+        private static void VerifyHeartAssets(string root)
+        {
+            var suite = JsonUtility.FromJson<HeartSuite>(File.ReadAllText(Path.Combine(root, "hearts.json")));
+            int turns = 0;
+            foreach (var test in suite.cases)
+            {
+                var directory = Path.Combine(root, test.folder);
+                var p = PackageReader.Load(Path.Combine(directory, "manifest.json"));
+                p.characters.Single(c => c.character_id == test.employee).feature_ids = new[] { "test" };
+                p.characters.Single(c => c.character_id == test.customer).preferred_feature_ids = new[] { "test" };
+                var game = NormalPlayPackage.StartV2(p, directory, test.employee, test.customer, test.interaction,
+                    (uint)test.seed, null, null);
+                Check(game.HasCaptureCells == test.capture && game.AvailableActions.Count == 4, test.folder);
+                foreach (var step in test.steps)
+                {
+                    var state = game.State;
+                    if (step.damage)
+                    {
+                        var variant = p.scenes.Single(s => s.action_id == Rules.NormalPlayRulesV2.Together &&
+                            s.reaction_id == "normal").variants[0];
+                        var original = variant.image;
+                        variant.image = "images/broken.png";
+                        Check(!game.TryPlay(step.action, state.Turns, out _, out var failure, out _) &&
+                            failure == Rules.ActionBlockV2.AssetFailure && state == game.State &&
+                            game.History.Count == state.Turns, "Broken dedicated asset");
+                        variant.image = original;
+                    }
+                    Check(game.TryPlay(step.action, state.Turns, out var turn, out _, out var error), step.tag + error);
+                    var asset = turn.Asset;
+                    Check(turn.AssetActionId + "/" + turn.ReactionId == step.tag && turn.AssetVisit == step.visit &&
+                        turn.SpecialId == step.special && turn.After.Seed.ToString() == step.stateSeed &&
+                        asset.CandidateId == step.candidate && Path.GetFileName(asset.ImagePath) == step.image &&
+                        asset.Dialogue == step.dialogue && asset.PartnerDialogue == step.partner &&
+                        asset.PreDialogueNarration == step.before && asset.Narration == step.after,
+                        test.folder + " " + test.seed + " " + step.tag);
+                    turns++;
+                }
+                if (!test.capture && test.seed == 48)
+                    Check(game.Check(Rules.NormalPlayRulesV2.Capture) == Rules.ActionBlockV2.MissingCells, "Missing C");
+            }
+            Check(suite.cases.Length == 14 && turns == 68, "Special asset coverage");
+            Debug.Log("PROMPT_MATRIX_HEART_ASSETS_OK: " + turns);
+        }
+#endif
+
         public static void VerifyIndependent(string root)
         {
             Check(Application.isEditor, "Editor required.");
             VerifyRule2Packages(root);
+#if UNITY_EDITOR
+            VerifyHeartAssets(root);
+#endif
             var suite = JsonUtility.FromJson<IndependentSuite>(File.ReadAllText(Path.Combine(root, "wpf.json")));
             string Manifest(string folder) => Path.Combine(root, folder, "manifest.json");
             using var preview = new PackagePreview();

@@ -196,7 +196,8 @@ namespace PromptMatrixGame
             {
                 if (IsRuleV2)
                     Rule2 = NormalPlayPackage.StartV2(package, directory, Employee.character_id, Customer.character_id,
-                        Interaction.interaction_type_id, normalPlaySeed, image => decodedImage = image, variant => ResultVariant = variant);
+                        Interaction.interaction_type_id, normalPlaySeed, image => decodedImage = image, variant => ResultVariant = variant,
+                        enableSpecials: false);
                 else if (IsNormalPlay)
                     normalSession = NormalPlayPackage.Start(package, directory, Employee.character_id, Customer.character_id,
                         Interaction.interaction_type_id, seed: normalPlaySeed, receiveImage: image => decodedImage = image,

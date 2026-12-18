@@ -294,4 +294,5 @@ $data.scope.cells=$data.scope.cells[1..23]
 $data | ConvertTo-Json -Depth 20 | Set-Content (Join-Path $broken 'manifest.json')
 Assert (!$demo.TryLoad((Join-Path $broken 'manifest.json'))) 'Reject incomplete matrix'
 Assert ($demo.TryLoad($path) -and !$demo.IsRuleV2 -and $demo.CanStart) 'Return to legacy v4'
-'Independent export and rule 2 checks passed'
+. (Join-Path $PSScriptRoot 'VerifySpecialExport.ps1')
+'Independent export, special assets and rule 2 checks passed'
