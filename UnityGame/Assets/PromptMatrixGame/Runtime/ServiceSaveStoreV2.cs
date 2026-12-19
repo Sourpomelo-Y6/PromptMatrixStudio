@@ -164,6 +164,26 @@ namespace PromptMatrixGame
         internal DemoSession Resume(DemoSession source) =>
             saved?.active.SingleOrDefault()?.Replay(source, false) ?? source.NewSelection();
 
+        internal Action<int> OnReplaceRetry;
+        internal const int MaxReplaceRetries = 3;
+
+        private void ReplaceSave(string temp)
+        {
+            // Keep the same gate and flushed file throughout. Never repeat the settlement.
+            for (int attempt = 0; ; attempt++)
+            {
+                try { File.Replace(temp, SavePath, null); return; }
+                catch (IOException ex) when (ex.HResult == unchecked((int)0x80070020) && attempt < MaxReplaceRetries)
+                {
+                    OnReplaceRetry?.Invoke(attempt + 1);
+                    System.Threading.Thread.Sleep(10 << attempt);
+                    var current = Read();
+                    if (current == null || !current.SequenceEqual(loaded))
+                        throw new ServiceSaveConflictException();
+                }
+            }
+        }
+
         internal void Commit(Guid id, DemoSession play, string next, bool settle)
         {
             var visit = Visit.Capture(id, play);
@@ -195,7 +215,7 @@ namespace PromptMatrixGame
                     stream.Flush(true);
                 }
                 if (current == null) File.Move(temp, SavePath);
-                else File.Replace(temp, SavePath, null);
+                else ReplaceSave(temp);
                 loaded = bytes;
                 saved = file;
             }

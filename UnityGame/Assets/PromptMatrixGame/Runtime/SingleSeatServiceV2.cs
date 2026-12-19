@@ -57,6 +57,7 @@ namespace PromptMatrixGame
         private readonly DemoSession source;
         internal DemoSession Session { get; private set; }
         internal int Generation => store?.Generation ?? 0;
+        internal ServiceSaveStoreV2 VerificationStore => store;
         public string SaveError { get; private set; }
         public bool ReloadRequired { get; private set; }
         public ServicePhase Phase { get; private set; } = ServicePhase.Waiting;

@@ -99,7 +99,7 @@ namespace PromptMatrixGame
             var checks = new List<string>();
             void Check(bool passed, string label)
             {
-                if (!passed) throw new InvalidOperationException(label + ": " + serviceLoadError + " " + service?.SaveError);
+                if (!passed) throw new InvalidOperationException(label + ": " + serviceLoadError + " " + (serviceV2 != null ? serviceV2.SaveError : service?.SaveError));
                 checks.Add(label);
             }
             void ReadResult()

@@ -3,7 +3,8 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{12}$')][ValidateCount(5,5)][string[]]$PlayIds,
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{12}$')][string]$BeforeId,
-    [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{32}$')][string]$WpfId
+    [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{32}$')][string]$WpfId,
+    [switch]$Legacy150
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -19,6 +20,11 @@ $required=@{
     D='Resume notice','Still unread','Read rollback','Restored bill','Posted once'
     E='Locked','Unpaid guide','Retry action','Retried'
     Conflict='Conflict leaves old session intact','Reload winning turn','Normal play has no resume banner','Unread store return'
+}
+$expectedChecks=150
+if (!$Legacy150) {
+    $required.E += 'Persistent sharing rollback','Transient sharing recovered','Reload single receipt'
+    $expectedChecks=154 # Three assertions and the second CheckoutAction press.
 }
 function Get-ComparableSave([string]$dir) {
     $hash=(Get-FileHash -LiteralPath "$dir/package/manifest.json").Hash.ToLowerInvariant()
@@ -67,7 +73,7 @@ for ($i=0;$i -lt $sizes.Count;$i++) {
         if ($shots.Count -ne $counts[$case]) {throw "Frames $case $size"}
         foreach($shot in $shots){Test-Image $shot.FullName $size}
     }
-    if ($checks -ne 150) {throw "Checks $size"}
+    if ($checks -ne $expectedChecks) {throw "Checks $size"}
     if ((Get-FileHash "$root/D/01-before.png").Hash -ne (Get-FileHash "$root/D/03-resumed.png").Hash) {throw "Resume $size"}
     foreach($name in 'manual','score'){Test-Image "$results/WpfRule2-$WpfId/$name-$size.png" $size}
     "$size matched H2: $checks checks, 6 saves, WPF receipts, 32 Player and 2 WPF frames"

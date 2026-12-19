@@ -194,9 +194,35 @@ namespace PromptMatrixGame
                     Shot("01-error");
                     var retry = floorView.Find("Desk/CheckoutAction").GetComponent<Button>();
                     check(retry.GetComponentInChildren<Text>().text == "精算を再試行", "Retry action");
-                    Press(retry);
+                    var original = File.ReadAllBytes(file.SavePath);
+                    int retries = 0;
+                    var store = owner.VerificationStore;
+                    try
+                    {
+                        store.OnReplaceRetry = n => retries = n;
+                        using (new FileStream(file.SavePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                            Press(retry);
+                        Debug.Log($"Case E: retries={retries}, error={owner.SaveError}");
+                        check(retries == ServiceSaveStoreV2.MaxReplaceRetries && owner.SaveError != null &&
+                            owner.Generation == 11 && owner.Sales == 0 && owner.CompletedCount == 0 &&
+                            original.SequenceEqual(File.ReadAllBytes(file.SavePath)), "Persistent sharing rollback");
+
+                        retry = floorView.Find("Desk/CheckoutAction").GetComponent<Button>();
+                        retries = 0;
+                        using (var reader = new FileStream(file.SavePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                        {
+                            store.OnReplaceRetry = n => { retries = n; reader.Dispose(); };
+                            Press(retry);
+                        }
+                        check(retries == 1 && owner.SaveError == null, "Transient sharing recovered");
+                    }
+                    finally { store.OnReplaceRetry = null; }
                     retry.onClick.Invoke();
                     check(owner.Generation == 12 && owner.Sales == 700 && owner.CompletedCount == 1, "Retried");
+                    var ledger = new System.Collections.Generic.List<ServiceReceiptV2>();
+                    using (file.Load(standalone, ledger, out _))
+                        check(file.Generation == 12 && file.ActiveId == null && ledger.Count == 1 &&
+                            ledger[0].Fee == 700, "Reload single receipt");
                     Shot("02-paid");
                     break;
                 case "g6-h1-refusal":
