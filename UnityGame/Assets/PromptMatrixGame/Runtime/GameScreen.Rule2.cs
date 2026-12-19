@@ -28,8 +28,8 @@ namespace PromptMatrixGame
 
             void Gauge(int index, string label, int value, int max, int? delta, Color color)
             {
-                float y = .112f + index * .098f;
-                var row = Area(panel, "Gauge" + index, .044f, y, .912f, .091f);
+                float y = .10f + index * .077f;
+                var row = Area(panel, "Gauge" + index, .044f, y, .912f, .074f);
                 Caption(Area(row, "Label", 0, 0, .25f, .94f), label, 22, Ink, true);
                 Caption(Area(row, "Amount", .28f, 0, .48f, .56f), $"{value} / {max}", 21, Ink, true)
                     .alignment = TextAnchor.MiddleLeft;
@@ -44,7 +44,14 @@ namespace PromptMatrixGame
             Gauge(1, "親密度", s.Intimacy, 100, step?.IntimacyDelta, rose);
             Gauge(2, "高揚度", s.Excitement, 100, step?.ExcitementDelta, orange);
             Gauge(3, "負担度", s.Burden, 100, step?.BurdenDelta, purple);
-            Fill(Area(panel, "Divider", .045f, .51f, .91f, .003f), Brass);
+            bool ready = !s.Opened && s.Intimacy >= 65 && s.Burden <= 30;
+            if (s.LastReaction != "refuse" || play.State == PlayState.Playing)
+            {
+                string status = s.Opened ? "発動済み" : ready ? "条件達成・未発動" : "未発動";
+                Caption(Area(panel, "OpenStatus", .02f, .413f, .96f, .054f), "心を開く　" + status, 21,
+                    ready || s.Opened ? rose : Ink, true);
+            }
+            Fill(Area(panel, "Divider", .045f, .47f, .91f, .003f), Brass);
             if (play.State == PlayState.Finished)
             {
                 Caption(Area(panel, "Finished", .04f, .54f, .92f, .10f), "交流終了", 31, Pine, true);
@@ -52,24 +59,100 @@ namespace PromptMatrixGame
                 Sign(Area(panel, "Replay", .065f, .80f, .87f, .14f), "同じ組でもう一度", Pine, () => play.Replay());
                 return;
             }
+            if (play.CanContinue)
+            {
+                Rule2Result(panel, step);
+                return;
+            }
 
-            bool recovery = s.RecoveryOnly;
-            bool any = engine.AvailableActions.Any(id => engine.Check(id) == ActionBlockV2.None);
-            string heading = play.CanContinue ? play.ActionName + " → " + play.ReactionName :
-                recovery ? "限定回復" : "行動を選択";
-            string note = play.CanContinue ? (play.EndReason == "" ? "" : "読了後に終了　" + play.EndReason)
-                : !any ? "選べる行動がありません。交流を終了してください"
-                : recovery ? "相手に合わせるか、交流を終了できます" : "";
-            Caption(Area(panel, "Heading", .03f, .515f, .94f, note == "" ? .083f : .05f), heading, 26, Ink, true);
-            if (note != "") Caption(Area(panel, "Note", .015f, .565f, .97f, .037f), note, 16, orange, true);
+            const string idC = NormalPlayRulesV2.Capture;
+            var block = engine.Check(idC);
+            bool enabled = block == ActionBlockV2.None;
+            bool chance = enabled && ready;
+            bool any = enabled || engine.AvailableActions.Any(id => engine.Check(id) == ActionBlockV2.None);
+            Caption(Area(panel, "Heading", .02f, .476f, .96f, .055f),
+                !any ? "選べる行動がありません" : s.RecoveryOnly ? "限定回復" : "行動を選択", 23, Ink, true);
             for (int i = 0; i < NormalPlayRulesV2.Actions.Count; i++)
             {
                 string id = NormalPlayRulesV2.Actions[i];
-                var rect = Area(panel, "DemoAction:" + id, .035f + (i % 2) * .47f, .61f + (i / 2) * .124f, .46f, .116f);
+                var rect = Area(panel, "DemoAction:" + id, .035f + (i % 2) * .47f, .54f + (i / 2) * .103f, .46f, .096f);
                 Rule2Action(rect, play, id);
             }
-            if (play.CanFinish)
-                Sign(Area(panel, "End", .065f, .873f, .87f, .10f), "交流を終了", Paper, () => play.Finish());
+            var capture = Area(panel, "DemoAction:" + idC, .035f, .753f, .93f, .084f);
+            Sign(capture, "心をつかむ　消費体力 2", enabled ? new Color32(255, 219, 103, 255)
+                : new Color32(233, 226, 212, 255), () => play.Play(idC));
+            var button = capture.GetComponent<Button>();
+            button.interactable = enabled;
+            button.transition = Selectable.Transition.None;
+            if (enabled)
+                HeartDecoration.Add(Area(capture, "Seal", .06f, .17f, .10f, .66f), !chance, chance, false);
+            if (chance) Rim(capture, rose, 3);
+            if (!enabled) capture.GetComponentInChildren<Text>().color = new Color32(115, 104, 94, 255);
+            string hint = s.RecoveryOnly ? "回復中は相手に合わせるのみ" :
+                s.Captured ? "使用済み" : !engine.HasCaptureCells ? "心をつかむの素材不足" :
+                block == ActionBlockV2.LowExcitement ? $"高揚度があと{80 - s.Excitement}必要" :
+                block == ActionBlockV2.HighBurden ? $"負担度をあと{s.Burden - 40}下げる" :
+                block == ActionBlockV2.Stamina ? "体力があと1必要" :
+                chance ? "同時発動のチャンス" : "使用可能";
+            Caption(Area(panel, "CaptureHint", .015f, .84f, .97f, .055f), hint, 19, chance ? rose : Ink, true);
+            Sign(Area(panel, "End", .065f, .905f, .87f, .077f), "交流を終了", Paper, () => play.Finish());
+        }
+
+        private static string SpecialLabel(NormalPlayTurnV2 turn) => turn.SpecialId switch
+        {
+            NormalPlayRulesV2.Capture => "心をつかむ",
+            NormalPlayRulesV2.Open => "心を開く",
+            NormalPlayRulesV2.Together => "同時発動",
+            _ => ""
+        };
+
+        private string TurnTitle(NormalPlayTurnV2 turn)
+        {
+            string title = $"{turn.After.Turns}手目　{session.ActionLabel(turn.ActionId)} → {session.ReactionLabel(turn.ReactionId)}";
+            if (turn.SpecialId != "" && (!turn.SpecialCounts || turn.SpecialId != turn.ActionId))
+                title += "　" + SpecialLabel(turn) + (turn.SpecialCounts ? "" : "（評価対象外）");
+            return title;
+        }
+
+        private NormalPlayTurnV2 animatedTurn;
+        private float burstStart;
+        private void Rule2Result(RectTransform panel, NormalPlayTurnV2 t)
+        {
+            var card = Area(panel, "ResultCard", .04f, .495f, .92f, .35f);
+            bool gold = t.SpecialCounts && t.ActionId == NormalPlayRulesV2.Capture;
+            bool pink = t.SpecialCounts && t.OpenSucceeded;
+            Color rose = new Color32(163, 38, 84, 255);
+            Fill(card, pink ? new Color32(255, 225, 231, 255) : gold ? new Color32(255, 236, 171, 255) :
+                new Color32(244, 231, 204, 255));
+            Rim(card, pink && !gold ? rose : Brass);
+            if (gold && pink)
+            {
+                var ribbon = Area(card, "Ribbon", .012f, .024f, .976f, .36f);
+                ribbon.gameObject.AddComponent<StorePlaque>().color = rose;
+            }
+            if (gold || pink)
+            {
+                var icon = Area(card, "Hearts", .035f, .06f, .20f, .33f);
+                HeartDecoration.Add(icon, gold, pink, false);
+                if (animatedTurn != t)
+                {
+                    animatedTurn = t;
+                    burstStart = Time.unscaledTime;
+                }
+                if (Time.unscaledTime - burstStart < HeartDecoration.Duration)
+                    HeartDecoration.Add((RectTransform)exchangeView.Find("Scene"), gold, pink, true, burstStart);
+            }
+            float inset = t.SpecialCounts ? .235f : .03f;
+            Caption(Area(card, "Title", inset, .045f, .97f-inset, .32f),
+                t.SpecialCounts ? SpecialLabel(t) : session.ReactionName, 34, gold && pink ? Paper : pink ? rose : Pine, true);
+            Caption(Area(card, "Action", .015f, .375f, .97f, .19f),
+                gold && pink ? "心をつかむ × 心を開く" : session.ActionName + " → " + session.ReactionName, 22, Ink, true);
+            Fill(Area(card, "Line", .08f, .58f, .84f, .009f), Brass);
+            string Delta(int n) => n.ToString("+0;-0;±0");
+            string changes = t.IntimacyDelta == 0 && t.ExcitementDelta == 0 && t.BurdenDelta == 0
+                ? $"体力 {Delta(t.StaminaDelta)}　ほかの変化なし"
+                : $"体力 {Delta(t.StaminaDelta)}　親密度 {Delta(t.IntimacyDelta)}\n高揚度 {Delta(t.ExcitementDelta)}　負担度 {Delta(t.BurdenDelta)}";
+            Caption(Area(card, "Changes", .02f, .61f, .96f, .37f), changes, 21, Pine, true);
         }
 
         private void Rule2Action(RectTransform rect, DemoSession play, string id)
@@ -138,8 +221,7 @@ namespace PromptMatrixGame
                 row.gameObject.AddComponent<LayoutElement>().preferredHeight = 164;
                 Fill(row, Paper);
                 HistoryArt(Area(row, "Preview", .018f, .045f, .30f, .91f), session.Rule2Image(n-1));
-                string action = session.ActionLabel(turn.ActionId) + " → " + session.ReactionLabel(turn.ReactionId);
-                Caption(Area(row, "Title", .34f, .03f, .64f, .28f), $"{n}手目　{action}", 19, Pine, true);
+                Caption(Area(row, "Title", .34f, .03f, .64f, .28f), TurnTitle(turn), 19, Pine, true);
                 Caption(Area(row, "Stats", .33f, .31f, .66f, .30f), Rule2Changes(turn), 16, Ink);
                 Sign(Area(row, "Show", .37f, .65f, .575f, .30f), "この場面を見る", Pine,
                     () => ShowRule2Turn(turn), refresh: false);
@@ -158,7 +240,7 @@ namespace PromptMatrixGame
         private void ShowRule2Turn(NormalPlayTurnV2 turn)
         {
             int n = turn.After.Turns;
-            ShowHistoryDetail($"{n}手目　{session.ActionLabel(turn.ActionId)} → {session.ReactionLabel(turn.ReactionId)}",
+            ShowHistoryDetail(TurnTitle(turn),
                 session.Rule2Image(n-1), session.HistoryVariant(n-1), Rule2Changes(turn));
         }
     }

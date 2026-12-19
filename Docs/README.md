@@ -4,6 +4,8 @@
 
 - [開発仕様](SPECIFICATION.md) — 初期48セル、生成手順、ゲーム側の読込契約、段階別の完了条件。
 - [実装着手計画](IMPLEMENTATION_PLAN.md) — 最初に作るサンプル、特徴設定、一日分のゲーム試作、生成機能の実装順と完了条件。
+- [第7-F-7　特殊発動と7方針のバランス検証](STAGE_7F_BALANCE.md) — 相性別の140万交流、同時発動の機会と終了理由。
+- [第7-F-6　Unityで特殊発動を使う](STAGE_7F_UNITY.md) — Debug Playerの実画面、[WPFとの照合](STAGE_7F_VERIFICATION.md)、[画面設計](STAGE_7F_DESIGN.md)。
 - [第7-F　通常交流ルール版2の特殊発動実装計画](STAGE_7F_PLAN.md) — 心をつかむ・心を開く・同時発動の判定、素材連携、画面案と検証計画。
 - [第7-E-7　通常交流の総合回帰検証](STAGE_7E_VERIFICATION.md) — WPFとUnityの全74手照合、版1互換性、営業と5解像度の実画面。
 - [第7-E-6　Unityのルール版2単独交流](STAGE_7E_UNITY.md) — 基本4行動、限定回復、履歴、終了と再プレイの実画面。

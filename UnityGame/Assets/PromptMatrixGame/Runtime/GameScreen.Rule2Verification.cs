@@ -49,7 +49,8 @@ namespace PromptMatrixGame
                 Click(b);
                 b.onClick.Invoke();
                 Require(session.CanContinue && session.TurnCount == before + 1 && session.Image != null &&
-                    NormalPlayRulesV2.Actions.All(a => !ActionButton(a).interactable), "Commit once " + id);
+                    exchangeView.Find("Controls/ResultCard") != null &&
+                    exchangeView.Find("Controls/DemoAction:" + id) == null, "Commit once " + id);
             }
             void Read()
             {
@@ -68,6 +69,8 @@ namespace PromptMatrixGame
             Move(M); Read();
             var s = session.Rule2.State;
             Require(s.Stamina == 5 && s.Intimacy == 25 && s.Excitement == 35 && s.Burden == 0, "Selection values");
+            Require(!ActionButton(NormalPlayRulesV2.Capture).interactable &&
+                exchangeView.Find("Controls/CaptureHint").GetComponent<Text>().text.Contains("素材不足"), "Missing capture");
             Shot("choice");
             Move(I);
             Require(hasNextPage, "Partner speech");
@@ -113,6 +116,8 @@ namespace PromptMatrixGame
             Begin(1077);
             Move(D); Read();
             Move(I); Read();
+            Require(!ActionButton(NormalPlayRulesV2.Capture).interactable &&
+                exchangeView.Find("Controls/CaptureHint").GetComponent<Text>().text.Contains("回復中"), "Recovery blocks C");
             Require(session.Rule2.State.RecoveryOnly && session.Rule2.State.Burden == 35 &&
                 NormalPlayRulesV2.Actions.All(a => ActionButton(a).interactable == (a == M)), "Limited recovery");
             Shot("recovery");
@@ -126,6 +131,59 @@ namespace PromptMatrixGame
             Click(exchangeView.Find("Return").GetComponent<Button>());
             Require(session.State == PlayState.Selection && session.CanStart, "Reselect");
 
+            string basicPath = path;
+            const string C = NormalPlayRulesV2.Capture;
+            path = Path.Combine(root, "hearts-full", "manifest.json");
+            foreach (uint seed in new uint[] { 387276917, 48, 1077, 601 })
+            {
+                Begin(seed);
+                Require(session.NormalPlayMatches && !ActionButton(C).interactable, "Initial hearts");
+                foreach (var id in new[] { I, M, I, M, C })
+                {
+                    if (id == C)
+                    {
+                        Require(ActionButton(C).interactable &&
+                            exchangeView.Find("Controls/CaptureHint").GetComponent<Text>().text.Contains("チャンス") ==
+                            (seed == 387276917 || seed == 601), "Capture available");
+                        if (seed == 387276917) Shot("heart-choice");
+                    }
+                    Move(id);
+                    var turn = session.Rule2.History.Last();
+                    Require(turn.AssetActionId == session.ResultCell.action_id, "Selected cell");
+                    if (turn.SpecialId != "")
+                    {
+                        var state = session.Rule2.State;
+                        bool refusal = seed == 601;
+                        string expected = refusal ? "拒否" : seed == 387276917 ? "同時発動" :
+                            id == M ? "心を開く" : "心をつかむ";
+                        Require(exchangeView.Find("Controls/ResultCard/Title").GetComponent<Text>().text == expected &&
+                            (exchangeView.Find("Scene/HeartBurst") != null) == !refusal, "Presentation " + expected);
+                        Require(hasNextPage, "Partner page");
+                        Click(Control("Next"));
+                        Require(!hasNextPage && messagePage == 1, "Employee page");
+                        string shot = refusal ? "refuse" : seed == 387276917 ? "together" :
+                            id == M ? "open" : seed == 48 ? "separate" : "capture";
+                        Shot("heart-" + shot);
+                        Click(exchangeView.Find("Scene").GetComponent<Button>());
+                        if (seed == 387276917) Shot("heart-zoom");
+                        Click(zoomView.GetComponent<Button>());
+                        Click(exchangeView.Find("History").GetComponent<Button>());
+                        Require(historyDetail.GetComponentsInChildren<Text>().Any(x =>
+                            x.text.Contains(refusal ? "評価対象外" : expected)), "Special history");
+                        if (seed == 387276917) Shot("heart-history");
+                        Click(historyView.Find("Close").GetComponent<Button>());
+                        Require(messagePage == 1 && session.Rule2.State == state, "No redraw");
+                    }
+                    Read();
+                }
+                Require(session.State == PlayState.Finished && session.Rule2.State.Captured &&
+                    session.Rule2.State.Opened == (seed != 1077), "Special visit " + seed);
+                Click(Control("Replay"));
+                Require(!session.Rule2.State.Captured && !session.Rule2.State.Opened &&
+                    session.Rule2.History.Count == 0 && session.NormalPlaySeed == seed, "Reset special flags");
+                Click(exchangeView.Find("Return").GetComponent<Button>());
+            }
+            path = basicPath;
             using var test = new DemoSession(0);
             Require(test.Load(path) && test.Start(), "Test visit");
             foreach (var action in new[] { I, I, I, M })
@@ -148,10 +206,11 @@ namespace PromptMatrixGame
             foreach (var line in File.ReadLines(Path.Combine(root, "routes.tsv")))
             {
                 var route = line.Split('\t');
-                var folder = route[0] == "matched" ? "matched" : "unmatched";
+                var folder = route[0] == "hearts-full" ? "hearts-full" :
+                    route[0] == "matched" ? "matched" : "unmatched";
                 using var visit = new DemoSession(uint.Parse(route[1]));
                 if (!visit.Load(Path.Combine(root, folder, "manifest.json")) || !visit.Start() ||
-                    visit.NormalPlayMatches != (folder == "matched") || visit.SupportsService)
+                    visit.NormalPlayMatches != (folder != "unmatched") || visit.SupportsService)
                     throw new InvalidOperationException(line + " / " + visit.Message);
                 foreach (string action in route.Skip(2))
                 {
@@ -162,7 +221,8 @@ namespace PromptMatrixGame
                         t.Before.Seed, t.Roll, s.Seed, s.Stamina, s.Intimacy, s.Excitement, s.Burden,
                         t.StaminaDelta, t.IntimacyDelta, t.ExcitementDelta, t.BurdenDelta,
                         s.RecoveryOnly, s.RecoveryUsed, s.End, t.Asset.CandidateId, t.Asset.Dialogue,
-                        string.Join("|", visit.ResultLines.Select(x => x.Text))));
+                        string.Join("|", visit.ResultLines.Select(x => x.Text)), t.ReactionSeed, t.OpenRoll,
+                        t.SpecialId, t.SpecialCounts, t.AssetActionId, t.AssetVisit, s.Captured, s.Opened));
                     if (!visit.AdvanceResult()) throw new InvalidOperationException("Advance " + line);
                 }
                 if (visit.State != PlayState.Finished) throw new InvalidOperationException("Incomplete " + line);

@@ -172,7 +172,8 @@ namespace PromptMatrixGame
         }
         public bool Play(string actionId)
         {
-            if (State != PlayState.Playing || !AvailableActions.Any(a => a.id == actionId)) return false;
+            if (State != PlayState.Playing ||
+                (!(IsRuleV2 && actionId == NormalPlayRulesV2.Capture) && !AvailableActions.Any(a => a.id == actionId))) return false;
             if (IsNormalPlay) return PlayNormal(actionId);
             var scene = package.scenes.Single(s => s.character_id == Employee.character_id && s.interaction_type_id == Interaction.interaction_type_id && s.action_id == actionId);
             try
@@ -196,8 +197,7 @@ namespace PromptMatrixGame
             {
                 if (IsRuleV2)
                     Rule2 = NormalPlayPackage.StartV2(package, directory, Employee.character_id, Customer.character_id,
-                        Interaction.interaction_type_id, normalPlaySeed, image => decodedImage = image, variant => ResultVariant = variant,
-                        enableSpecials: false);
+                        Interaction.interaction_type_id, normalPlaySeed, image => decodedImage = image, variant => ResultVariant = variant);
                 else if (IsNormalPlay)
                     normalSession = NormalPlayPackage.Start(package, directory, Employee.character_id, Customer.character_id,
                         Interaction.interaction_type_id, seed: normalPlaySeed, receiveImage: image => decodedImage = image,
@@ -222,11 +222,11 @@ namespace PromptMatrixGame
             {
                 if (!Rule2.TryPlay(action, TurnCount, out var step, out var block, out var failure))
                 {
-                    Message = failure == null ? "この行動は選べません。" : "素材を確認して再試行してください。" + failure;
+                    Message = failure == null ? "この行動は選べません。" : "素材を読み込めません。再試行してください。" + failure;
                     return false;
                 }
                 rule2Images.Add(decodedImage);
-                return CommitResult(action, step.ReactionId, step.Asset.ImagePath, step.After.Turns);
+                return CommitResult(action, step.ReactionId, step.Asset.ImagePath, step.After.Turns, step.AssetActionId);
             }
             if (!normalSession.TryPlay(action, TurnCount, out var turn, out var error))
             {
@@ -237,11 +237,11 @@ namespace PromptMatrixGame
             return CommitResult(action, turn.Draw.ReactionId, turn.Asset.ImagePath, turn.Number);
         }
 
-        private bool CommitResult(string action, string reaction, string path, int number)
+        private bool CommitResult(string action, string reaction, string path, int number, string assetAction = null)
         {
             Image = decodedImage;
             decodedImage = null;
-            ResultCell = FindCell(action, reaction);
+            ResultCell = FindCell(assetAction ?? action, reaction);
             ResultImagePath = path;
             historyVariants.Add(ResultVariant);
             ActionName = ActionLabel(action);

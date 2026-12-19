@@ -1,6 +1,6 @@
-# 第7-F-1～7-F-5　素材照合と共通判定の検証
+# 第7-F-1～7-F-7　素材照合と共通判定の検証
 
-[採用仕様](NORMAL_PLAY_RULES_V2.md)で第7-Dの試算器と[共通セッション](../UnityGame/Assets/PromptMatrixGame/Runtime/NormalPlaySessionV2.cs)を照合した。以下の素材方針は[第7-F計画](STAGE_7F_PLAN.md)の実装上の判断。[画面設計](STAGE_7F_DESIGN.md)に沿ってWPFに接続済み。Unityの画面は第7-F-6。
+[採用仕様](NORMAL_PLAY_RULES_V2.md)で第7-Dの試算器と[共通セッション](../UnityGame/Assets/PromptMatrixGame/Runtime/NormalPlaySessionV2.cs)を照合した。以下の素材方針は[第7-F計画](STAGE_7F_PLAN.md)の実装上の判断。[画面設計](STAGE_7F_DESIGN.md)に沿ってWPFと[Unityの単独交流](STAGE_7F_UNITY.md)に接続済み。
 
 ## 7-F-1　制作セルと版4
 
@@ -107,4 +107,27 @@ pwsh -NoProfile -STA -File Tests/VerifyPackageReaders.ps1 -FixtureOnly
 - WPF 400項目合格。実際のタブを画面外に配置してボタンを操作。画像付き履歴、拡大、ページ送り、連続入力の防止、再プレイを確認。従来の固定例は通常抽選直後のseedで照合し、MMFIM最終手は追加抽選90、確定seed 3893007059も検査。
 - TestResults内の一時パッケージに同じ制作サンプル画像と模擬文章を設定。1024×768で拒否、1280×720で選択・同時、1400×900で別々の成立、1600×900でC単独、1920×1080で履歴を描画した。各サイズで異なる場面を確認したもので、全組み合わせの検証ではない。
 - WPF Debug DLLの従来2,048列と特殊あり6,250列、版1の通常交流・素材失敗時の復旧、従来タブ18項目、独立文章出力が合格。ビルド時に既存のNETSDK1138警告あり。
-- UnityのDemoSessionではまだ特殊を無効にしている。追加抽選後は第7-Eの乱数列と異なるため、両画面の再照合は第7-F-6以降に行う。
+- 第7-F-5時点ではUnity画面の特殊を無効にしていた。第7-F-6で追加抽選後の乱数列を再照合した。
+
+## 7-F-6　Unity Debug Player
+
+[実画面と操作手順](STAGE_7F_UNITY.md)。Unity 2021.3.45f2 の ProjectSetup.BuildDebug で作成した Development Build（Windows 64bit）を使用。既存のWPF Debug DLLと、同じ一時パッケージを読み込むPlayerで比較した。
+
+- 1024×768、1280×720、1400×900、1600×900、1920×1080でそれぞれ20交流94手が一致。各解像度で同じ入力を使用。従来の16交流74手に、相性一致の IMIMC 4交流20手を追加した。行動、通常反応、通常抽選の値と直後のseed、追加抽選値、最終seed、特殊結果、評価対象、使用済み状態、各数値と差分、限定回復、終了理由、表示セルと候補位置、候補ID、文章を照合した。
+- Playerのボタンで二重入力、素材不足、限定回復、ページ送り、拡大、履歴、拒否優先、読了後の終了、再プレイを検査。各14枚、計70枚のPNGで寸法と空画像でないことを検査。代表8枚を生成イメージとは別の Stage7FImages/Unity に原寸保存。検証はボタンをプログラムから操作しており、実時間のアニメーションの滑らかさは測定していない。
+- PlayerのDLLで版1互換性、境界値、失敗時の再試行、従来2,048列と特殊あり6,250列が合格。営業保存を含む総合回帰は7-F-8で実施する。
+
+### 再現手順
+
+プロジェクト直下でWPFのDebugビルドとUnityのDebug Player作成後、以下を実行する。画像と比較用のTSVは実行ごとの TestResults/UnityRule2-* に出力される。
+
+~~~powershell
+pwsh -NoProfile -File Tests/VerifyNormalPlayRulesV2.ps1 -Target Player
+foreach ($size in '1024x768','1280x720','1400x900','1600x900','1920x1080') {
+    pwsh -NoProfile -STA -File Tests/VerifyUnityRule2.ps1 -CompareWpf -Size $size
+}
+~~~
+
+## 7-F-7　大量試算
+
+[7方針・相性2条件の結果と再現手順](STAGE_7F_BALANCE.md)。各1万交流で第7-Dの限定回復案と全14条件が一致。各10万交流で相性一致の特殊狙いは同時成立4.794%、拒否を除くと4.786%。現行値の変更なし。
