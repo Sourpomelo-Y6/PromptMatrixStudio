@@ -48,6 +48,9 @@ namespace PromptMatrixGame.Rules
     // to that employee; arguments are interaction, action, reaction and (for loading) visit.
     public sealed class NormalPlaySessionV3
     {
+        public const int DefaultTurnLimit = 10;
+        public const int DefaultStamina = 17;
+
         private readonly List<PlayEntryV3> entries = new List<PlayEntryV3>();
         private readonly List<NormalPlayTurnV2> actions = new List<NormalPlayTurnV2>();
         private readonly Func<string, string, string, bool> hasCell;
@@ -67,6 +70,10 @@ namespace PromptMatrixGame.Rules
         public NormalPlayScoreV2 Score { get; private set; }
         public int? Fee => Phase == PlayPhaseV3.Finished ? Score?.Fee ?? 0 : (int?)null;
         public string AssetError { get; private set; }
+
+        public NormalPlaySessionV3(IEnumerable<string> interactions, string initial, bool matches, uint seed,
+            Func<string, string, string, bool> hasCell, Func<string, string, string, int, NormalPlayAsset> load)
+            : this(interactions, initial, matches, seed, DefaultTurnLimit, DefaultStamina, hasCell, load) { }
 
         public NormalPlaySessionV3(IEnumerable<string> interactions, string initial, bool matches, uint seed,
             int turnLimit, int stamina, Func<string, string, string, bool> hasCell,

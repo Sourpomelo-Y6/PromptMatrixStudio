@@ -290,7 +290,7 @@ namespace PromptMatrixGame.Rules
             $"終了 {Ending:+0;−0;0}";
 
         public string FeeDetail => $"{FeeRange(Total)}の基本料金 {BaseFee}円" +
-            (End == NormalPlayEndV2.Manual ? $" × {BilledActions}/{limit}手分" : "");
+            (IsProrated ? $" × {BilledActions}/{limit}手分" : "");
         public int Ending { get; }
         public NormalPlayEndV2 End { get; }
         public int Raw => Base + Affinity + Reactions + Intimacy + Excitement + Burden + Special + Ending;
@@ -300,7 +300,10 @@ namespace PromptMatrixGame.Rules
         public int BaseFee => FeeBand(Total);
         private readonly int limit;
         public int BilledActions { get; }
-        public int Fee => End == NormalPlayEndV2.Manual ? BaseFee * BilledActions / limit : BaseFee;
+        public bool IsProrated => End == NormalPlayEndV2.Manual ||
+            (limit > NormalPlayRulesV2.TurnLimit && (End == NormalPlayEndV2.Down ||
+                End == NormalPlayEndV2.Burden || End == NormalPlayEndV2.Refusal));
+        public int Fee => IsProrated ? BaseFee * BilledActions / limit : BaseFee;
 
         public static int FeeBand(int satisfaction)
         {
@@ -343,6 +346,8 @@ namespace PromptMatrixGame.Rules
                 else if (turn.SpecialId.Length != 0) excludedSpecial = turn.SpecialId;
             }
 
+            // Scale the signed sum once. Switching cannot change the denominator.
+            Reactions = Reactions * NormalPlayRulesV2.TurnLimit / limit;
             var last = history[history.Count - 1];
             switch (End)
             {

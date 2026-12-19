@@ -168,4 +168,27 @@ $g.RequireReload()
 Assert-Rule (!$g.TryChoose($g.Cursor) -and !$g.TrySwitch($g.Cursor,'B') -and !$g.TryConfirmEnd($g.Cursor)) 'Reload'
 $g=New-Session
 Assert-Rule ($g.TryConfirmEnd($g.Cursor) -and $g.TryEnd($g.Cursor) -and $null -eq $g.Score -and $g.Fee -eq 0) 'Cancellation'
+# Stage 7-I-3: pin default rules and billing at the public session boundary.
+foreach($case in @(@(0,'Burden',16,240),@(6,'Refusal',16,120),@(54,'Down',9,240))){
+    $g=[NormalPlaySessionV3]::new([string[]]@('A'),'A',$false,$case[0],$has,$load)
+    Assert-Rule ($g.InitialStamina -eq 17 -and $g.TurnLimit -eq 10) 'Default balance'
+    while($g.Phase -eq 'Ready'){
+        $action=if($g.State.RecoveryOnly -or $g.State.Stamina -lt 2){$m}else{$i}
+        Invoke-Action $g $action
+    }
+    Assert-Rule ($g.State.End -eq $case[1] -and $g.Score.Total -eq $case[2] -and
+        $g.Score.IsProrated -and $g.Fee -eq $case[3] -and
+        $g.Score.FeeDetail.Contains("$($g.ActionCount)/10")) "Forced end $($case[1])"
+}
+foreach($limit in 10,20){
+    $g=New-Session 2 $limit 17
+    Invoke-Action $g $m
+    Invoke-Switch $g B
+    $quote=$g.ManualFeeEstimate
+    Assert-Rule ($g.TryConfirmEnd($g.Cursor) -and $g.TryEnd($g.Cursor) -and $g.Fee -eq $quote -and
+        $g.Fee -eq 400/$limit -and $g.Score.BilledActions -eq 1 -and $g.Score.Turns -eq 2) "Manual $limit"
+}
+$g=New-Session 2 10 1
+Invoke-Action $g $m
+Assert-Rule ($g.State.End -eq 'Stamina' -and !$g.Score.IsProrated -and $g.Fee -eq $g.Score.BaseFee) 'Stamina full price'
 "$Target passed $checks checks"
