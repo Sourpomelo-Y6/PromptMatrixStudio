@@ -11,7 +11,7 @@ namespace PromptMatrixStudio.Services
     public static class NormalPlayPackage
     {
         public static int RuleVersion(GamePackage package) => package == null ? 0 :
-            NormalPlayContract.Resolve(package.SchemaVersion, package.RuleVersion);
+            NormalPlayContract.ResolveWithSwitching(package.SchemaVersion, package.RuleVersion);
 
         internal static bool Supports(GamePackage package) => RuleVersion(package) != 0;
 
@@ -43,6 +43,18 @@ namespace PromptMatrixStudio.Services
             var source = new SessionSource(package, directory, employeeId, customerId, interactionId, receiveAsset);
             return new NormalPlaySessionV2(source.Employee.FeatureIds, source.Customer.PreferredFeatureIds,
                 source.Actions, source.HasCell, source.Load, seed, enableSpecials);
+        }
+
+        internal static NormalPlaySessionV3 StartV3(GamePackage package, string directory, string employeeId,
+            string customerId, string initial, uint seed, Action<BitmapImage, PackageVariant> receiveAsset)
+        {
+            if (RuleVersion(package) != 3) throw new InvalidDataException("ルール版3を指定してください。");
+            var sources = package.Interactions.ToDictionary(i => i.Id,
+                i => new SessionSource(package, directory, employeeId, customerId, i.Id, receiveAsset));
+            var source = sources[initial];
+            return new NormalPlaySessionV3(sources.Keys, initial,
+                source.Employee.FeatureIds.Intersect(source.Customer.PreferredFeatureIds).Any(), seed,
+                (id, a, r) => sources[id].HasCell(a, r), (id, a, r, n) => sources[id].Load(a, r, n));
         }
 
         private sealed class SessionSource

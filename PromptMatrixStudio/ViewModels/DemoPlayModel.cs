@@ -50,13 +50,15 @@ namespace PromptMatrixStudio.ViewModels
         public string Message { get => message; private set { message = value; OnPropertyChanged(); } }
         public string State => state;
         public bool IsRuleV2 => NormalPlayPackage.RuleVersion(package) == 2;
+        public bool IsRuleV3 => NormalPlayPackage.RuleVersion(package) == 3;
+        public bool UsesGauges => IsRuleV2 || IsRuleV3;
         public bool IsNormalPlay => NormalPlayPackage.Supports(package);
         public bool IsFullInteraction => CanChooseRole || package?.SchemaVersion == GamePackageStorage.IndependentTextVersion;
         public bool CanChooseRole => package?.SchemaVersion == GamePackageStorage.FullInteractionVersion;
         public bool CanContinue => IsNormalPlay && IsShowingResult;
-        public int RemainingStamina => sessionV2?.State.Stamina ?? normalSession?.Stamina ?? 0;
-        public string StaminaStatus => IsRuleV2 ? $"体力 {RemainingStamina}/8" : normalSession == null ? "" : $"残り体力：{RemainingStamina}";
-        public string HistorySummary => IsRuleV2 ? string.Join(Environment.NewLine, HistoryV2.Select(h => h.Title)) : !IsFinished || normalSession == null ? "" : normalSession.History.Count == 0 ? "行動履歴なし"
+        public int RemainingStamina => Rule2State?.Stamina ?? normalSession?.Stamina ?? 0;
+        public string StaminaStatus => UsesGauges ? $"体力 {RemainingStamina}/{MaxEnergy}" : normalSession == null ? "" : $"残り体力：{RemainingStamina}";
+        public string HistorySummary => UsesGauges ? string.Join(Environment.NewLine, HistoryV2.Select(h => h.Title)) : !IsFinished || normalSession == null ? "" : normalSession.History.Count == 0 ? "行動履歴なし"
             : string.Join(Environment.NewLine, normalSession.History.Select(turn =>
                 $"{turn.Number}. {ActionName(turn.ActionId)} → {ReactionName(turn.Draw.ReactionId)}（残り体力 {turn.Stamina}）"));
         public string MissingCells { get; private set; }
@@ -101,7 +103,7 @@ namespace PromptMatrixStudio.ViewModels
             : Employees.Count == 0 ? "従業員が不足しています。制作側で登録して再出力してください。"
             : Customers.Count == 0 ? "客、またはプレイヤーが不足しています。制作側で登録して再出力してください。"
             : SelectedEmployee == null || SelectedCustomer == null || SelectedInteraction == null ? "参加者と交流を選択してください。"
-            : IsRuleV2 ? Rule2Selection
+            : UsesGauges ? Rule2Selection
             : IsFullInteraction && !SelectedInteraction.Actions.Any(HasNormalPlayRule) ? "この交流には通常交流の判定規則がある行動がありません。収録素材の確認タブで確認できます。"
             : IsNormalPlay ? AvailableActions.Count > 0 ? "採用素材の揃った行動で通常交流を始められます。"
                 : "選択した従業員・交流に必要な反応セルが未収録です。別の組を選ぶか、制作側で出力してください。"
@@ -129,7 +131,7 @@ namespace PromptMatrixStudio.ViewModels
         public ICommand PlayAction { get; }
         public ICommand Finish { get; }
         public ICommand Continue { get; }
-        private string EndReason => IsRuleV2 ? Rule2End : normalSession?.End switch
+        private string EndReason => UsesGauges ? Rule2End : normalSession?.End switch
         {
             NormalPlayEnd.Stamina => "体力切れ",
             NormalPlayEnd.TurnLimit => "手数上限",
@@ -144,6 +146,7 @@ namespace PromptMatrixStudio.ViewModels
         public DemoPlayModel(uint normalPlaySeed)
         {
             this.normalPlaySeed = normalPlaySeed;
+            InitializeSwitchCommands();
             ChoosePackage = new RelayCommand(() =>
             {
                 var dialog = new OpenFileDialog { Title = "デモ用のmanifest.jsonを開く", Filter = "manifest.json|manifest.json", CheckFileExists = true };
@@ -155,7 +158,7 @@ namespace PromptMatrixStudio.ViewModels
             Finish = new RelayCommand(() => FinishSession(), () => IsNormalPlay ? IsPlaying : IsShowingResult);
             Continue = new RelayCommand(() => AdvanceResult(), () => CanContinue);
             Replay = new RelayCommand(() => ReplaySession(), () => IsFinished);
-            ChooseParticipants = new RelayCommand(() => ResetParticipants(), () => SessionActive);
+            ChooseParticipants = new RelayCommand(() => ResetParticipants(), () => SessionActive && (!IsRuleV3 || IsPlaying || IsFinished));
         }
 
         public bool TryLoad(string path)
@@ -192,7 +195,8 @@ namespace PromptMatrixStudio.ViewModels
                 SelectedEmployee = Employees.FirstOrDefault(c => recordedEmployees.Contains(c.Id)) ?? Employees.FirstOrDefault();
                 SelectedCustomer = Customers.FirstOrDefault();
                 SelectedInteraction = Interactions.FirstOrDefault();
-                Message = IsRuleV2 ? "版4パッケージ（ルール版2）を読み込みました。"
+                Message = IsRuleV3 ? "版4パッケージ（ルール版3）を読み込みました。"
+                    : UsesGauges ? "版4パッケージ（ルール版2）を読み込みました。"
                     : IsFullInteraction ? $"版{loaded.SchemaVersion}パッケージを読み込みました。通常交流はルール版1を使用します。"
                     : IsNormalPlay ? "通常交流パッケージを読み込みました。" : "1セル部分パッケージを読み込みました。";
                 return true;
@@ -222,7 +226,7 @@ namespace PromptMatrixStudio.ViewModels
                     var missing = new List<string>();
                     foreach (var action in SelectedInteraction.Actions.Where(HasNormalPlayRule))
                     {
-                        var reactions = IsRuleV2 ? NormalPlayRulesV2.Reactions : new[] { NormalPlayRules.Normal, NormalPlayRules.Confused };
+                        var reactions = UsesGauges ? NormalPlayRulesV2.Reactions : new[] { NormalPlayRules.Normal, NormalPlayRules.Confused };
                         var absent = reactions.Where(reaction =>
                             package.FindScene(new PackageCell { CharacterId = SelectedEmployee.Id, InteractionId = SelectedInteraction.Id,
                                 ActionId = action.Id, ReactionId = reaction }) == null).ToArray();
@@ -243,14 +247,14 @@ namespace PromptMatrixStudio.ViewModels
             OnPropertyChanged(nameof(CanStart));
             CommandManager.InvalidateRequerySuggested();
         }
-        private bool HasNormalPlayRule(PackageLabel action) => IsRuleV2 ? NormalPlayRulesV2.Actions.Contains(action.Id) :
+        private bool HasNormalPlayRule(PackageLabel action) => UsesGauges ? NormalPlayRulesV2.Actions.Contains(action.Id) :
             action.Id == NormalPlayRules.MatchPartner || action.Id == NormalPlayRules.MoveIntensely;
 
         private DemoAction GetActionButton(PackageLabel action)
         {
             if (!actionButtons.TryGetValue(action, out var button))
             {
-                button = new DemoAction(action, IsNormalPlay, IsRuleV2);
+                button = new DemoAction(action, IsNormalPlay, UsesGauges);
                 actionButtons.Add(action, button);
             }
             return button;
@@ -275,7 +279,7 @@ namespace PromptMatrixStudio.ViewModels
         {
             RefreshRule2();
             foreach (var name in new[] { nameof(State), nameof(IsChoosing), nameof(IsPlaying), nameof(IsShowingResult), nameof(IsFinished),
-                nameof(CanStart), nameof(SessionStatus), nameof(IsNormalPlay), nameof(IsRuleV2), nameof(IsFullInteraction), nameof(CanChooseRole), nameof(CanContinue), nameof(HistorySummary) }) OnPropertyChanged(name);
+                nameof(CanStart), nameof(SessionStatus), nameof(IsNormalPlay), nameof(UsesGauges), nameof(IsRuleV2), nameof(IsRuleV3), nameof(IsFullInteraction), nameof(CanChooseRole), nameof(CanContinue), nameof(HistorySummary) }) OnPropertyChanged(name);
             CommandManager.InvalidateRequerySuggested();
         }
         public bool TryStart()
@@ -286,7 +290,7 @@ namespace PromptMatrixStudio.ViewModels
         public bool TryPlay(PackageLabel action)
         {
             if (!CanPlayAction(action)) return false;
-            if (IsRuleV2) return TryPlayRule2(action);
+            if (UsesGauges) return TryPlayRule2(action);
             if (IsNormalPlay) return TryPlayNormal(action);
             var scene = package.Scenes.SingleOrDefault(s => s.CharacterId == SelectedEmployee.Id
                 && s.InteractionId == SelectedInteraction.Id && s.ActionId == action.Id);
@@ -317,7 +321,13 @@ namespace PromptMatrixStudio.ViewModels
             ClearResult();
             try
             {
-                if (IsRuleV2)
+                if (IsRuleV3)
+                {
+                    initialInteraction = SelectedInteraction;
+                    sessionV3 = NormalPlayPackage.StartV3(package, packageDirectory, SelectedEmployee.Id,
+                        SelectedCustomer.Id, SelectedInteraction.Id, normalPlaySeed, ReceiveRule2Asset);
+                }
+                else if (IsRuleV2)
                     sessionV2 = NormalPlayPackage.StartV2(package, packageDirectory, SelectedEmployee.Id, SelectedCustomer.Id,
                         SelectedInteraction.Id, normalPlaySeed, ReceiveRule2Asset);
                 else if (IsNormalPlay)
@@ -373,8 +383,10 @@ namespace PromptMatrixStudio.ViewModels
         public bool AdvanceResult()
         {
             if (!CanContinue) return false;
-            if (IsRuleV2 && NextRule2Page()) return true;
-            if (IsRuleV2 ? sessionV2.State.End != NormalPlayEndV2.None : normalSession.End != NormalPlayEnd.None)
+            if (ShowingSwitch && ShowNextSwitchFrame()) return true;
+            if (UsesGauges && NextRule2Page()) return true;
+            if (IsRuleV3 && !sessionV3.TryRead(sessionV3.Cursor)) return false;
+            if (UsesGauges ? Rule2State.End != NormalPlayEndV2.None : normalSession.End != NormalPlayEnd.None)
             {
                 SetState("finished");
                 Message = "交流を終了しました。";
@@ -391,6 +403,7 @@ namespace PromptMatrixStudio.ViewModels
         {
             if (IsNormalPlay)
             {
+                if (IsRuleV3) return RequestEnd();
                 if (!IsPlaying || !(IsRuleV2 ? sessionV2.TryEnd(TurnCount) : normalSession.TryEnd(TurnCount))) return false;
                 SetState("finished");
                 Message = "交流を終了しました。";
@@ -402,6 +415,7 @@ namespace PromptMatrixStudio.ViewModels
         public bool ReplaySession()
         {
             if (!IsFinished) return false;
+            if (IsRuleV3) SelectInteraction(initialInteraction);
             return BeginSession("同じ組で新しい交流を開始しました。");
         }
         public void ResetParticipants()

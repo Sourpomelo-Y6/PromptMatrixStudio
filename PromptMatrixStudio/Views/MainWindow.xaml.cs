@@ -36,6 +36,19 @@ namespace PromptMatrixStudio.Views
             }
         }
 
+        private void GuardSwitchRepeat(object sender, KeyEventArgs e)
+        {
+            if (e.IsRepeat && (e.Key == Key.Enter || e.Key == Key.Space) &&
+                DataContext is ViewModels.MainWindowModel vm && vm.DemoPlay.IsRuleV3)
+                e.Handled = true;
+        }
+
+        private void GuardSwitchDoubleClick(object sender, MouseButtonEventArgs e)
+        {
+            if (e.ClickCount > 1 && DataContext is ViewModels.MainWindowModel vm && vm.DemoPlay.IsRuleV3)
+                e.Handled = true;
+        }
+
         public MainWindow() : this(new ViewModels.MainWindowModel()) { }
 
         public MainWindow(ViewModels.MainWindowModel model)

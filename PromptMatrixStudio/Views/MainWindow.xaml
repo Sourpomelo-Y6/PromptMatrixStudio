@@ -796,10 +796,64 @@
                         <TextBlock Text="全セル・全件出力の形式" FontSize="20" Margin="0,22,0,8"/>
                         <CheckBox x:Name="IndependentTextExport" Content="版4で出力する（相手別のセリフ・発言前の描写・発言後の描写を独立して収録）"
                                   IsChecked="{Binding DataExport.UseIndependentText, Mode=TwoWay}"/>
-                        <TextBlock Text="オフは従来の版3です。版4は画像と従業員のセリフが必須です。任意の文章は採用分のみ収録します。版4はWPFの収録素材の確認とデモプレイで利用できます。" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                        <TextBlock Text="オフは従来の版3です。版4は画像と従業員のセリフが必須です。任意の文章は採用分のみ収録します。" TextWrapping="Wrap" Margin="0,6,0,0"/>
                         <CheckBox x:Name="RuleVersion2Export" Margin="0,8,0,0" Content="通常交流ルール版2を指定する（版4の全セル・全件出力のみ）"
                                   IsEnabled="{Binding DataExport.UseIndependentText}" IsChecked="{Binding DataExport.UseRuleVersion2, Mode=TwoWay}"/>
-                        <TextBlock Text="オフはルール版1です。ルール版2はWPFのデモプレイとUnityの単独交流で遊べます。1席営業ではオフにしてください。" TextWrapping="Wrap"/>
+                        <CheckBox x:Name="RuleVersion3Export" Margin="0,8,0,0" Content="通常交流ルール版3を指定する（10手・体力17・交流切り替え／WPF単独交流）"
+                                  IsEnabled="{Binding DataExport.UseIndependentText}" IsChecked="{Binding DataExport.UseRuleVersion3, Mode=TwoWay}"/>
+                        <TextBlock Text="版4でどちらもオフならルール版1です。ルール版3で交流を切り替えるには複数の交流を全件出力してください。" TextWrapping="Wrap"/>
+                        <Expander x:Name="SwitchEditor" Header="交流の切り替え素材（版4・ルール版3用）" Margin="0,12">
+                            <Border Background="#FFF9EC" BorderBrush="#B48A39" BorderThickness="1" Padding="12">
+                                <StackPanel>
+                                    <UniformGrid Columns="3">
+                                        <StackPanel Margin="4">
+                                            <TextBlock Text="担当（従業員）"/>
+                                            <ComboBox ItemsSource="{Binding Characters}" DisplayMemberPath="Name" SelectedItem="{Binding DataExport.SwitchEmployee}" AutomationProperties.Name="区切り素材の担当">
+                                                <ComboBox.ItemContainerStyle><Style TargetType="ComboBoxItem">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding CharacterType}" Value="employee"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style></ComboBox.ItemContainerStyle>
+                                            </ComboBox>
+                                        </StackPanel>
+                                        <StackPanel Margin="4">
+                                            <TextBlock Text="切り替え元"/>
+                                            <ComboBox ItemsSource="{Binding InteractionList.Interactions}" DisplayMemberPath="Name" SelectedItem="{Binding DataExport.SwitchFrom}" AutomationProperties.Name="切り替え元"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="4">
+                                            <TextBlock Text="切り替え先（プレビュー用）"/>
+                                            <ComboBox ItemsSource="{Binding InteractionList.Interactions}" DisplayMemberPath="Name" SelectedItem="{Binding DataExport.SwitchTo}" AutomationProperties.Name="プレビュー先"/>
+                                        </StackPanel>
+                                    </UniformGrid>
+                                    <UniformGrid Columns="2">
+                                        <StackPanel Margin="4">
+                                            <TextBlock Background="#104D40" Foreground="White" Padding="8" Text="1　いったんやめる（任意）"/>
+                                            <Image Source="{Binding DataExport.ExitImage}" Height="180" Stretch="Uniform"/>
+                                            <WrapPanel>
+                                                <Button Content="画像を選ぶ" Command="{Binding DataExport.PickExit}" Padding="12,6"/>
+                                                <Button Content="登録解除" Command="{Binding DataExport.RemoveExit}" Padding="12,6" Margin="6,0"/>
+                                            </WrapPanel>
+                                            <TextBlock Text="描写文（任意）" Margin="0,6"/>
+                                            <TextBox Text="{Binding DataExport.ExitText, UpdateSourceTrigger=PropertyChanged}" TextWrapping="Wrap" MinHeight="44" AutomationProperties.Name="区切りの描写文"/>
+                                            <TextBlock Text="この交流から切り替えるときに共通で使用します。担当・元を変更する前に保存してください。" TextWrapping="Wrap" Margin="0,6"/>
+                                            <Button x:Name="SaveSwitchOut" Content="区切り素材を保存" Command="{Binding DataExport.SaveExit}" Background="#104D40" Foreground="White" Padding="8"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="4">
+                                            <TextBlock Background="#104D40" Foreground="White" Padding="8" Text="2　次の交流を始める（既存素材）"/>
+                                            <Image Source="{Binding DataExport.StartImage}" Height="180" Stretch="Uniform"/>
+                                            <Button Content="行動開始（切り替え）／通常を再読込" Command="{Binding DataExport.RefreshStartImage}" Padding="6"/>
+                                            <TextBlock Text="採用台詞（先頭候補）" Margin="0,6"/>
+                                            <TextBlock Text="{Binding DataExport.StartText}" Background="White" Padding="6" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </UniformGrid>
+                                    <TextBlock Text="{Binding DataExport.SwitchMessage}" TextWrapping="Wrap" Margin="4,8"/>
+                                    <Button Content="切り替えプレビュー ／ 次へ" Command="{Binding DataExport.PreviewSwitch}" Padding="6" HorizontalAlignment="Left"/>
+                                    <Image Source="{Binding DataExport.PreviewFrame}" MaxHeight="200" Stretch="Uniform"/>
+                                    <TextBlock Text="{Binding DataExport.PreviewText}" TextWrapping="Wrap" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                        </Expander>
                         <TextBlock Text="この交流の全セル出力" FontSize="18" Margin="0,20,0,8"/>
                         <WrapPanel>
                             <Button Content="全有効セルを検査" Command="{Binding DataExport.CheckInteraction}" Padding="12,6" Margin="0,0,8,0"/>
@@ -938,7 +992,7 @@
                         <TextBlock Text="{Binding DemoPlay.HistorySummary}" TextWrapping="Wrap" Margin="0,8,0,0"
                                    Visibility="{Binding DemoPlay.IsFinished, Converter={StaticResource DemoVisibility}}"/>
                         </StackPanel>
-                        <StackPanel Visibility="{Binding DemoPlay.IsRuleV2, Converter={StaticResource DemoVisibility}}" Margin="0,12,0,0">
+                        <StackPanel PreviewMouseLeftButtonDown="GuardSwitchDoubleClick" PreviewKeyDown="GuardSwitchRepeat" Visibility="{Binding DemoPlay.UsesGauges, Converter={StaticResource DemoVisibility}}" Margin="0,12,0,0">
                             <Border Background="#104D40" Padding="14,9">
                                 <DockPanel TextBlock.Foreground="#FFF6DB" TextBlock.FontSize="16" TextBlock.FontWeight="SemiBold">
                                     <TextBlock DockPanel.Dock="Right" Text="{Binding DemoPlay.TurnLabel}"/>
@@ -1019,10 +1073,44 @@
                                     <DockPanel>
                                         <Border DockPanel.Dock="Right" Background="#104D40" Padding="16,3" CornerRadius="5"
                                                 Visibility="{Binding DemoPlay.IsShowingResult, Converter={StaticResource DemoVisibility}}">
-                                            <TextBlock Text="{Binding DemoPlay.ResultReaction}" Foreground="#FFF6DB" FontSize="15"/>
+                                            <TextBlock Text="{Binding DemoPlay.ResultReaction}" Foreground="#FFF6DB" MaxWidth="180" TextWrapping="Wrap" FontSize="15"/>
                                         </Border>
                                         <TextBlock Text="{Binding DemoPlay.SelectedEmployee.Name}" FontSize="19" FontWeight="Bold" Foreground="#104D40" TextTrimming="CharacterEllipsis"/>
                                     </DockPanel>
+                                    <StackPanel Visibility="{Binding DemoPlay.ShowSwitchButton, Converter={StaticResource DemoVisibility}}">
+                                        <Button x:Name="ChooseInteractionSwitch" Content="交流を切り替える" Command="{Binding DemoPlay.ChooseSwitch}" Background="#104D40" Foreground="White" Padding="8,6"/>
+                                        <TextBlock Text="{Binding DemoPlay.SwitchHint}" TextWrapping="Wrap" Margin="0,4" HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                    <StackPanel Visibility="{Binding DemoPlay.ChoosingSwitch, Converter={StaticResource DemoVisibility}}">
+                                        <TextBlock Text="交流を切り替える" FontSize="18" FontWeight="Bold" Foreground="#104D40"/>
+                                        <TextBlock TextWrapping="Wrap" Margin="0,6"><Run Text="現在　"/><Run Text="{Binding DemoPlay.SelectedInteraction.Name, Mode=OneWay}"/></TextBlock>
+                                        <ListBox x:Name="SwitchOptions" MaxHeight="180" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                 ItemsSource="{Binding DemoPlay.SwitchChoices}" SelectedItem="{Binding DemoPlay.SelectedSwitch}">
+                                            <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
+                                                <Setter Property="IsEnabled" Value="{Binding Enabled}"/>
+                                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                            </Style></ListBox.ItemContainerStyle>
+                                            <ListBox.ItemTemplate><DataTemplate>
+                                                <StackPanel Margin="4">
+                                                    <TextBlock Text="{Binding Target.Name}" FontWeight="Bold" TextWrapping="Wrap"/>
+                                                    <TextBlock Text="{Binding Detail}" FontSize="13" TextWrapping="Wrap"/>
+                                                </StackPanel>
+                                            </DataTemplate></ListBox.ItemTemplate>
+                                        </ListBox>
+                                        <TextBlock Text="{Binding DemoPlay.SwitchCost}" FontWeight="Bold" Margin="0,8" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding DemoPlay.SwitchError}" Foreground="#992C20" FontWeight="Bold" TextWrapping="Wrap"/>
+                                        <UniformGrid Columns="2">
+                                            <Button Content="戻る" Command="{Binding DemoPlay.BackToActions}" Padding="8" Margin="2"/>
+                                            <Button x:Name="CommitInteractionSwitch" Content="{Binding DemoPlay.SwitchCaption}" Command="{Binding DemoPlay.CommitSwitch}" Background="#104D40" Foreground="White" Padding="8" Margin="2"/>
+                                        </UniformGrid>
+                                    </StackPanel>
+                                    <StackPanel Visibility="{Binding DemoPlay.ConfirmingEnd, Converter={StaticResource DemoVisibility}}">
+                                        <TextBlock Text="{Binding DemoPlay.EndQuestion}" TextWrapping="Wrap" FontWeight="Bold" Margin="0,10"/>
+                                        <UniformGrid Columns="2">
+                                            <Button Content="行動に戻る" Command="{Binding DemoPlay.BackToActions}" Padding="8"/>
+                                            <Button Content="終了を確定" Command="{Binding DemoPlay.ConfirmEnd}" Padding="8"/>
+                                        </UniformGrid>
+                                    </StackPanel>
                                     <ItemsControl ItemsSource="{Binding DemoPlay.Gauges}" FontSize="14" ItemTemplate="{StaticResource DemoGaugeRow}" Margin="0,8"/>
                                     <TextBlock Text="{Binding DemoPlay.OpenStatus}" FontSize="15" Foreground="#963253" FontWeight="Bold" HorizontalAlignment="Center"/>
                                     <TextBlock x:Name="DemoRule2Summary" FontSize="16"
@@ -1172,7 +1260,10 @@
                                             <Border BorderBrush="#CEBE99" BorderThickness="0,0,0,1" Padding="8">
                                                 <Grid>
                                                     <Grid.ColumnDefinitions><ColumnDefinition Width="155"/><ColumnDefinition/><ColumnDefinition Width="335"/></Grid.ColumnDefinitions>
-                                                    <Image Source="{Binding Image}" Height="140" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                    <StackPanel>
+                                                        <Image Source="{Binding Image}" MaxHeight="140" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                        <Image Source="{Binding SecondImage}" MaxHeight="140" Stretch="Uniform"/>
+                                                    </StackPanel>
                                                     <StackPanel Grid.Column="1" Margin="10,0">
                                                         <TextBlock Text="{Binding Title}" FontWeight="Bold" TextWrapping="Wrap" Margin="0,0,0,6"/>
                                                         <ItemsControl ItemsSource="{Binding Lines}" ItemTemplate="{StaticResource PackageSceneLineTemplate}"/>

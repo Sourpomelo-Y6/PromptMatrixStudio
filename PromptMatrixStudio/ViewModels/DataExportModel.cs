@@ -82,6 +82,7 @@ namespace PromptMatrixStudio.ViewModels
         {
             this.owner = owner;
             storage = new CandidateStorage(candidateDirectory);
+            InitializeSwitchEditor(Path.GetDirectoryName(StudioStorage.ResolveDataFile(candidateDirectory)));
             ChooseDirectory = new RelayCommand(() =>
             {
                 using var dialog = new System.Windows.Forms.FolderBrowserDialog
@@ -365,11 +366,11 @@ namespace PromptMatrixStudio.ViewModels
                 return false;
             }
 
-            if (UseIndependentText) heading = (UseRuleVersion2 ? "版4　ルール版2　" : "版4　ルール版1　") + heading;
+            if (UseIndependentText) heading = (UseRuleVersion3 ? "版4　ルール版3　" : UseRuleVersion2 ? "版4　ルール版2　" : "版4　ルール版1　") + heading;
             heading += $"：対象 {targetCount} セル、採用済み {adoptedCount} セル、出力可能 {scenes.Count} セル";
             try
             {
-                if (version == GamePackageStorage.IndependentTextVersion && UseRuleVersion2)
+                if (version == GamePackageStorage.IndependentTextVersion && (UseRuleVersion2 || UseRuleVersion3))
                 {
                     int CountCells(string action) => scenes.Count(scene => scene.ActionId == action);
                     heading += Environment.NewLine + $"特殊素材（出力可能セル数） 心をつかむ {CountCells(NormalPlayRulesV2.Capture)}、"
@@ -378,6 +379,8 @@ namespace PromptMatrixStudio.ViewModels
                 var package = BuildPackage(version, interactions, scenes, scope);
                 if (UseIndependentText)
                     heading += Environment.NewLine + AddIndependentText(package, employees, all);
+                if (UseRuleVersion3)
+                    heading += Environment.NewLine + AddSwitchOuts(package);
                 if (targetCount == 0 || issues.Count > 0)
                 {
                     var incomplete = targetCount == 0 ? heading + Environment.NewLine + "有効なセルがありません。" : heading;
@@ -423,7 +426,7 @@ namespace PromptMatrixStudio.ViewModels
             {
                 SchemaVersion = version, DefaultLanguage = "ja",
                 RuleVersion = version == 2 ? 1 :
-                    version == GamePackageStorage.IndependentTextVersion && UseRuleVersion2 ? 2 : 0,
+                    version == GamePackageStorage.IndependentTextVersion ? (UseRuleVersion3 ? 3 : UseRuleVersion2 ? 2 : 0) : 0,
                 Scope = new PackageScope { Mode = scope, Cells = scenes.Select(scene => new PackageCell
                 {
                     CharacterId = scene.CharacterId, InteractionId = scene.InteractionId,

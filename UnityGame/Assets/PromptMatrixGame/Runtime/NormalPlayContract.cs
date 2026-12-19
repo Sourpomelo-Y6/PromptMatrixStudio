@@ -7,6 +7,20 @@ namespace PromptMatrixGame.Rules
     // An omitted rule_version is represented as zero. Never infer the newest rule.
     public static class NormalPlayContract
     {
+        // Hosts opt in only when they have a v3 session and transition renderer.
+        public static int ResolveWithSwitching(int schema, int rule) =>
+            schema == 4 && rule == 3 ? 3 : Resolve(schema, rule);
+
+        // Callers load declared images first. Null means an optional asset was not registered.
+        public static (T Image, string Text)[] SwitchFrames<T>(string from, string to,
+            T exit, string narration, T start, string dialogue) where T : class
+        {
+            var entry = (start, start == null ? to + "を始める。" : dialogue);
+            if (exit == null) return new[] { entry };
+            var leave = (exit, string.IsNullOrWhiteSpace(narration) ? from + "をいったんやめた。" : narration.Trim());
+            return new[] { leave, entry };
+        }
+
         public static int Resolve(int schema, int rule)
         {
             if (schema == 2 && rule == 1) return 1;

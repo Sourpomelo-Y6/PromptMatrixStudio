@@ -11,7 +11,7 @@ namespace PromptMatrixStudio.ViewModels
     public sealed record DemoGauge(string Label, int Value, int Maximum, string Change, string Color);
     public sealed record DemoChoice(PackageLabel Action, string Caption, string Hint);
     public sealed record DemoHistoryEntry(string Title, NormalPlayTurnV2 Turn, BitmapImage Image,
-        IReadOnlyList<PackageSceneLine> Lines, IReadOnlyList<DemoGauge> Gauges);
+        IReadOnlyList<PackageSceneLine> Lines, IReadOnlyList<DemoGauge> Gauges, BitmapImage SecondImage = null);
 
     public partial class DemoPlayModel
     {
@@ -20,12 +20,12 @@ namespace PromptMatrixStudio.ViewModels
         private bool lastPage;
         private readonly ObservableCollection<DemoHistoryEntry> historyV2 = new();
         public IReadOnlyList<DemoHistoryEntry> HistoryV2 => historyV2;
-        public NormalPlayStateV2 Rule2State => sessionV2?.State;
-        public bool ShowLegacy => !IsRuleV2;
-        public string ContinueCaption => lastPage ? "読み終えた" : "次へ";
-        public string PageLabel => firstPageLength == 0 ? "1 / 1" : lastPage ? "2 / 2" : "1 / 2";
-        public string TurnLabel => $"ルール版2　{TurnCount} / {NormalPlayRulesV2.TurnLimit} 手";
-        public string LatestResult => TurnCount > 0 ? $"{ResultAction} → {ResultReaction}" :
+        public NormalPlayStateV2 Rule2State => sessionV3?.State ?? sessionV2?.State;
+        public bool ShowLegacy => !UsesGauges;
+        public string ContinueCaption => ShowingSwitch && lastPage ? "行動を選ぶ" : lastPage ? "読み終えた" : "次へ";
+        public string PageLabel => ShowingSwitch ? SwitchPage : firstPageLength == 0 ? "1 / 1" : lastPage ? "2 / 2" : "1 / 2";
+        public string TurnLabel => IsRuleV3 ? $"ルール版3　{TurnCount} / {MaxTurns} 手　残り {MaxTurns - TurnCount} 手" : $"ルール版2　{TurnCount} / {NormalPlayRulesV2.TurnLimit} 手";
+        public string LatestResult => LastWasSwitch ? ResultAction : TurnCount > 0 ? $"{ResultAction} → {ResultReaction}" :
             IsChoosing ? "通常交流" : IsFinished ? "行動履歴なし" : "最初の行動を選んでください。";
         public IReadOnlyList<DemoGauge> Gauges { get; private set; } = Array.Empty<DemoGauge>();
         public IReadOnlyList<DemoChoice> Choices { get; private set; } = Array.Empty<DemoChoice>();
@@ -42,7 +42,7 @@ namespace PromptMatrixStudio.ViewModels
             }
         }
 
-        public bool ShowSetup => !IsRuleV2 || IsChoosing;
+        public bool ShowSetup => !UsesGauges || IsChoosing;
         public PackageLabel CaptureAction { get; } = new() { Id = NormalPlayRulesV2.Capture, Name = "心をつかむ" };
         private bool OpenReady => Rule2State is { Opened: false, Intimacy: >= 65, Burden: <= 30 };
         public bool TogetherChance => OpenReady && CanPlayAction(CaptureAction);
@@ -54,12 +54,12 @@ namespace PromptMatrixStudio.ViewModels
         {
             get
             {
-                if (!IsPlaying || sessionV2 == null) return "";
+                if (!IsPlaying || Rule2State == null) return "";
                 var s = Rule2State;
                 if (s.RecoveryOnly) return "回復中は相手に合わせるのみ";
                 if (s.Captured) return "使用済み";
-                if (!sessionV2.HasCaptureCells) return "心をつかむの素材不足";
-                return sessionV2.Check(NormalPlayRulesV2.Capture) switch
+                if (IsRuleV3 ? !HasCells(SelectedInteraction, NormalPlayRulesV2.Capture) : !sessionV2.HasCaptureCells) return "心をつかむの素材不足";
+                return CheckMove(NormalPlayRulesV2.Capture) switch
                 {
                     ActionBlockV2.LowExcitement => $"高揚度があと{80 - s.Excitement}必要",
                     ActionBlockV2.HighBurden => $"負担度をあと{s.Burden - 40}下げる",
@@ -82,6 +82,7 @@ namespace PromptMatrixStudio.ViewModels
             get
             {
                 if (!IsShowingResult || historyV2.Count == 0) return "";
+                if (ShowingSwitch) return "切り替えで1手消費　体力・状態は変化なし";
                 var t = historyV2.Last().Turn;
                 return t.IntimacyDelta == 0 && t.ExcitementDelta == 0 && t.BurdenDelta == 0
                     ? $"体力 {Gauges[0].Change}　ほかの変化なし"
@@ -89,7 +90,8 @@ namespace PromptMatrixStudio.ViewModels
             }
         }
 
-        private string Rule2Selection => "ルール版2　基本4行動・特殊発動　体力8・最大5手　" +
+        private string Rule2Selection => (IsRuleV3 ? $"ルール版3　交流切り替え　体力{MaxEnergy}・最大{MaxTurns}手　" :
+            "ルール版2　基本4行動・特殊発動　体力8・最大5手　") +
             (AvailableActions.Count == 0 ? "利用可能な行動がありません。" :
                 $"利用可能な行動 {AvailableActions.Count}/4　" + string.Join("、", AvailableActions.Select(a => a.Name)));
 
@@ -105,28 +107,29 @@ namespace PromptMatrixStudio.ViewModels
             _ => ""
         };
 
-        public string Rule2FinishLabel => !IsPlaying || sessionV2 == null ? "交流を終了" :
+        public string Rule2FinishLabel => !IsPlaying || Rule2State == null ? "交流を終了" :
             TurnCount == 0 ? "交流を取り消す（0手・料金なし）" :
-            $"ここで終了　参考料金 {sessionV2.ManualFeeEstimate}円";
+            $"ここで終了　参考料金 {sessionV3?.ManualFeeEstimate ?? sessionV2?.ManualFeeEstimate}円";
 
         public string Rule2FinishGuide => TurnCount == 0 ? "行動前の取消は満足度の対象外です。" :
-            $"基本料金の {TurnCount}/{NormalPlayRulesV2.TurnLimit} 手分。終了後は行動に戻れません。";
+            $"基本料金の {sessionV3?.ActionCount ?? TurnCount}/{MaxTurns} 手分。終了後は行動に戻れません。";
 
-        private NormalPlayScoreV2 FinalScore => IsFinished && sessionV2 != null &&
+        private NormalPlayScoreV2 FinalScore => IsRuleV3 ? sessionV3?.Score : IsFinished && sessionV2 != null &&
             sessionV2.TryScore(TurnCount, out var score) ? score : null;
 
         public string Rule2Prompt => Rule2Heading + Rule2Special + Rule2Total + Rule2Basis;
         public string Rule2Special => FinalScore is { } score ? score.SpecialDetail + "\n" : "";
-        public string Rule2Total => !IsFinished || sessionV2 == null ? "" : FinalScore is { } score
+        public string Rule2Total => !IsFinished || Rule2State == null ? "" : FinalScore is { } score
             ? $"満足度 {score.Total}点　参考料金 {score.Fee}円"
             : "満足度 対象外　参考料金 0円";
-        public string Rule2Basis => !IsFinished || sessionV2 == null ? "" :
+        public string Rule2Basis => !IsFinished || Rule2State == null ? "" :
             "\n" + (FinalScore?.FeeDetail ?? "行動前の取消のため料金はかかりません。");
 
         public string Rule2Heading
         {
             get
             {
+                if (ChoosingSwitch || ConfirmingEnd || ShowingSwitch) return "";
                 if (IsChoosing) return "参加者と交流を選んでください。";
                 if (IsFinished)
                     return FinalScore is { } score ? $"{SessionStatus}　全{TurnCount}手\n{score.Breakdown}\n" : SessionStatus + "\n";
@@ -140,9 +143,9 @@ namespace PromptMatrixStudio.ViewModels
         }
 
         private bool CanPlayAction(PackageLabel action) => IsPlaying && action != null
-            && (AvailableActions.Contains(action) || (IsRuleV2 && ReferenceEquals(action, CaptureAction)
+            && (AvailableActions.Contains(action) || (UsesGauges && ReferenceEquals(action, CaptureAction)
                 && action.Id == NormalPlayRulesV2.Capture))
-            && (!IsRuleV2 || sessionV2?.Check(action.Id) == ActionBlockV2.None);
+            && (!UsesGauges || CheckMove(action.Id) == ActionBlockV2.None);
 
         private DemoChoice Choice(string id)
         {
@@ -154,7 +157,7 @@ namespace PromptMatrixStudio.ViewModels
                 NormalPlayRulesV2.Intense => "激しく動かす",
                 _ => "フェイント"
             });
-            var hint = action == null ? "素材なし" : sessionV2?.Check(id) switch
+            var hint = action == null ? "素材なし" : CheckMove(id) switch
             {
                 ActionBlockV2.Stamina => "体力不足",
                 ActionBlockV2.RecoveryOnly => "限定回復中",
@@ -176,12 +179,12 @@ namespace PromptMatrixStudio.ViewModels
             return new DemoChoice(action, $"{name}（消費体力 {NormalPlayRulesV2.StaminaCost(id)}）", hint);
         }
 
-        private static DemoGauge[] BuildGauges(NormalPlayStateV2 s, NormalPlayTurnV2 turn)
+        private DemoGauge[] BuildGauges(NormalPlayStateV2 s, NormalPlayTurnV2 turn)
         {
             string Delta(int? n) => n?.ToString("+0;-0;±0") ?? "";
             return new[]
             {
-                new DemoGauge("体力", s.Stamina, NormalPlayRulesV2.DefaultStamina, Delta(turn?.StaminaDelta), "#14654F"),
+                new DemoGauge("体力", s.Stamina, MaxEnergy, Delta(turn?.StaminaDelta), "#14654F"),
                 new DemoGauge("親密度", s.Intimacy, 100, Delta(turn?.IntimacyDelta), "#C74771"),
                 new DemoGauge("高揚度", s.Excitement, 100, Delta(turn?.ExcitementDelta), "#C16A08"),
                 new DemoGauge("負担度", s.Burden, 100, Delta(turn?.BurdenDelta), "#805797")
@@ -190,9 +193,10 @@ namespace PromptMatrixStudio.ViewModels
 
         private void RefreshRule2()
         {
-            Gauges = IsRuleV2 ? BuildGauges(Rule2State ?? NormalPlayRulesV2.Start(false),
+            RefreshSwitch();
+            Gauges = UsesGauges ? BuildGauges(Rule2State ?? NormalPlayRulesV2.Start(false),
                 IsShowingResult ? historyV2.LastOrDefault()?.Turn : null) : Array.Empty<DemoGauge>();
-            Choices = IsRuleV2 ? NormalPlayRulesV2.Actions.Select(Choice).ToArray() : Array.Empty<DemoChoice>();
+            Choices = UsesGauges ? NormalPlayRulesV2.Actions.Select(Choice).ToArray() : Array.Empty<DemoChoice>();
             foreach (var name in new[] { nameof(Rule2State), nameof(Gauges), nameof(Choices), nameof(Rule2Prompt),
                 nameof(Rule2Heading), nameof(Rule2Special), nameof(Rule2Total), nameof(Rule2Basis), nameof(Rule2FinishLabel), nameof(Rule2FinishGuide),
                 nameof(LatestResult), nameof(ContinueCaption), nameof(PageLabel), nameof(TurnLabel), nameof(ShowLegacy),
@@ -204,6 +208,9 @@ namespace PromptMatrixStudio.ViewModels
         private void ResetRule2()
         {
             Zoomed = false;
+            sessionV3 = null;
+            initialInteraction = null;
+            ResetSwitch();
             sessionV2 = null;
             historyV2.Clear();
             firstPageLength = 0;
@@ -221,12 +228,23 @@ namespace PromptMatrixStudio.ViewModels
 
         private bool TryPlayRule2(PackageLabel action)
         {
-            if (!sessionV2.TryPlay(action.Id, TurnCount, out var turn, out var reason, out var error))
+            NormalPlayTurnV2 turn;
+            ActionBlockV2 reason;
+            string error;
+            if (IsRuleV3)
+            {
+                reason = sessionV3.TryPlay(sessionV3.Cursor, action.Id);
+                error = sessionV3.AssetError;
+                turn = reason == ActionBlockV2.None ? sessionV3.History.Last().Action : null;
+            }
+            else sessionV2.TryPlay(action.Id, TurnCount, out turn, out reason, out error);
+            if (reason != ActionBlockV2.None)
             {
                 Message = reason == ActionBlockV2.AssetFailure ? "素材を読み込めません。再試行してください。" : $"行動を確定できません。{error ?? reason.ToString()}　再試行できます。";
                 return false;
             }
             Zoomed = false;
+            ResetSwitch();
             ResultImage = decodedAsset.Image;
             ResultDialogue = turn.Asset.Dialogue;
             ResultNarration = turn.Asset.Narration;
@@ -237,7 +255,7 @@ namespace PromptMatrixStudio.ViewModels
             TurnCount = turn.After.Turns;
             var lines = decodedAsset.Lines;
             decodedAsset = default;
-            var title = $"{TurnCount}手目　{LatestResult}";
+            var title = $"{TurnCount}手目　" + (IsRuleV3 ? SelectedInteraction.Name + "　" : "") + LatestResult;
             if (turn.SpecialId.Length != 0 && (turn.SpecialId != turn.ActionId || !turn.SpecialCounts))
                 title += "　" + SpecialName(turn.SpecialId) + (turn.SpecialCounts ? "" : "（評価対象外）");
             historyV2.Add(new DemoHistoryEntry(title, turn, ResultImage,

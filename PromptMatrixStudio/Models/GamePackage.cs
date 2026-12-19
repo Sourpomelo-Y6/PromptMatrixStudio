@@ -19,7 +19,18 @@ namespace PromptMatrixStudio.Models
         public List<PackageLines> PartnerDialogues { get; set; }
         [JsonPropertyName("narrations"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<PackageNarration> Narrations { get; set; }
+        [JsonPropertyName("switch_outs"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<PackageSwitchOut> SwitchOuts { get; set; }
         [JsonPropertyName("scenes")] public List<PackageScene> Scenes { get; set; }
+    }
+    public class PackageSwitchOut
+    {
+        [JsonPropertyName("character_id")] public string CharacterId { get; set; }
+        [JsonPropertyName("interaction_type_id")] public string InteractionId { get; set; }
+        [JsonPropertyName("image")] public string Image { get; set; }
+        [JsonPropertyName("narration"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Dictionary<string, string> Narration { get; set; }
+        [JsonIgnore] public byte[] Png { get; set; }
     }
     public class PackageScope
     {

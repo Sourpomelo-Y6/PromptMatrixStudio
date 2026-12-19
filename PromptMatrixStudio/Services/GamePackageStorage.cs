@@ -28,12 +28,25 @@ namespace PromptMatrixStudio.Services
                 throw new InvalidDataException("パッケージの形式が不正です。");
             var versions = new HashSet<string>();
             foreach (var field in document.RootElement.EnumerateObject())
-                if ((field.Name == "schema_version" || field.Name == "rule_version") && !versions.Add(field.Name))
+                if ((field.Name == "schema_version" || field.Name == "rule_version" || field.Name == "switch_outs") && !versions.Add(field.Name))
                     throw new InvalidDataException(field.Name + " が重複しています。");
+            if (document.RootElement.TryGetProperty("switch_outs", out var switches) && switches.ValueKind != JsonValueKind.Array)
+                throw new InvalidDataException("区切り素材には配列が必要です。");
+            if (switches.ValueKind == JsonValueKind.Array)
+                foreach (var row in switches.EnumerateArray())
+                {
+                    if (row.ValueKind != JsonValueKind.Object ||
+                        row.EnumerateObject().GroupBy(p => p.Name).Any(group => group.Count() > 1) ||
+                        (row.TryGetProperty("narration", out var text) && (text.ValueKind != JsonValueKind.Object ||
+                            text.EnumerateObject().Count() != 1)))
+                        throw new InvalidDataException("区切り素材の形式が不正です。");
+                }
             var package = JsonSerializer.Deserialize<GamePackage>(json);
             Validate(package);
             foreach (var image in package.Scenes.SelectMany(scene => scene.Variants).Select(variant => variant.Image).Distinct())
                 ReadImage(ResolveImage(root, image));
+            if (package.SwitchOuts != null)
+                foreach (var item in package.SwitchOuts) ReadImage(ResolveImage(root, item.Image));
             return package;
         }
 
@@ -58,6 +71,11 @@ namespace PromptMatrixStudio.Services
         public static BitmapImage ReadImage(string path)
         {
             using var stream = File.OpenRead(StudioStorage.ResolveDataFile(path));
+            return DecodeImage(stream);
+        }
+
+        internal static BitmapImage DecodeImage(Stream stream)
+        {
             var image = new BitmapImage();
             image.BeginInit();
             image.CacheOption = BitmapCacheOption.OnLoad;
@@ -140,6 +158,20 @@ namespace PromptMatrixStudio.Services
             }
             if (complete) ValidateCompleteScope(package, all);
             if (independent) ValidateIndependentText(package);
+            if (package.SwitchOuts == null) return;
+            if (!independent || package.RuleVersion != 3) throw new InvalidDataException("区切り素材は版4・ルール版3専用です。");
+            var seenSwitches = new HashSet<(string, string)>();
+            foreach (var item in package.SwitchOuts)
+            {
+                if (item == null || !seenSwitches.Add((item.CharacterId, item.InteractionId)) ||
+                    !package.Scenes.Any(s => s.CharacterId == item.CharacterId && s.InteractionId == item.InteractionId) ||
+                    item.Image == null || !item.Image.StartsWith("images/", StringComparison.Ordinal) ||
+                    item.Image.Contains('\\') || item.Image.Contains(':') ||
+                    item.Image.Split('/').Any(p => p == "." || p == ".." || p.Length == 0) ||
+                    (item.Narration != null && (item.Narration.Count != 1 || !item.Narration.TryGetValue("ja", out var ja) ||
+                        string.IsNullOrWhiteSpace(ja))))
+                    throw new InvalidDataException("区切り素材の担当・交流・画像・描写または重複を確認してください。");
+            }
         }
 
         private static void ValidateIndependentText(GamePackage package)
@@ -301,6 +333,13 @@ namespace PromptMatrixStudio.Services
                     foreach (var variant in package.Scenes[i].Variants) variant.Image = relative;
                     writeImage(i, StudioStorage.ResolveDataFile(Path.Combine(staging, relative)));
                 }
+                if (package.SwitchOuts != null)
+                    foreach (var item in package.SwitchOuts)
+                    {
+                        using var stream = new FileStream(StudioStorage.ResolveDataFile(Path.Combine(staging, item.Image)),
+                            FileMode.CreateNew, FileAccess.Write);
+                        stream.Write(item.Png ?? throw new InvalidDataException("区切り画像がありません。"));
+                    }
                 File.WriteAllText(StudioStorage.ResolveDataFile(Path.Combine(staging, "manifest.json")),
                     JsonSerializer.Serialize(package, new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
                 Load(staging);

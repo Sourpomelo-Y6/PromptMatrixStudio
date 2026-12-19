@@ -28,7 +28,7 @@ namespace PromptMatrixStudio.ViewModels
             {
                 if (useIndependentText == value) return;
                 useIndependentText = value;
-                if (!value) UseRuleVersion2 = false;
+                if (!value) { UseRuleVersion2 = false; UseRuleVersion3 = false; }
                 OnPropertyChanged();
                 InteractionInspection = InspectInteractionPrompt;
                 SetCompleteInspection(true, "全従業員・全交流の有効セルを検査します。", Array.Empty<ExportCellIssue>());
@@ -44,6 +44,7 @@ namespace PromptMatrixStudio.ViewModels
                 var enabled = UseIndependentText && value;
                 if (useRuleVersion2 == enabled) return;
                 useRuleVersion2 = enabled;
+                if (enabled) UseRuleVersion3 = false;
                 OnPropertyChanged();
                 InteractionInspection = InspectInteractionPrompt;
                 SetCompleteInspection(true, "ルール版が変更されました。全件を再検査してください。", Array.Empty<ExportCellIssue>());
