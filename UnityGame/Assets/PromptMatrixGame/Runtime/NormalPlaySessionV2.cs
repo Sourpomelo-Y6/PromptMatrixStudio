@@ -244,6 +244,80 @@ namespace PromptMatrixGame.Rules
         }
     }
 
+    // Signed components. Only the final sum is bounded.
+    public sealed class NormalPlayScoreV2
+    {
+        public int Base => 40;
+        public int Affinity { get; }
+        public int Reactions { get; }
+        public int Intimacy { get; }
+        public int Excitement { get; }
+        public int Burden { get; }
+        public int Special { get; }
+        public int Ending { get; }
+        public NormalPlayEndV2 End { get; }
+        public int Raw => Base + Affinity + Reactions + Intimacy + Excitement + Burden + Special + Ending;
+        public int Total => Math.Max(0, Math.Min(100, Raw));
+
+        public int Turns { get; }
+        public int BaseFee => FeeBand(Total);
+        // Only voluntary early checkout is prorated. All bands are divisible by five.
+        public int Fee => End == NormalPlayEndV2.Manual ? BaseFee * Turns / NormalPlayRulesV2.TurnLimit : BaseFee;
+
+        public static int FeeBand(int satisfaction)
+        {
+            if (satisfaction < 0 || satisfaction > 100) throw new ArgumentOutOfRangeException(nameof(satisfaction));
+            return satisfaction < 40 ? 400 : satisfaction < 60 ? 500 : satisfaction < 80 ? 600 : 700;
+        }
+
+        internal NormalPlayScoreV2(NormalPlayStateV2 state, IReadOnlyList<NormalPlayTurnV2> history)
+        {
+            End = state.End;
+            Turns = state.Turns;
+            Affinity = state.Matches ? 5 : 0;
+            Intimacy = state.Intimacy / 10;
+            Excitement = state.Excitement / 10;
+            Burden = -(state.Burden / 5);
+            foreach (var turn in history)
+            {
+                Reactions += ReactionPoints(turn.ReactionId);
+                if (turn.SpecialCounts)
+                    Special += turn.SpecialId == NormalPlayRulesV2.Together ? 18 : 7;
+            }
+
+            var last = history[history.Count - 1];
+            switch (End)
+            {
+                case NormalPlayEndV2.Down: Ending = -20; break;
+                case NormalPlayEndV2.Burden: Ending = -15; break;
+                case NormalPlayEndV2.Refusal: Ending = -12; break;
+                case NormalPlayEndV2.Stamina:
+                    Ending = last.SpecialCounts && last.SpecialId == NormalPlayRulesV2.Together ? -2
+                        : state.Turns == NormalPlayRulesV2.TurnLimit ? -3 : -8;
+                    break;
+                case NormalPlayEndV2.TurnLimit: Ending = 0; break;
+                case NormalPlayEndV2.Manual:
+                    Ending = -10 + Math.Min(40, Math.Max(0, state.Burden - 30)) / 4;
+                    break;
+                default: throw new InvalidOperationException("採点対象外の終了理由です。");
+            }
+        }
+
+        private static int ReactionPoints(string reaction)
+        {
+            switch (reaction)
+            {
+                case "normal": return 2;
+                case "favorable": return 4;
+                case "eager": return 5;
+                case "confused": return -3;
+                case "refuse": return -7;
+                case "down": return -10;
+                default: throw new ArgumentException(nameof(reaction));
+            }
+        }
+    }
+
     public sealed class NormalPlaySessionV2
     {
         private readonly List<NormalPlayTurnV2> history = new List<NormalPlayTurnV2>();
@@ -318,6 +392,26 @@ namespace PromptMatrixGame.Rules
                 return false;
             }
             finally { resolving = false; }
+        }
+
+        // The host owns result pagination. Pass the count of fully acknowledged turns.
+        public bool TryScore(int readTurns, out NormalPlayScoreV2 score)
+        {
+            score = null;
+            if (resolving || State.End == NormalPlayEndV2.None || State.End == NormalPlayEndV2.Cancelled ||
+                readTurns != State.Turns) return false;
+            score = new NormalPlayScoreV2(State, History);
+            return true;
+        }
+
+        // A confirmed zero-turn cancellation has a fee but no satisfaction score.
+        public bool TryGetFee(int readTurns, out int fee)
+        {
+            fee = 0;
+            if (State.End == NormalPlayEndV2.Cancelled) return readTurns == 0;
+            if (!TryScore(readTurns, out var score)) return false;
+            fee = score.Fee;
+            return true;
         }
 
         public bool TryEnd(int expectedTurns)

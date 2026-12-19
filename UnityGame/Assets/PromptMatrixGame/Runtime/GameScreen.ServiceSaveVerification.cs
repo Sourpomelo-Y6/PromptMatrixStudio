@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using PromptMatrixGame.Rules;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -10,6 +11,89 @@ namespace PromptMatrixGame
 {
     public sealed partial class GameScreen
     {
+        private static void VerifyRule2Service(string path, Action<bool, string> check)
+        {
+            const string m = NormalPlayRulesV2.Match, i = NormalPlayRulesV2.Intense;
+            const string d = NormalPlayRulesV2.Direct, c = NormalPlayRulesV2.Capture;
+            using var source = new DemoSession(387276917);
+            check(source.Load(path) && source.IsRuleV2 && !source.SupportsService, "Rule 2 remains outside legacy service");
+            using var desk = new SingleSeatServiceV2(source);
+            var play = desk.Session;
+            bool Seat() => desk.Seat(desk.Revision, play.Employee, play.Interaction);
+            check(desk.CanLeave && !Seat() && !desk.Finish(0) && desk.Settle(Guid.Empty) == null, "Empty seat guards");
+            check(desk.ReceiveCustomer(0) && !desk.ReceiveCustomer(0) && !desk.CanLeave &&
+                play.Guests.Length == 2 && play.Customer == play.Guests[0], "Receive first guest only");
+            long firstOffer = desk.Revision;
+            check(desk.TurnAway(firstOffer) && desk.History.Count == 0 && !desk.SeatOccupied, "Turn away without payment");
+            check(desk.ReceiveCustomer(desk.Revision) && play.Customer == play.Guests[1] &&
+                !desk.TurnAway(firstOffer) && !desk.Seat(desk.Revision, null, play.Interaction) &&
+                desk.Phase == ServicePhase.Seating && !desk.SeatOccupied, "Invalid or stale seat selection");
+            check(Seat() && !Seat() && !play.NormalPlayMatches && desk.SeatOccupied &&
+                !desk.ReceiveCustomer(desk.Revision) && !desk.TurnAway(desk.Revision), "Occupy once");
+            var cancelId = desk.ActiveId.Value;
+            check(desk.Finish(desk.Revision) && desk.Pending.Cancelled && desk.Pending.Satisfaction == null &&
+                desk.Pending.Fee == 0 && desk.SeatOccupied && desk.History.Count == 0, "Cancellation awaits confirmation");
+            var cancelled = desk.Settle(cancelId);
+            check(cancelled != null && desk.Settle(cancelId) == cancelled && desk.CompletedCount == 0 &&
+                desk.History.Count == 1 && desk.Sales == 0 && !desk.SeatOccupied, "Cancel once");
+            check(desk.ReceiveCustomer(desk.Revision) && play.Customer == play.Guests[0] && Seat() &&
+                play.NormalPlayMatches && play.RemainingStamina == 8 && play.TurnCount == 0, "Queue wraps to matched guest");
+            var id = desk.ActiveId.Value;
+            long initial = desk.Revision;
+            check(id != cancelId && !desk.Play(initial,c) && !desk.ReadResult(initial) &&
+                desk.Revision == initial && play.NormalPlaySeed == 387276917, "Blocked move preserves seed");
+            var images = Path.Combine(Path.GetDirectoryName(path), "images");
+            Directory.Move(images, images + ".off");
+            try
+            {
+                check(!desk.Play(initial,i) && desk.Revision == initial && play.TurnCount == 0 &&
+                    play.NormalPlaySeed == 387276917 && play.RemainingStamina == 8, "Asset failure does not consume turn");
+            }
+            finally { Directory.Move(images + ".off", images); }
+            foreach (var action in new[] { i,m,i,m,c })
+            {
+                long before = desk.Revision;
+                check(desk.Play(before,action) && play.Image != null && !desk.Play(before,action) &&
+                    !desk.Finish(desk.Revision) && desk.Phase == ServicePhase.Serving && desk.Pending == null &&
+                    desk.Settle(id) == null, "Unread result blocks checkout " + play.TurnCount);
+                long unread = desk.Revision;
+                check(desk.ReadResult(unread) && !desk.ReadResult(unread) && !desk.Play(before,action),
+                    "Acknowledge exactly once " + play.TurnCount);
+            }
+            var receipt = desk.Pending;
+            check(desk.Phase == ServicePhase.Checkout && receipt.Id == id && receipt.Score.Special == 18 &&
+                receipt.Satisfaction == 96 && receipt.Fee == 700 && receipt.Turns == 5 && desk.Sales == 0 &&
+                receipt.CustomerId == play.Customer.character_id && receipt.EmployeeId == play.Employee.character_id &&
+                receipt.InteractionId == play.Interaction.interaction_type_id, "Freeze full receipt");
+            check(desk.Settle(cancelId) == cancelled && desk.Settle(Guid.Empty) == null && desk.Pending == receipt &&
+                desk.SeatOccupied && !desk.CanLeave && !desk.Finish(desk.Revision), "Stale checkout preserves current visit");
+            check(desk.Settle(id) == receipt && desk.Settle(id) == receipt && desk.CanLeave && !desk.SeatOccupied &&
+                desk.CompletedCount == 1 && desk.Sales == 700 && play.Image == null && play.Rule2 == null, "Release once");
+            check(desk.ReceiveCustomer(desk.Revision) && Seat() && !desk.Play(initial,m) &&
+                desk.Play(desk.Revision,m) && desk.ReadResult(desk.Revision) && desk.Finish(desk.Revision),
+                "New visit rejects previous input");
+            var manual = desk.Pending;
+            check(manual.End == NormalPlayEndV2.Manual && manual.Turns == 1 && manual.Fee == 80 &&
+                desk.Settle(id) == receipt && desk.Pending == manual && desk.Sales == 700, "Manual prorated fee");
+            check(desk.Settle(manual.Id) == manual && desk.CompletedCount == 2 && desk.Sales == 780 &&
+                desk.History.SequenceEqual(new[] { cancelled, receipt, manual }) && source.State == PlayState.Selection,
+                "Independent source and ordered ledger");
+
+            using var second = new DemoSession(1950);
+            check(second.Load(path), "Load recovery fixture");
+            using var recovery = new SingleSeatServiceV2(second);
+            var game = recovery.Session;
+            check(recovery.ReceiveCustomer(0) && recovery.TurnAway(recovery.Revision) &&
+                recovery.ReceiveCustomer(recovery.Revision) && recovery.Seat(recovery.Revision,game.Employee,game.Interaction),
+                "Seat unmatched guest");
+            check(recovery.Play(recovery.Revision,d) && recovery.ReadResult(recovery.Revision) &&
+                game.Rule2.State.RecoveryOnly && !recovery.Play(recovery.Revision,i), "Limited recovery enforced");
+            foreach (var action in new[] { m,m,m,i })
+                check(recovery.Play(recovery.Revision,action) && recovery.ReadResult(recovery.Revision), "Recovery turn " + game.TurnCount);
+            check(recovery.Pending.End == NormalPlayEndV2.Refusal && recovery.Pending.Fee == recovery.Pending.BaseFee &&
+                recovery.Settle(recovery.Pending.Id) != null && recovery.CompletedCount == 1, "Second refusal ends at full fee");
+        }
+
         private void VerifyServiceSave(string stage, string reportPath)
         {
             var checks = new List<string>();
@@ -44,6 +128,13 @@ namespace PromptMatrixGame
                 }
             }
 
+            if (stage == "rule2-service")
+            {
+                VerifyRule2Service(PackageReader.Resolve(Path.Combine(serviceSaveRoot, "package", "manifest.json")), Check);
+                File.WriteAllText(PackageReader.Resolve(reportPath),
+                    JsonUtility.ToJson(new UIReport { allPassed = true, checks = checks.ToArray() }, true));
+                return;
+            }
             if (preview.HasPackage) Click("通常交流へ");
             if (stage == "solo-art")
             {
@@ -125,6 +216,42 @@ namespace PromptMatrixGame
             Click("1席営業へ");
             switch (stage)
             {
+                // Read-only probes for the frozen rule-1 checkpoints. Never confirm a seat or a turn.
+                case "inspect-first":
+                case "inspect-second":
+                case "inspect-v4-settle":
+                case "inspect-v4-resume":
+                    bool twoSales = stage == "inspect-second";
+                    Check(service.Phase == ServicePhase.Complete && !service.SeatOccupied
+                        && service.CompletedCount == (twoSales ? 2 : 1) && service.Sales == (twoSales ? 1100 : 500)
+                        && service.LastReceipt.Cancelled == (stage == "inspect-v4-resume"), "Restore ledger and empty seat");
+                    Click("次の客を迎える");
+                    string next = stage == "inspect-first" ? "客B" : twoSales ? "客A" :
+                        stage == "inspect-v4-settle" ? "guest2" : "guest";
+                    Check(session.Customer.name == next, "Restore customer order " + next);
+                    break;
+                case "inspect-v4-seat":
+                case "inspect-v4-result":
+                case "inspect-v4-read":
+                case "inspect-v4-final":
+                    int restoredTurns = stage == "inspect-v4-seat" ? 0 : stage == "inspect-v4-final" ? 3 : 1;
+                    bool unread = stage == "inspect-v4-result" || stage == "inspect-v4-final";
+                    Check(service.Phase == ServicePhase.Serving && service.SeatOccupied && service.Sales == 0
+                        && session.State == (unread ? PlayState.Result : PlayState.Playing)
+                        && session.TurnCount == restoredTurns && session.RemainingStamina == 5 - restoredTurns, "Restore serving screen");
+                    Check(session.NormalPlaySeed == (restoredTurns == 0 ? 1077u : restoredTurns == 1 ? 2806597648u : 1075215298u), "Restore RNG");
+                    if (unread) Check(session.Image != null && (restoredTurns == 1
+                        ? session.ResultLines.First() == ("客", "p1") : session.ResultLines.Count() == 4), "Restore unread material");
+                    break;
+                case "inspect-v4-checkout":
+                case "inspect-v4-cancel":
+                    bool cancel = stage == "inspect-v4-cancel";
+                    Check(service.Phase == ServicePhase.Checkout && service.SeatOccupied
+                        && service.Sales == (cancel ? 500 : 0) && service.Pending.Cancelled == cancel
+                        && service.Pending.Customer == (cancel ? "guest2" : "guest")
+                        && service.Pending.Fee == (cancel ? 0 : 500)
+                        && (cancel || service.Pending.Satisfaction == 40), "Restore pending receipt");
+                    break;
                 // Continue the checkout saved by v4-visit in a fresh player.
                 case "v4-counter":
                 {

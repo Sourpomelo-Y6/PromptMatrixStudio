@@ -70,6 +70,10 @@ foreach ($case in $fixture.cases) {
         if ($s.RecoveryOnly) { Invoke-Move $g $direct RecoveryOnly }
     }
     Require-Rule ($g.State.End.ToString() -eq $case.end -and !$g.TryEnd($g.State.Turns)) $case.order
+    $points=$null
+    $adjustment=@{TurnLimit=0;Refusal=-12;Burden=-15;Down=-20;Stamina=-8}
+    Require-Rule ($g.TryScore($s.Turns,[ref]$points) -and $points.Ending -eq $adjustment[$case.end]) "ending $($case.end)"
+    if ($case.end -eq 'Down') { Require-Rule ($points.Raw -eq -12 -and $points.Total -eq 0 -and $points.Fee -eq 400) 'lower clamp' }
     Invoke-Move $g $match Ended
 }
 $g=[NormalPlaySessionV2]::new([string[]]@('A'),[string[]]@('A'),$actions,$hasCell,$loader,[uint32]::MaxValue)
@@ -88,6 +92,15 @@ Invoke-Move $g $intense MissingCells
 Invoke-Move $g 'capture_heart' Unknown
 Invoke-Move $g $direct Stale 1
 Require-Rule ($g.TryEnd(0) -and $g.State.End -eq 'Cancelled') 'cancel'
+Require-Rule (!$g.TryScore(0,[ref]$points) -and $null -eq $points) 'no cancellation score'
+$fee=1
+Require-Rule ($g.TryGetFee(0,[ref]$fee) -and $fee -eq 0 -and !$g.TryGetFee(1,[ref]$fee)) 'cancelled fee'
+foreach ($band in @(@(0,400),@(39,400),@(40,500),@(59,500),@(60,600),@(79,600),@(80,700),@(100,700))) {
+    Require-Rule ([NormalPlayScoreV2]::FeeBand($band[0]) -eq $band[1]) "band $band"
+}
+foreach ($bad in -1,101) {
+    try { [NormalPlayScoreV2]::FeeBand($bad); throw 'Invalid score accepted' } catch [ArgumentOutOfRangeException] {}
+}
 try { New-Game 0 ([Func[string,string,bool]]{ $false }); throw 'Empty fixture accepted' } catch [IO.InvalidDataException] {}
 $g=New-Game 1950
 $null=Invoke-Move $g $direct
@@ -224,6 +237,37 @@ foreach ($seed in 387276917,48,1077) {
         }
     }
 }
+# Synthetic final burdens isolate integer rounding from the five-point action increments.
+$scoreCtor=[NormalPlayScoreV2].GetConstructors('Instance,NonPublic')[0]
+$finish=[NormalPlayStateV2].GetMethod('Finish',[Reflection.BindingFlags]'Instance,NonPublic')
+$manual=New-Game 0
+$null=Invoke-Move $manual $direct
+Require-Rule (!$manual.TryScore(1,[ref]$points) -and $null -eq $points) 'unfinished'
+Require-Rule ($manual.TryEnd(1) -and $manual.TryGetFee(1,[ref]$fee) -and $fee -eq 80 -and $manual.TryScore(1,[ref]$points) -and $points.Ending -eq -10) 'manual'
+foreach ($pair in @(@(29,-10),@(30,-10),@(33,-10),@(34,-9),@(50,-5),@(69,-1),@(70,0),@(71,0),@(80,0))) {
+    $state=$finish.Invoke((New-Boundary $pair[0] 7 1 $direct),@())
+    $points=$scoreCtor.Invoke(@($state,$manual.History))
+    Require-Rule ($points.Ending -eq $pair[1] -and $points.Burden -eq -[math]::Floor($pair[0]/5)) "manual $pair"
+}
+foreach ($seed in 387276917,601,547,48,1077) {
+    $g=[NormalPlaySessionV2]::new([string[]]@('A'),[string[]]@('A'),$all,$hasCell,$loader,$seed)
+    foreach ($a in $intense,$match,$intense,$match,$capture) { $lastTurn=Invoke-Move $g $a }
+    $original=$g.State
+    Require-Rule (!$g.TryScore(4,[ref]$points) -and $null -eq $points -and !$g.TryScore(6,[ref]$points)) 'unread or stale'
+    Require-Rule ($g.TryScore(5,[ref]$points) -and $points.End -eq 'Stamina') "score $seed"
+    Require-Rule (!$g.TryGetFee(4,[ref]$fee) -and $g.TryGetFee(5,[ref]$fee) -and $fee -eq $points.Fee) "fee $seed"
+    $again=$null
+    Require-Rule ($g.TryScore(5,[ref]$again) -and $again.Raw -eq $points.Raw -and $g.State -eq $original -and
+        $g.History.Count -eq 5 -and $g.History[4] -eq $lastTurn) 'repeat without mutation'
+    switch ($seed) {
+        387276917 { Require-Rule ($points.Total -eq 96 -and $fee -eq 700 -and $points.Special -eq 18 -and $points.Ending -eq -2) 'together' }
+        601 { Require-Rule ($lastTurn.SpecialId -eq 'capture_and_open' -and !$lastTurn.SpecialCounts -and
+            $points.Total -eq 62 -and $fee -eq 600 -and $points.Special -eq 0 -and $points.Ending -eq -3) 'refused together' }
+        547 { Require-Rule ($points.Raw -eq 101 -and $points.Total -eq 100) 'upper clamp' }
+        48 { Require-Rule ($points.Special -eq 14 -and $points.Ending -eq -3) 'separate' }
+        1077 { Require-Rule ($points.Special -eq 7) 'single' }
+    }
+}
 # Independent 7-D reference with the adopted tuning.
 function Test-Orders([bool]$specials) {
     $alphabet=if ($specials) { 'DMIFC' } else { 'DMIF' }
@@ -283,4 +327,4 @@ function Test-Orders([bool]$specials) {
 }
 Test-Orders $false
 Test-Orders $true
-"$Target OK: v1 compatibility, v2 fixtures, retry, boundaries specials, 2 x 1024 legacy and 2 x 3125 plans"
+"$Target OK: v1 compatibility, v2 fixtures, retry, score and fee boundaries, specials, 2 x 1024 legacy and 2 x 3125 plans"

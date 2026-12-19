@@ -82,6 +82,14 @@ namespace Trial7F
                 var final = game.State;
                 if (final.End.ToString() != expected.End)
                     throw new InvalidOperationException($"End {policy} {matched} {seed} {final.End} {expected.End}");
+                var points = expected.Points;
+                if (!game.TryScore(final.Turns, out var actual) || actual.End != final.End ||
+                    actual.Base != points.Base || actual.Affinity != points.Affinity ||
+                    actual.Reactions != points.Reactions || actual.Intimacy != points.Intimacy ||
+                    actual.Excitement != points.Excitement || actual.Burden != points.Burden ||
+                    actual.Special != points.Special || actual.Ending != points.Ending ||
+                    actual.Raw != points.Raw || actual.Total != points.Total)
+                    throw new InvalidOperationException($"Score {policy} {matched} {seed}: {actual?.Raw} vs {points.Raw}");
                 if (available) d.CaptureAvailable++;
                 if (final.Opened && final.Captured && !together) d.Separate++;
                 if (final.End == NormalPlayEndV2.Stamina && final.Turns == 5) d.LastTurnExhausted++;

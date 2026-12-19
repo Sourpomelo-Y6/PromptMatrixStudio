@@ -4,6 +4,11 @@
 
 - [開発仕様](SPECIFICATION.md) — 初期48セル、生成手順、ゲーム側の読込契約、段階別の完了条件。
 - [実装着手計画](IMPLEMENTATION_PLAN.md) — 最初に作るサンプル、特徴設定、一日分のゲーム試作、生成機能の実装順と完了条件。
+- [第7-G-4　版2の1席営業](STAGE_7G_SERVICE.md) — 配席、未読結果、精算・取消と版1の互換検証。
+- [第7-G-3　料金と客の希望](STAGE_7G_FEES.md) — 7方針の比較と早期終了の検証、採用料金表。
+- [第7-G-2　版2の共通採点](STAGE_7G_SCORE.md) — 満足度の内訳、境界検査、延べ154万交流の試算照合。
+- [第7-G-1　版1の保存互換基準](STAGE_7G_LEGACY_BASELINE.md) — 旧セーブ10地点の読込と8区間の再開検証。
+- [第7-G　実装計画](STAGE_7G_PLAN.md) — 版2の満足度・料金・1席営業・途中保存と版1の保存互換性。
 - [第7-F-8　総合回帰検証](STAGE_7F_REGRESSION.md) — 5解像度での全94手照合、版1の営業・途中保存と再現手順。
 - [第7-F-7　特殊発動と7方針のバランス検証](STAGE_7F_BALANCE.md) — 相性別の140万交流、同時発動の機会と終了理由。
 - [第7-F-6　Unityで特殊発動を使う](STAGE_7F_UNITY.md) — Debug Playerの実画面、[WPFとの照合](STAGE_7F_VERIFICATION.md)、[画面設計](STAGE_7F_DESIGN.md)。
