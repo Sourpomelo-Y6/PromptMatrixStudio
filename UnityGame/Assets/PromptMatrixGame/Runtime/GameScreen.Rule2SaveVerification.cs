@@ -33,16 +33,194 @@ namespace PromptMatrixGame
             }
             string DeskText(string key) => floorView.Find("Desk/" + key).GetComponent<Text>().text;
             standalone.Dispose();
-            standalone = new DemoSession(387276917);
+            standalone = new DemoSession(stage == "g6-h1-refusal" ? 1950u : 387276917u);
             manifest.text = Path.Combine(serviceSaveRoot, "package", "manifest.json");
             Press(loadButton);
-            Press(transformCanvas.GetComponentsInChildren<Button>().Single(b => b.name == "EnterNormalFromPreview"));
+            var enter = transformCanvas.GetComponentsInChildren<Button>().Single(b => b.name == "EnterNormalFromPreview");
+            Press(enter);
+            if (stage == "g6-h1-play" || stage == "g6-h1-preview")
+            {
+                check(session.IsRuleV2 && session.AvailableActions.Length == 4, "Ready for manual play");
+                return;
+            }
+            if (stage == "g6-h2-A")
+            {
+                Shot("01-selection");
+                var scroll = choices.GetComponentInParent<ScrollRect>();
+                var buttons = modePanel.GetComponentsInChildren<Button>();
+                bool Visible(Button b)
+                {
+                    var corners = new Vector3[4];
+                    ((RectTransform)b.transform).GetWorldCorners(corners);
+                    return b.IsInteractable() && corners.All(p => RectTransformUtility.RectangleContainsScreenPoint(
+                        modePanel, RectTransformUtility.WorldToScreenPoint(cameraView, p), cameraView));
+                }
+                check(buttons.Length == 2 && buttons.All(Visible), "Both modes visible");
+                var position = buttons[0].transform.position;
+                for (int i = 0; i < 12; i++) RowText(choices, "追加参加者 " + (i + 1));
+                Canvas.ForceUpdateCanvases();
+                LayoutRebuilder.ForceRebuildLayoutImmediate(choices);
+                scroll.verticalNormalizedPosition = 0;
+                Shot("01-scrolled");
+                check(buttons.All(Visible) && buttons[0].transform.position == position, "Fixed mode buttons");
+                click("単独交流を開始");
+                foreach (var action in new[] { Intense, Match, Intense, Match, NormalPlayRulesV2.Capture })
+                { Move(action); Read(); }
+                check(exchangeView.Find("Controls/Finished").GetComponent<Text>().text.Contains("700円"), "Solo quote");
+                Shot("02-solo");
+                Press(exchangeView.Find("Return").GetComponent<Button>());
+            }
             click("1席営業へ");
             check(serviceMode && serviceV2 != null, "Enter rule 2 service");
             var owner = serviceV2;
             var file = new ServiceSaveStoreV2(session, serviceSaveRoot);
+            void OpenAndReturn(string shot)
+            {
+                var before = File.ReadAllText(file.SavePath);
+                var state = session.Rule2.State;
+                var end = Control("End");
+                Press(end);
+                check(finishDialog != null && !end.IsInteractable(), "Modal blocks exchange");
+                end.onClick.Invoke();
+                if (shot != null) Shot(shot);
+                click("行動に戻る");
+                check(finishDialog == null && session.Rule2.State == state && File.ReadAllText(file.SavePath) == before,
+                    "Back leaves slot and state unchanged");
+            }
+            void FinishVisit()
+            {
+                Press(Control("End"));
+                var accept = finishDialog.Find("Dialog/Accept").GetComponent<Button>();
+                Press(accept);
+                accept.onClick.Invoke();
+            }
             switch (stage)
             {
+                case "g6-h2-A":
+                    check(owner.Generation == 0 && owner.Sales == 0 && !File.Exists(file.SavePath), "Solo has no ledger");
+                    Shot("03-floor");
+                    click("次の客を迎える");
+                    click("配席して開始");
+                    foreach (var action in new[] { Intense, Match, Intense, Match, NormalPlayRulesV2.Capture })
+                    { Move(action); Read(); }
+                    check(owner.Sales == 0 && owner.Pending.Satisfaction == 96 && owner.Pending.Fee == 700, "Unpaid");
+                    check(DeskText("Special/Label") == "同時発動 +18" && DeskText("Basis").Contains("80～100点"), "Bill detail");
+                    Shot("04-bill");
+                    click("精算する");
+                    check(owner.CompletedCount == 1 && owner.Sales == 700 && !DeskOccupied, "Posted");
+                    Shot("05-paid");
+                    break;
+                case "g6-h2-B":
+                    click("次の客を迎える");
+                    Shot("01-match");
+                    click("見送る");
+                    click("次の客を迎える");
+                    Shot("02-other");
+                    click("配席して開始");
+                    check(owner.History.Count == 0 && !session.NormalPlayMatches, "Skip without receipt");
+                    click("店内へ戻る");
+                    Shot("03-floor");
+                    click("交流画面を開く");
+                    check(session.TurnCount == 0 && session.RemainingStamina == 8 && owner.Generation == 1, "Unchanged seat");
+                    Shot("04-return");
+                    OpenAndReturn("04-confirm");
+                    using (new FileStream(file.LockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+                        FinishVisit();
+                    check(owner.Generation == 1 && owner.Pending == null && owner.SaveError != null, "Cancel save rollback");
+                    FinishVisit();
+                    Shot("05-cancel");
+                    using (new FileStream(file.LockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+                        click("取消を確定");
+                    check(owner.Generation == 2 && owner.Pending.Cancelled && owner.History.Count == 0, "Uncommitted cancel receipt");
+                    Shot("05-retry");
+                    click("取消を再試行");
+                    check(owner.History.Count == 1 && owner.CompletedCount == 0 && owner.Sales == 0 && !DeskOccupied, "Cancelled");
+                    Shot("06-done");
+                    break;
+                case "g6-h5-close":
+                    check(owner.Generation == 3 && session.Rule2.State.RecoveryOnly, "Before interrupted confirmation");
+                    Press(Control("End"));
+                    check(finishDialog != null && UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject ==
+                        finishDialog.Find("Dialog/Back").gameObject, "Default focus returns safely");
+                    break;
+                case "g6-h2-C":
+                    check(session.Rule2.State.RecoveryOnly, "Restricted");
+                    check(owner.Generation == 3 && finishDialog == null, "Restart discards unconfirmed finish");
+                    Shot("01-recovery");
+                    OpenAndReturn(null);
+                    Move(Match); Read();
+                    check(session.Rule2.ManualFeeEstimate == 160 && session.RemainingStamina == 6, "Quote");
+                    Shot("02-estimate");
+                    OpenAndReturn("02-confirm");
+                    FinishVisit();
+                    check(owner.Pending.Satisfaction == 25 && owner.Pending.Fee == 160, "Manual amount");
+                    Shot("03-manual");
+                    click("精算する");
+                    check(owner.Sales == 160 && owner.CompletedCount == 1, "Paid");
+                    Shot("04-paid");
+                    break;
+                case "g6-h2-D":
+                case "g6-h2-resume":
+                    check(owner.Generation == 10 && session.CanContinue && hasNextPage, "Unread first page");
+                    check(exchangeView.Find("Message/Resume") != null, "Resume notice");
+                    if (stage == "g6-h2-D")
+                    {
+                        Shot("01-before");
+                        Press(Control("Next"));
+                        check(session.CanContinue && owner.Generation == 10 && exchangeView.Find("Message/Resume") == null, "Still unread");
+                        Shot("02-interrupt");
+                        break;
+                    }
+                    Shot("03-resumed");
+                    Press(Control("Next"));
+                    using (new FileStream(file.LockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+                        Press(Control("Next"));
+                    check(owner.Generation == 10 && owner.SaveError != null && session.CanContinue &&
+                        exchangeView.Find("Save").GetComponent<Text>().text.Contains("読了"), "Read rollback");
+                    Shot("03-read-error");
+                    Press(Control("Next"));
+                    check(owner.Generation == 11 && owner.Pending.Fee == 700 && owner.Sales == 0, "Restored bill");
+                    check(DeskText("Special/Label") == "同時発動 +18" && DeskText("Basis").Contains("80～100点"), "Bill detail");
+                    Shot("04-bill");
+                    click("精算する");
+                    check(owner.Sales == 700 && owner.Generation == 12, "Posted once");
+                    Shot("05-paid");
+                    break;
+                case "g6-h2-E":
+                    using (new FileStream(file.LockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+                        click("精算する");
+                    check(owner.Generation == 11 && owner.SaveError != null && owner.Sales == 0, "Locked");
+                    check(floorView.Find("Desk/Warning") != null && floorView.Find("Navigation/Guide").GetComponent<Text>().text.Contains("現在の売上"), "Unpaid guide");
+                    Shot("01-error");
+                    var retry = floorView.Find("Desk/CheckoutAction").GetComponent<Button>();
+                    check(retry.GetComponentInChildren<Text>().text == "精算を再試行", "Retry action");
+                    Press(retry);
+                    retry.onClick.Invoke();
+                    check(owner.Generation == 12 && owner.Sales == 700 && owner.CompletedCount == 1, "Retried");
+                    Shot("02-paid");
+                    break;
+                case "g6-h1-refusal":
+                    click("次の客を迎える");
+                    click("見送る");
+                    click("次の客を迎える");
+                    click("配席して開始");
+                    check(!session.NormalPlayMatches && owner.Generation == 1, "Seat unmatched guest after skip");
+                    Move(Direct);
+                    Read();
+                    check(owner.Generation == 3 && session.Rule2.State.RecoveryOnly, "Recovery checkpoint");
+                    break;
+                case "g6-h1-resume":
+                    check(owner.Generation == 3 && session.Rule2.State.RecoveryOnly, "Restore recovery");
+                    Move(Match);
+                    Read();
+                    check(!session.Rule2.State.RecoveryOnly && session.TurnCount == 2, "Recovery consumed");
+                    var estimate = session.Rule2.ManualFeeEstimate;
+                    FinishVisit();
+                    check(owner.Pending.Fee == estimate && DeskText("Basis").Contains("2/5"), "Recovery quote");
+                    click("精算する");
+                    check(owner.CompletedCount == 1 && owner.Sales == estimate && !DeskOccupied, "Recovery settled");
+                    break;
+                case "g6-h2-conflict":
                 case "g6-start":
                     click("次の客を迎える");
                     check(DeskText("Match").Contains("お茶好き"), "Show matching feature");
@@ -58,6 +236,7 @@ namespace PromptMatrixGame
                         check(other.Play(other.Revision, Intense), "Competing visit");
                     Press(Control("DemoAction:" + Match));
                     check(owner.ReloadRequired && owner.Session.TurnCount == 0, "Conflict leaves old session intact");
+                    if (stage == "g6-h2-conflict") Shot("02-conflict");
                     click("保存済みの営業を読み直す");
                     owner = serviceV2;
                     check(!owner.ReloadRequired && session.CanContinue && session.Rule2.State.LastAction == Intense,
@@ -65,6 +244,7 @@ namespace PromptMatrixGame
                     Read();
                     foreach (var action in new[] { Match, Intense, Match }) { Move(action); Read(); }
                     check(owner.Generation == 9 && owner.SaveError == null, "Saved choices");
+                    check(exchangeView.Find("Message/Resume") == null, "Normal play has no resume banner");
                     Shot("03-choice");
                     Move(NormalPlayRulesV2.Capture);
                     click("店内へ戻る");
@@ -82,17 +262,17 @@ namespace PromptMatrixGame
                     break;
                 case "g6-pay":
                     check(DeskPhase == ServicePhase.Checkout && DeskText("Satisfaction").Contains("96") &&
-                        DeskText("Fee").Contains("700") && DeskText("Details").Contains("+18"), "Restored receipt");
+                        DeskText("Fee").Contains("700") && DeskText("Special/Label").Contains("+18"), "Restored receipt");
                     Shot("06-checkout");
                     using (new FileStream(file.LockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
                         click("精算する");
                     check(owner.Pending != null && owner.Sales == 0 && owner.SaveError != null, "Retry checkout");
-                    click("精算する");
+                    click("精算を再試行");
                     check(owner.CompletedCount == 1 && owner.Sales == 700 && !DeskOccupied, "Confirmed receipt");
                     Shot("07-paid");
                     click("次の客を迎える");
                     click("配席して開始");
-                    Press(Control("End"));
+                    FinishVisit();
                     check(owner.Pending.Cancelled && DeskText("Satisfaction").Contains("対象外"), "Cancel pending");
                     Shot("08-cancel");
                     break;
@@ -104,13 +284,13 @@ namespace PromptMatrixGame
                     Move(Match); Read();
                     var quote = session.Rule2.ManualFeeEstimate;
                     check(Control("End").GetComponentInChildren<Text>().text.Contains(quote + "円"), "Quote");
-                    Press(Control("End"));
+                    FinishVisit();
                     check(owner.Pending.Fee == quote && DeskText("Basis").Contains("1/5"), "Manual checkout");
                     Shot("09-manual");
                     click("精算する");
                     check(owner.CompletedCount == 2 && owner.Sales == 700 + quote, "Manual posted");
                     click("単独交流へ戻る");
-                    click("開始");
+                    click("単独交流を開始");
                     foreach (var action in new[] { Intense, Match, Intense, Match, NormalPlayRulesV2.Capture })
                     { Move(action); Read(); }
                     check(exchangeView.Find("Controls/Finished").GetComponent<Text>().text.Contains("700円"), "Standalone estimate");

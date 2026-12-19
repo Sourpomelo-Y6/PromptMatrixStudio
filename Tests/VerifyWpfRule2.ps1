@@ -158,6 +158,11 @@ function Invoke-Control($command,$action='') {
 try {
     Invoke-Control $demo.LoadPackage
     Invoke-Control $demo.Start
+    foreach ($pair in @(@(0,'0～39点'),@(39,'0～39点'),@(40,'40～59点'),@(59,'40～59点'),
+                        @(60,'60～79点'),@(79,'60～79点'),@(80,'80～100点'),@(100,'80～100点'))) {
+        Confirm-Demo ([PromptMatrixGame.Rules.NormalPlayScoreV2]::FeeRange($pair[0]) -eq $pair[1]) "fee range $pair"
+    }
+    Confirm-Demo ($demo.Rule2FinishGuide.Contains('対象外') -and $demo.Rule2FinishLabel.Contains('料金なし')) 'cancel guide'
     Confirm-Demo ($demo.CaptureHint -match '素材不足') 'basic package only'
     Invoke-Control $demo.PlayAction $ids.I
     Confirm-Demo ($demo.ResultDialogue -eq $sample.dialogue -and $demo.ResultNarration -eq $sample.narration -and
@@ -165,9 +170,24 @@ try {
     Save-DemoPreview 'result'
     Invoke-Control $demo.Continue
     Save-DemoPreview 'choice'
+    $guide=$window.FindName('DemoRule2FinishGuide')
+    $finish=$window.FindName('DemoRule2Finish')
+    Confirm-Demo ($guide.Text.Contains('1/5 手分') -and $guide.Text.Contains('戻れません') -and $finish.Content.Contains('参考料金 80円')) 'manual guide'
+    foreach ($size in '1024x768','1280x720','1400x900','1600x900','1920x1080') {
+        $width,$height=[int[]]($size.Split('x'))
+        Update-Tab
+        $pt=$finish.TranslatePoint([Windows.Point]::new(0,0),$panel)
+        Confirm-Demo ($pt.Y+$finish.ActualHeight -le $height+1 -and $guide.ActualHeight -gt 0 -and
+            $pt.X+$finish.ActualWidth -le $width+1) "manual bounds $size $pt"
+        Save-DemoPreview "manual-$size"
+    }
+    $width=1400
+    $height=950
     Confirm-Demo ($demo.Rule2FinishLabel -match '参考料金 80円') 'manual estimate'
     Invoke-Control $demo.Finish
     Confirm-Demo ($demo.Rule2Prompt -match '参考料金 80円' -and $demo.Rule2Prompt -match '1/5') 'manual fee'
+    Confirm-Demo ($demo.Rule2Prompt.Contains('0～39点の基本料金 400円 × 1/5手分')) 'manual basis'
+    Save-DemoPreview 'manual-score'
     Invoke-Control $demo.Replay
     foreach ($code in 'D','I') {
         Invoke-Control $demo.PlayAction $ids[$code]
@@ -200,6 +220,7 @@ try {
     Invoke-Control $demo.Finish
     Confirm-Demo ($demo.Rule2State.End -eq 'Cancelled' -and !$demo.HistoryV2.Count) 'cancel replay'
     Confirm-Demo ($demo.Rule2Prompt -match '満足度 対象外　参考料金 0円') 'cancelled fee'
+    Save-DemoPreview 'cancel-score'
     Invoke-Control $demo.ChooseParticipants
     Confirm-Demo ($demo.IsChoosing) 'select again'
     $expander.IsExpanded=$false
@@ -304,11 +325,25 @@ try {
         }
         Confirm-Demo ($demo.IsFinished -and $demo.HistoryV2.Count -eq 5 -and $demo.Rule2State.Captured -and
             $demo.Rule2State.Opened -eq ($seed -ne 1077)) "finished $seed"
+        $expectedSpecial=switch ($seed) {
+            387276917 {'同時発動 +18'}
+            48 {'心を開く・心をつかむ（別手） +14'}
+            1077 {'心をつかむ +7'}
+            601 {'同時発動（拒否・評価対象外）'}
+        }
+        Confirm-Demo ($demo.Rule2Prompt.Contains($expectedSpecial)) "score $seed $($demo.Rule2Prompt)"
+        $engine=[PromptMatrixStudio.ViewModels.DemoPlayModel].GetField('sessionV2','Instance,NonPublic').GetValue($demo)
+        $first=$second=$null
+        Confirm-Demo ($engine.TryScore(5,[ref]$first) -and $engine.TryScore(5,[ref]$second) -and
+            [object]::ReferenceEquals($first,$second) -and !$engine.TryScore(4,[ref]$second)) "reuse acknowledged score $seed"
+        Update-Tab
+        Confirm-Demo (!$demo.OpenStatus -and $window.FindName('DemoRule2Summary').Text -eq $demo.Rule2Prompt) "finished text $seed"
+        Save-DemoPreview "summary-$seed"
         if ($seed -eq 387276917) {
             Update-Tab
             $summary=$window.FindName('DemoRule2Summary')
             Confirm-Demo ($summary.ActualHeight -gt 0 -and $summary.Text -match '満足度 96点　参考料金 700円' -and
-                $summary.Text -match '特殊 \+18') 'visible score and fee'
+                $summary.Text.Contains('同時発動 +18') -and $summary.Text.Contains('80～100点の基本料金 700円')) 'visible score and fee'
             Save-DemoPreview 'score-fee'
             foreach ($size in '1024x768','1280x720','1400x900','1600x900','1920x1080') {
                 $width,$height=[int[]]($size.Split('x'))

@@ -65,7 +65,8 @@ namespace PromptMatrixGame
 
         private void Update()
         {
-            if (historyView != null && Input.GetKeyDown(KeyCode.Escape)) CloseHistory();
+            if (finishDialog != null && Input.GetKeyDown(KeyCode.Escape)) Refresh();
+            else if (historyView != null && Input.GetKeyDown(KeyCode.Escape)) CloseHistory();
             else if (zoomView != null && Input.GetKeyDown(KeyCode.Escape)) CloseZoom();
         }
 

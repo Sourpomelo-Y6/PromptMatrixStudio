@@ -254,6 +254,36 @@ namespace PromptMatrixGame.Rules
         public int Excitement { get; }
         public int Burden { get; }
         public int Special { get; }
+        private readonly string firstSpecial, secondSpecial, excludedSpecial;
+
+        public static string SpecialName(string id) => id switch
+        {
+            NormalPlayRulesV2.Capture => "心をつかむ",
+            NormalPlayRulesV2.Open => "心を開く",
+            NormalPlayRulesV2.Together => "同時発動",
+            _ => ""
+        };
+
+        public string SpecialDetail
+        {
+            get
+            {
+                var text = firstSpecial == null ? "" : SpecialName(firstSpecial);
+                if (secondSpecial != null) text += "・" + SpecialName(secondSpecial) + "（別手）";
+                if (firstSpecial != null) text += $" +{Special}";
+                if (excludedSpecial != null)
+                    text += (text.Length == 0 ? "" : "\n") + SpecialName(excludedSpecial) + "（拒否・評価対象外）";
+                return text.Length == 0 ? "特殊なし 0" : text;
+            }
+        }
+
+        public string Breakdown =>
+            $"基本 {Base}　相性 {Affinity:+0;−0;0}　反応 {Reactions:+0;−0;0}\n" +
+            $"親密 {Intimacy:+0;−0;0}　高揚 {Excitement:+0;−0;0}　負担 {Burden:+0;−0;0}\n" +
+            $"終了 {Ending:+0;−0;0}";
+
+        public string FeeDetail => $"{FeeRange(Total)}の基本料金 {BaseFee}円" +
+            (End == NormalPlayEndV2.Manual ? $" × {Turns}/{NormalPlayRulesV2.TurnLimit}手分" : "");
         public int Ending { get; }
         public NormalPlayEndV2 End { get; }
         public int Raw => Base + Affinity + Reactions + Intimacy + Excitement + Burden + Special + Ending;
@@ -270,6 +300,15 @@ namespace PromptMatrixGame.Rules
             return satisfaction < 40 ? 400 : satisfaction < 60 ? 500 : satisfaction < 80 ? 600 : 700;
         }
 
+        public static string FeeRange(int satisfaction) => FeeBand(satisfaction) switch
+        {
+            400 => "0～39点",
+            500 => "40～59点",
+            600 => "60～79点",
+            700 => "80～100点",
+            _ => throw new InvalidOperationException("料金帯が未定義です。")
+        };
+
         internal NormalPlayScoreV2(NormalPlayStateV2 state, IReadOnlyList<NormalPlayTurnV2> history)
         {
             End = state.End;
@@ -282,7 +321,12 @@ namespace PromptMatrixGame.Rules
             {
                 Reactions += ReactionPoints(turn.ReactionId);
                 if (turn.SpecialCounts)
+                {
+                    if (firstSpecial == null) firstSpecial = turn.SpecialId;
+                    else secondSpecial = turn.SpecialId;
                     Special += turn.SpecialId == NormalPlayRulesV2.Together ? 18 : 7;
+                }
+                else if (turn.SpecialId.Length != 0) excludedSpecial = turn.SpecialId;
             }
 
             var last = history[history.Count - 1];
@@ -327,6 +371,8 @@ namespace PromptMatrixGame.Rules
         private readonly bool enableSpecials;
         public bool HasCaptureCells { get; }
         private bool resolving;
+        private NormalPlayScoreV2 finalScore;
+        private int? manualQuote;
         public NormalPlayStateV2 State { get; private set; }
         public IReadOnlyList<NormalPlayTurnV2> History { get; }
         public IReadOnlyList<string> AvailableActions { get; }
@@ -383,6 +429,7 @@ namespace PromptMatrixGame.Rules
                     attempt.ReactionSeed, attempt.OpenRoll, asset, cell, visits);
                 history.Add(turn);
                 State = turn.After;
+                manualQuote = null;
                 return true;
             }
             catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
@@ -396,7 +443,7 @@ namespace PromptMatrixGame.Rules
 
         // A quote never changes the active state or consumes a draw.
         public int? ManualFeeEstimate => resolving || State.End != NormalPlayEndV2.None ? (int?)null :
-            State.Turns == 0 ? 0 : new NormalPlayScoreV2(State.Finish(), History).Fee;
+            State.Turns == 0 ? 0 : (manualQuote ??= new NormalPlayScoreV2(State.Finish(), History).Fee);
 
         // The host owns result pagination. Pass the count of fully acknowledged turns.
         public bool TryScore(int readTurns, out NormalPlayScoreV2 score)
@@ -404,7 +451,7 @@ namespace PromptMatrixGame.Rules
             score = null;
             if (resolving || State.End == NormalPlayEndV2.None || State.End == NormalPlayEndV2.Cancelled ||
                 readTurns != State.Turns) return false;
-            score = new NormalPlayScoreV2(State, History);
+            score = finalScore ??= new NormalPlayScoreV2(State, History);
             return true;
         }
 

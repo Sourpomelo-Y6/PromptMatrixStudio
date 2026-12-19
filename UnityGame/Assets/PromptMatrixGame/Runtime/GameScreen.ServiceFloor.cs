@@ -79,7 +79,9 @@ namespace PromptMatrixGame
             Caption(Area(bar, "Sales", .72f, .1f, .26f, .8f), $"累計売上　{(serviceV2?.Sales ?? service.Sales):N0} 円", 24, Paper, true);
             foreach (var x in new[] { .19f, .43f, .7f }) Fill(Area(bar, "Divider", x, .25f, .001f, .5f), Brass);
             Fill(Area(floorView, "Frame", 0, .078f, 1, .813f), Brass);
-            var map = Area(floorView, "Map", .003f, .083f, .713f, .803f);
+            bool billing = serviceV2 != null && (DeskPhase == ServicePhase.Checkout || DeskPhase == ServicePhase.Complete);
+            float split = billing ? .635f : .72f;
+            var map = Area(floorView, "Map", .003f, .083f, split - .007f, .803f);
             map.gameObject.AddComponent<RawImage>().texture = Resources.Load<Texture2D>("Store/Floor");
             var table = Resources.Load<Texture2D>("Store/Table");
             for (int i = 0; i < 4; i++)
@@ -101,7 +103,7 @@ namespace PromptMatrixGame
             Sign(Area(map, "Lounge", .16f, .84f, .32f, .086f), "休 憩 所", new Color32(228, 236, 200, 255));
             Sign(Area(map, "Reception", .52f, .84f, .32f, .086f), "受　付", new Color32(255, 225, 191, 255));
 
-            var desk = Area(floorView, "Desk", .72f, .083f, .277f, .803f);
+            var desk = Area(floorView, "Desk", split, .083f, .997f - split, .803f);
             Fill(desk, Paper);
             Fill(Area(desk, "Border", .025f, .015f, .95f, .97f), Brass);
             Fill(Area(desk, "Inner", .029f, .018f, .942f, .964f), Paper);

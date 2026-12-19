@@ -43,6 +43,11 @@ namespace PromptMatrixGame
             if (serviceMode) Sign(back, "店内へ戻る", Paper, () => viewingStore = true);
             else Sign(back, "参加者を選び直す", Paper, session.ChooseParticipants);
             var status = !serviceMode ? session.Message : DeskError ?? (session.Independent ? "自動保存済み" : "精算・取消時に自動保存");
+            if (serviceV2?.SaveError?.StartsWith("営業を保存できません") == true)
+            {
+                status = $"{failedOperation}を保存できませんでした。もう一度操作してください。";
+                Fill(Area(root, "Warning", .213f, .919f, .57f, .07f), new Color32(139, 49, 36, 255));
+            }
             Caption(Area(root, "Save", .215f, .913f, .565f, .082f), session.IsRuleV2 ? "ルール版2　｜　" + status : status, 18, Paper);
             Sign(Area(root, "History", .795f, .919f, .18f, .07f), "交流履歴", Paper, OpenHistory, refresh: false);
         }
@@ -224,13 +229,27 @@ namespace PromptMatrixGame
             }
             if (play.CanContinue)
             {
+                if (play == unreadResume && messagePage == 0)
+                {
+                    var strip = Area(panel, "Resume", .246f, .038f, .554f, .244f);
+                    Fill(strip, Pine);
+                    Caption(Area(strip, "Text", .01f, 0, .98f, 1), "再開　未読の結果を最初から表示しています", 19, Paper, true);
+                }
                 Caption(Area(panel, "Page", .81f, .12f, .18f, .24f),
                     $"{messagePage + 1} / {pages.Length}", 20, Pine, true);
                 var next = Area(controls, "Next", .065f, .867f, .87f, .112f);
                 Sign(next, hasNextPage ? "次へ" : ReadCaption, Pine, () =>
                 {
-                    if (hasNextPage) messagePage++;
-                    else if (serviceV2 != null && play == session) serviceV2.ReadResult(serviceV2.Revision);
+                    if (hasNextPage)
+                    {
+                        unreadResume = null;
+                        messagePage++;
+                    }
+                    else if (serviceV2 != null && play == session)
+                    {
+                        failedOperation = "読了";
+                        if (serviceV2.ReadResult(serviceV2.Revision)) unreadResume = null;
+                    }
                     else AdvanceExchange(play, s => s.AdvanceResult());
                 });
                 Caption(Area(panel, "Hint", .79f, .44f, .20f, .36f), "クリックで進む", 17, Pine);

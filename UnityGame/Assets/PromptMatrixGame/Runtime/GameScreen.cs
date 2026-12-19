@@ -32,6 +32,7 @@ namespace PromptMatrixGame
         {
             serviceV2?.Dispose();
             serviceV2 = null;
+            unreadResume = null;
             if (service?.Session.Independent == true) service.Session.Dispose();
             service = null;
         }
@@ -78,6 +79,7 @@ namespace PromptMatrixGame
                 {
                     Refresh();
                     VerifyServiceSave(saveVerification, Argument(args, "--service-save-report"));
+                    if (saveVerification == "g6-h1-play") yield break;
                     Application.Quit(0);
                 }
                 catch (Exception ex) { Debug.LogException(ex); Application.Quit(1); }
@@ -271,6 +273,7 @@ namespace PromptMatrixGame
                     var restored = new SingleSeatServiceV2(standalone, serviceSaveRoot);
                     CloseDesk();
                     serviceV2 = restored;
+                    unreadResume = restored.Session.CanContinue ? restored.Session : null;
                     viewingStore = false;
                 }
                 else
@@ -302,8 +305,28 @@ namespace PromptMatrixGame
             session.ChooseParticipants();
         }
 
+        private RectTransform modePanel;
+        private Scrollbar participantBar;
+        private DemoSession unreadResume;
+
         private void Refresh()
         {
+            if (modePanel != null)
+            {
+                choices.GetComponentInParent<ScrollRect>().verticalScrollbar = null;
+                participantBar.gameObject.SetActive(false);
+                Destroy(participantBar.gameObject);
+                modePanel.gameObject.SetActive(false);
+                Destroy(modePanel.gameObject);
+                modePanel = null;
+            }
+            result.parent.parent.gameObject.SetActive(true);
+            if (finishDialog != null)
+            {
+                finishDialog.gameObject.SetActive(false);
+                Destroy(finishDialog.gameObject);
+                finishDialog = null;
+            }
             CloseHistory();
             CloseZoom();
             if (exchangeView != null)
@@ -346,6 +369,21 @@ namespace PromptMatrixGame
                     RenderFloor();
                     return;
                 }
+                if (DeskReload && serviceV2 != null)
+                {
+                    floorView = Area(transformCanvas, "Conflict", 0, 0, 1, 1);
+                    Fill(floorView, Pine);
+                    var card = Area(floorView, "Reload", .23f, .24f, .54f, .52f);
+                    Fill(card, Paper);
+                    Rim(card, Brass, 4);
+                    Caption(Area(card, "Heading", .05f, .09f, .9f, .16f), "別の画面で営業が更新されました", 32, Pine, true);
+                    var alert = Area(card, "Warning", .06f, .32f, .88f, .28f);
+                    Fill(alert, new Color32(255, 226, 191, 255));
+                    Caption(Area(alert, "Text", .03f, .04f, .94f, .92f),
+                        serviceLoadError ?? "今回の操作は保存されていません。\n最新の営業を読み直してから続けてください。", 23, Ink, true);
+                    Sign(Area(card, "Action", .14f, .70f, .72f, .19f), "保存済みの営業を読み直す", Pine, () => TryLoadService());
+                    return;
+                }
                 if (DeskReload)
                 {
                     RowText(choices, serviceLoadError ?? DeskError);
@@ -367,8 +405,13 @@ namespace PromptMatrixGame
                 RenderIndividualExchange();
                 return;
             }
-            if (choosing && session.IsRuleV2) RenderServiceEntry();
+            if (choosing && session.IsRuleV2) RowText(choices, "参加者選択", 20);
             RenderDemoSelection(choosing);
+            if (choosing && session.IsRuleV2)
+            {
+                RenderModes();
+                return;
+            }
             if (choosing && !session.IsRuleV2 && CanOfferService) RenderServiceEntry();
             void RenderServiceEntry()
             {
@@ -376,7 +419,7 @@ namespace PromptMatrixGame
                 if (serviceLoadError != null) RowText(choices, serviceLoadError);
             }
             RowText(result, "参加者選択", 24);
-            RowText(result, session.IsRuleV2 ? "「開始」で単独交流、「1席営業へ」で営業を開始・再開します。" : "参加者と交流を選び、開始を押してください。");
+            RowText(result, "参加者と交流を選び、開始を押してください。");
             RowText(result, session.Message);
         }
 
@@ -405,7 +448,43 @@ namespace PromptMatrixGame
             RowText(choices, "好みと一致した特徴：" + session.MatchingFeatures);
             RowText(choices, session.SelectionStatus);
             if (choosing && !string.IsNullOrEmpty(session.MissingCells)) RowText(choices, "未収録セル：" + session.MissingCells);
-            RowButton(choices, "開始", () => session.Start(), session.CanStart);
+            if (!session.IsRuleV2) RowButton(choices, "開始", () => session.Start(), session.CanStart);
+        }
+
+        private void RenderModes()
+        {
+            result.parent.parent.gameObject.SetActive(false);
+            title.text = "PromptMatrixGame　参加者とモードの選択";
+            modePanel = Rect("Modes", transformCanvas, 460, 196, 916, 680);
+            Fill(modePanel, panelColor);
+            var scroll = choices.GetComponentInParent<ScrollRect>();
+            var track = Area(scroll.transform, "Scroll", .968f, .015f, .025f, .97f);
+            Fill(track, new Color32(26, 32, 43, 255));
+            var grip = Area(track, "Handle", 0, 0, 1, 1);
+            Fill(grip, Brass);
+            participantBar = track.gameObject.AddComponent<Scrollbar>();
+            participantBar.handleRect = grip;
+            participantBar.targetGraphic = grip.GetComponent<Image>();
+            participantBar.direction = Scrollbar.Direction.BottomToTop;
+            scroll.verticalScrollbar = participantBar;
+            Caption(Area(modePanel, "Title", .04f, .04f, .92f, .09f), "交流の始め方を選択", 30, Paper, true);
+            void Card(float x, string label, string guide, string button, Action run, bool enabled)
+            {
+                var box = Area(modePanel, "Card", x, .18f, .45f, .60f);
+                Fill(box, Paper);
+                Rim(box, Brass);
+                Caption(Area(box, "Title", .03f, .12f, .94f, .19f), label, 34, Pine, true);
+                Fill(Area(box, "Trim", .27f, .34f, .46f, .005f), Brass);
+                Caption(Area(box, "Guide", .035f, .38f, .93f, .25f), guide, 21, Ink);
+                var action = Area(box, "Start", .07f, .69f, .86f, .21f);
+                Sign(action, button, Pine, run);
+                action.GetComponent<Button>().interactable = enabled;
+            }
+            Card(.03f, "単独交流", "左で選んだ相手と交流します。\n参考料金は売上に含めません。", "単独交流を開始", () => session.Start(), session.CanStart);
+            if (CanOfferService)
+                Card(.52f, "1席営業", "客は店内で迎えます。\n配席から精算まで自動保存します。", "1席営業へ", EnterService, true);
+            Caption(Area(modePanel, "Notice", .03f, .80f, .94f, .17f),
+                serviceLoadError ?? (session.CanStart ? session.Message : session.SelectionStatus), 20, Paper);
         }
 
         [Serializable] private class UIReport { public bool allPassed; public string[] checks; }

@@ -1025,7 +1025,22 @@
                                     </DockPanel>
                                     <ItemsControl ItemsSource="{Binding DemoPlay.Gauges}" FontSize="14" ItemTemplate="{StaticResource DemoGaugeRow}" Margin="0,8"/>
                                     <TextBlock Text="{Binding DemoPlay.OpenStatus}" FontSize="15" Foreground="#963253" FontWeight="Bold" HorizontalAlignment="Center"/>
-                                    <TextBlock x:Name="DemoRule2Summary" Text="{Binding DemoPlay.Rule2Prompt}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8"/>
+                                    <TextBlock x:Name="DemoRule2Summary" FontSize="16"
+                                               FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6" Foreground="#103D32">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding DemoPlay.IsFinished}" Value="True">
+                                                        <Setter Property="Background" Value="#E4F2E8"/>
+                                                        <Setter Property="Padding" Value="10,6"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                        <Run Text="{Binding DemoPlay.Rule2Heading, Mode=OneWay}"/><Run Text="{Binding DemoPlay.Rule2Special, Mode=OneWay}" Foreground="#912046" FontWeight="Bold"/><Run Text="{Binding DemoPlay.Rule2Total, Mode=OneWay}" FontSize="18" FontWeight="Bold"/><Run Text="{Binding DemoPlay.Rule2Basis, Mode=OneWay}" FontSize="15"/>
+                                    </TextBlock>
+                                    <TextBlock Text="単独交流の参考料金です。売上には含まれません。" Foreground="#395B50"
+                                               TextWrapping="Wrap" Visibility="{Binding DemoPlay.IsFinished, Converter={StaticResource DemoVisibility}}"/>
                                     <StackPanel Visibility="{Binding DemoPlay.IsPlaying, Converter={StaticResource DemoVisibility}}">
                                         <ItemsControl ItemsSource="{Binding DemoPlay.Choices}" x:Name="DemoRule2Choices">
                                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -1057,7 +1072,9 @@
                                             </Button.Style>
                                         </Button>
                                         <TextBlock Text="{Binding DemoPlay.CaptureHint}" Foreground="#872345" HorizontalAlignment="Center" Margin="0,2,0,7"/>
-                                        <Button Command="{Binding DemoPlay.Finish}" Content="{Binding DemoPlay.Rule2FinishLabel}" Background="#FFF7DC" BorderBrush="#B48A39" Padding="6" Margin="3"/>
+                                        <TextBlock x:Name="DemoRule2FinishGuide" Text="{Binding DemoPlay.Rule2FinishGuide}" TextWrapping="Wrap"
+                                                   TextAlignment="Center" Foreground="#654221" FontSize="14" Margin="3,0"/>
+                                        <Button x:Name="DemoRule2Finish" Command="{Binding DemoPlay.Finish}" Content="{Binding DemoPlay.Rule2FinishLabel}" Background="#FFF7DC" BorderBrush="#B48A39" Padding="6" Margin="3"/>
                                     </StackPanel>
                                     <StackPanel Visibility="{Binding DemoPlay.IsShowingResult, Converter={StaticResource DemoVisibility}}">
                                         <Border x:Name="DemoRule2Card" CornerRadius="10" BorderThickness="2" MinHeight="178" Padding="10,16">

@@ -46,7 +46,7 @@ namespace PromptMatrixStudio.ViewModels
         public PackageLabel CaptureAction { get; } = new() { Id = NormalPlayRulesV2.Capture, Name = "心をつかむ" };
         private bool OpenReady => Rule2State is { Opened: false, Intimacy: >= 65, Burden: <= 30 };
         public bool TogetherChance => OpenReady && CanPlayAction(CaptureAction);
-        public string OpenStatus => IsShowingResult && Rule2State?.LastReaction == "refuse" ? "" :
+        public string OpenStatus => IsFinished || IsShowingResult && Rule2State?.LastReaction == "refuse" ? "" :
             Rule2State?.Opened == true ? "♥ 心を開く　発動済み" :
             OpenReady ? "♡ 心を開く　条件達成・未発動" : "♡ 心を開く　未発動";
 
@@ -69,13 +69,7 @@ namespace PromptMatrixStudio.ViewModels
             }
         }
 
-        private static string SpecialName(string id) => id switch
-        {
-            NormalPlayRulesV2.Capture => "心をつかむ",
-            NormalPlayRulesV2.Open => "心を開く",
-            NormalPlayRulesV2.Together => "同時発動",
-            _ => ""
-        };
+        private static string SpecialName(string id) => NormalPlayScoreV2.SpecialName(id);
 
         public string Celebration => IsShowingResult && historyV2.LastOrDefault()?.Turn is { SpecialCounts: true } t
             ? t.SpecialId : "";
@@ -112,23 +106,30 @@ namespace PromptMatrixStudio.ViewModels
         };
 
         public string Rule2FinishLabel => !IsPlaying || sessionV2 == null ? "交流を終了" :
-            TurnCount == 0 ? "交流を終了（0手取消）" :
-            $"交流を終了　参考料金 {sessionV2.ManualFeeEstimate}円（{TurnCount}/5 手分）";
+            TurnCount == 0 ? "交流を取り消す（0手・料金なし）" :
+            $"ここで終了　参考料金 {sessionV2.ManualFeeEstimate}円";
 
-        public string Rule2Prompt
+        public string Rule2FinishGuide => TurnCount == 0 ? "行動前の取消は満足度の対象外です。" :
+            $"基本料金の {TurnCount}/{NormalPlayRulesV2.TurnLimit} 手分。終了後は行動に戻れません。";
+
+        private NormalPlayScoreV2 FinalScore => IsFinished && sessionV2 != null &&
+            sessionV2.TryScore(TurnCount, out var score) ? score : null;
+
+        public string Rule2Prompt => Rule2Heading + Rule2Special + Rule2Total + Rule2Basis;
+        public string Rule2Special => FinalScore is { } score ? score.SpecialDetail + "\n" : "";
+        public string Rule2Total => !IsFinished || sessionV2 == null ? "" : FinalScore is { } score
+            ? $"満足度 {score.Total}点　参考料金 {score.Fee}円"
+            : "満足度 対象外　参考料金 0円";
+        public string Rule2Basis => !IsFinished || sessionV2 == null ? "" :
+            "\n" + (FinalScore?.FeeDetail ?? "行動前の取消のため料金はかかりません。");
+
+        public string Rule2Heading
         {
             get
             {
                 if (IsChoosing) return "参加者と交流を選んでください。";
                 if (IsFinished)
-                {
-                    if (!sessionV2.TryScore(TurnCount, out var score)) return SessionStatus + "\n満足度 対象外　参考料金 0円";
-                    return $"{SessionStatus}　全{TurnCount}手\n満足度 {score.Total}点　参考料金 {score.Fee}円\n" +
-                        $"基本 {score.Base}　相性 {score.Affinity:+0;−0;0}　反応 {score.Reactions:+0;−0;0}\n" +
-                        $"親密 {score.Intimacy:+0;−0;0}　高揚 {score.Excitement:+0;−0;0}　負担 {score.Burden:+0;−0;0}\n" +
-                        $"特殊 {score.Special:+0;−0;0}　終了 {score.Ending:+0;−0;0}" +
-                        (score.End == NormalPlayEndV2.Manual ? $"\n基本料金 {score.BaseFee}円 × {score.Turns}/5" : "");
-                }
+                    return FinalScore is { } score ? $"{SessionStatus}　全{TurnCount}手\n{score.Breakdown}\n" : SessionStatus + "\n";
                 if (IsShowingResult) return "今回の結果";
                 if (Rule2State?.RecoveryOnly == true)
                     return AvailableActions.Any(a => a.Id == NormalPlayRulesV2.Match)
@@ -192,7 +193,8 @@ namespace PromptMatrixStudio.ViewModels
             Gauges = IsRuleV2 ? BuildGauges(Rule2State ?? NormalPlayRulesV2.Start(false),
                 IsShowingResult ? historyV2.LastOrDefault()?.Turn : null) : Array.Empty<DemoGauge>();
             Choices = IsRuleV2 ? NormalPlayRulesV2.Actions.Select(Choice).ToArray() : Array.Empty<DemoChoice>();
-            foreach (var name in new[] { nameof(Rule2State), nameof(Gauges), nameof(Choices), nameof(Rule2Prompt), nameof(Rule2FinishLabel),
+            foreach (var name in new[] { nameof(Rule2State), nameof(Gauges), nameof(Choices), nameof(Rule2Prompt),
+                nameof(Rule2Heading), nameof(Rule2Special), nameof(Rule2Total), nameof(Rule2Basis), nameof(Rule2FinishLabel), nameof(Rule2FinishGuide),
                 nameof(LatestResult), nameof(ContinueCaption), nameof(PageLabel), nameof(TurnLabel), nameof(ShowLegacy),
                 nameof(ShowSetup), nameof(OpenStatus), nameof(CaptureHint), nameof(TogetherChance),
                 nameof(Celebration), nameof(ShowGold), nameof(ShowPink), nameof(ResultHeading), nameof(ResultDetail), nameof(ChangeSummary) })

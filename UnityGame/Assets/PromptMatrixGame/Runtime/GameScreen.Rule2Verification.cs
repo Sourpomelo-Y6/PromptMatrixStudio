@@ -39,7 +39,7 @@ namespace PromptMatrixGame
                 var buttons = transformCanvas.GetComponentsInChildren<Button>();
                 Click(buttons.Single(b => b.name == "EnterNormalFromPreview"));
                 Require(CanOfferService && !session.SupportsService && session.IsRuleV2 && session.AvailableActions.Length == 4, "Rule 2 selection");
-                Click(transformCanvas.GetComponentsInChildren<Button>().Single(b => b.GetComponentInChildren<Text>()?.text == "開始"));
+                Click(transformCanvas.GetComponentsInChildren<Button>().Single(b => b.GetComponentInChildren<Text>()?.text == "単独交流を開始"));
                 Require(session.RemainingStamina == 8 && session.TurnCount == 0, "Fresh visit");
             }
             void Move(string id)

@@ -48,14 +48,19 @@ for ($i=0;$i -lt $sizes.Count;$i++) {
         throw "Missing Player completion marker $size"
     }
     $checks=0
+    $expectedChecks=78
     foreach ($stage in 'start','read','pay','manual') {
         $report=Get-Content "$service/$stage.json" -Raw | ConvertFrom-Json
         if (!$report.allPassed) { throw "Service $stage $size" }
+        if ($stage -eq 'start' -and $report.checks -contains 'Normal play has no resume banner') { $expectedChecks=81 }
+        if ($expectedChecks -eq 81 -and $stage -in 'pay','manual' -and $report.checks -notcontains 'Accept') {
+            throw "Missing finish confirmation $stage $size"
+        }
         $checks+=$report.checks.Count
     }
     $hash=(Get-FileHash "$service/package/manifest.json").Hash.ToLowerInvariant()
     $file=Get-Content "$service/$hash.json" -Raw | ConvertFrom-Json
-    if ($checks -ne 78 -or $file.format_version -ne 3 -or $file.generation -ne 20 -or
+    if ($checks -ne $expectedChecks -or $file.format_version -ne 3 -or $file.generation -ne 20 -or
         $file.active.Count -ne 0 -or ($file.receipts.satisfaction -join ',') -ne '96,-1,39' -or
         ($file.receipts.fee -join ',') -ne '700,0,80') { throw "Service ledger $size" }
     foreach ($id in $FloorId,$ExchangeId) {
@@ -69,5 +74,5 @@ for ($i=0;$i -lt $sizes.Count;$i++) {
     Test-Frames "$results/Floor-$FloorId/$size" '*.png' 15 $size
     Test-Frames "$results/Floor-$ExchangeId/$size" '*.png' 31 $size
     Test-Frames "$results/WpfRule2-$WpfId" "score-$size.png" 1 $size
-    "$size passed: 70 Player captures, WPF summary, 94 turns and 20 scores, 78 service checks and 104 legacy UI checks"
+    "$size passed: 70 Player captures, WPF summary, 94 turns and 20 scores, $checks service checks and 104 legacy UI checks"
 }

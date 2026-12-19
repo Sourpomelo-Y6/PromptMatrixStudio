@@ -11,14 +11,49 @@ namespace PromptMatrixGame
         private void Rule2Move(DemoSession play, string action)
         {
             if (play != session) return;
-            if (serviceV2 != null) serviceV2.Play(serviceV2.Revision, action);
+            if (serviceV2 != null)
+            {
+                failedOperation = "行動";
+                serviceV2.Play(serviceV2.Revision, action);
+            }
             else play.Play(action);
         }
 
-        private static string ScoreLines(NormalPlayScoreV2 score) =>
-            $"基本 {score.Base}　相性 {score.Affinity:+0;−0;0}　反応 {score.Reactions:+0;−0;0}\n" +
-            $"親密 {score.Intimacy:+0;−0;0}　高揚 {score.Excitement:+0;−0;0}　負担 {score.Burden:+0;−0;0}\n" +
-            $"特殊 {score.Special:+0;−0;0}　終了 {score.Ending:+0;−0;0}";
+        private RectTransform finishDialog;
+        private string failedOperation;
+
+        private void ConfirmFinish()
+        {
+            if (finishDialog != null) return;
+            var owner = serviceV2;
+            long revision = owner.Revision;
+            bool cancel = session.TurnCount == 0;
+            var group = exchangeView.gameObject.AddComponent<CanvasGroup>();
+            group.interactable = group.blocksRaycasts = false;
+            finishDialog = Area(transformCanvas, "ConfirmFinish", 0, 0, 1, 1);
+            Fill(finishDialog, new Color(0, .04f, .04f, .63f));
+            var box = Area(finishDialog, "Dialog", .23f, .19f, .54f, .62f);
+            Fill(box, Paper);
+            Rim(box, Brass, 4);
+            Caption(Area(box, "Title", .04f, .06f, .92f, .13f),
+                cancel ? "接客を取り消しますか？" : "ここで接客を終了しますか？", 34, Pine, true);
+            Caption(Area(box, "Guest", .05f, .23f, .90f, .09f),
+                $"{session.Customer.name}様　担当 {session.Employee.name}　{session.TurnCount}/5手", 23, Ink);
+            var quote = Area(box, "Quote", .18f, .36f, .64f, .14f);
+            Fill(quote, new Color32(249, 230, 185, 255));
+            Caption(Area(quote, "Amount", 0, 0, 1, 1), $"見込額　{session.Rule2.ManualFeeEstimate}円", 34, Pine, true);
+            Caption(Area(box, "Warning", .04f, .52f, .92f, .18f),
+                "終了後は行動に戻れません。\n" + (cancel ? "売上と完了件数は変わりません。" : "売上は精算時に確定します。"), 23, Ink);
+            var back = Area(box, "Back", .05f, .76f, .43f, .16f);
+            Sign(back, "行動に戻る", Paper, () => { });
+            Sign(Area(box, "Accept", .52f, .76f, .43f, .16f), cancel ? "取消手続きへ" : "終了して精算へ", Pine, () =>
+            {
+                if (owner != serviceV2) return;
+                failedOperation = cancel ? "取消" : "手動終了";
+                owner.Finish(revision);
+            });
+            EventSystem.current.SetSelectedGameObject(back.gameObject);
+        }
 
         private void RenderRule2(RectTransform panel)
         {
@@ -57,7 +92,7 @@ namespace PromptMatrixGame
             Gauge(2, "高揚度", s.Excitement, 100, step?.ExcitementDelta, orange);
             Gauge(3, "負担度", s.Burden, 100, step?.BurdenDelta, purple);
             bool ready = !s.Opened && s.Intimacy >= 65 && s.Burden <= 30;
-            if (s.LastReaction != "refuse" || play.State == PlayState.Playing)
+            if (play.State != PlayState.Finished && (s.LastReaction != "refuse" || play.State == PlayState.Playing))
             {
                 string status = s.Opened ? "発動済み" : ready ? "条件達成・未発動" : "未発動";
                 Caption(Area(panel, "OpenStatus", .02f, .413f, .96f, .054f), "心を開く　" + status, 21,
@@ -67,11 +102,17 @@ namespace PromptMatrixGame
             if (play.State == PlayState.Finished)
             {
                 engine.TryScore(play.TurnCount, out var score);
-                Caption(Area(panel, "Reason", .04f, .48f, .92f, .065f), $"{play.EndReason}　全{s.Turns}手", 20, Ink);
-                Caption(Area(panel, "Finished", .02f, .55f, .96f, .08f), score == null ? "満足度 対象外　参考料金 0円" :
-                    $"満足度 {score.Total}点　参考料金 {score.Fee}円", 24, Pine, true);
-                if (score != null) Caption(Area(panel, "Details", .02f, .63f, .96f, .16f), ScoreLines(score), 18, Ink);
-                Sign(Area(panel, "Replay", .065f, .80f, .87f, .14f), "同じ組でもう一度", Pine, () => play.Replay());
+                Caption(Area(panel, "Reason", .04f, .409f, .92f, .055f), $"{play.EndReason}　全{s.Turns}手", 20, Ink);
+                if (score != null)
+                {
+                    Caption(Area(panel, "Details", .02f, .48f, .96f, .117f), score.Breakdown, 18, Ink);
+                    Caption(Area(panel, "Special", .02f, .60f, .96f, .065f), score.SpecialDetail, 21, rose, true);
+                }
+                Caption(Area(panel, "Finished", .02f, .67f, .96f, .069f), score == null ? "満足度 対象外　参考料金 0円" :
+                    $"満足度 {score.Total}点　参考料金 {score.Fee}円", 25, Pine, true);
+                Caption(Area(panel, "Basis", .02f, .74f, .96f, .059f), score?.FeeDetail ?? "行動前の取消・料金なし", 18, Ink);
+                Caption(Area(panel, "Guide", .02f, .80f, .96f, .05f), "単独交流は売上に含めません", 17, Pine);
+                Sign(Area(panel, "Replay", .065f, .86f, .87f, .115f), "同じ組でもう一度", Pine, () => play.Replay());
                 return;
             }
             if (play.CanContinue)
@@ -110,14 +151,16 @@ namespace PromptMatrixGame
                 block == ActionBlockV2.Stamina ? "体力があと1必要" :
                 chance ? "同時発動のチャンス" : "使用可能";
             Caption(Area(panel, "CaptureHint", .015f, .84f, .97f, .055f), hint, 19, chance ? rose : Ink, true);
-            var endLabel = serviceV2 == null ? "交流を終了" : s.Turns == 0 ? "取消確認へ　0円" :
+            var endLabel = serviceV2 == null
+                ? (s.Turns == 0 ? "交流を取り消す（0手・料金なし）" : $"ここで終了　{s.Turns}/5手分・参考 {engine.ManualFeeEstimate}円")
+                : s.Turns == 0 ? "取消確認へ　0円" :
                 $"終了確認へ　{s.Turns}/5 手分・{engine.ManualFeeEstimate}円";
             Sign(Area(panel, "End", .065f, .905f, .87f, .077f), endLabel, Paper, () =>
             {
                 if (play != session) return;
-                if (serviceV2 != null) serviceV2.Finish(serviceV2.Revision);
+                if (serviceV2 != null) ConfirmFinish();
                 else play.Finish();
-            });
+            }, refresh: serviceV2 == null);
         }
 
         private static string SpecialLabel(NormalPlayTurnV2 turn) => turn.SpecialId switch
