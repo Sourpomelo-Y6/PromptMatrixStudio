@@ -128,9 +128,18 @@ namespace PromptMatrixGame
                 }
             }
 
-            if (stage == "rule2-service")
+            if (stage.StartsWith("g6-", StringComparison.Ordinal))
             {
-                VerifyRule2Service(PackageReader.Resolve(Path.Combine(serviceSaveRoot, "package", "manifest.json")), Check);
+                VerifyServiceScreenV2(stage, Check, Click);
+                File.WriteAllText(PackageReader.Resolve(reportPath),
+                    JsonUtility.ToJson(new UIReport { allPassed = true, checks = checks.ToArray() }, true));
+                return;
+            }
+            if (stage == "rule2-service" || stage.StartsWith("g5-", StringComparison.Ordinal))
+            {
+                var fixture = PackageReader.Resolve(Path.Combine(serviceSaveRoot, "package", "manifest.json"));
+                if (stage == "rule2-service") VerifyRule2Service(fixture, Check);
+                else VerifyRule2Save(stage, fixture, serviceSaveRoot, Check);
                 File.WriteAllText(PackageReader.Resolve(reportPath),
                     JsonUtility.ToJson(new UIReport { allPassed = true, checks = checks.ToArray() }, true));
                 return;

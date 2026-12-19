@@ -14,6 +14,12 @@ if ($CheckPlayer) {
     if ($reactions.Count -ne 6 -or ($ends | Sort-Object -Unique).Count -ne 5 -or
         $ends.Count -ne @(Get-Content (Join-Path $Root 'routes.tsv')).Count -or
         !($player -match '候補2') -or !($player -match '候補3')) { throw 'Incomplete visit coverage' }
+    $scores=@(Get-Content (Join-Path $Root 'wpf-scores.tsv'))
+    $other=@(Get-Content (Join-Path $Root 'unity-scores.tsv'))
+    if ($scores.Count -ne 20 -or $other.Count -ne $scores.Count) { throw 'Incomplete scores' }
+    for ($i=0;$i -lt $scores.Count;$i++) {
+        if ($scores[$i] -cne $other[$i]) { throw "Score mismatch $i $($scores[$i]) vs $($other[$i])" }
+    }
     "WPF and Unity Player matched $($ends.Count) visits and $($wpf.Count) turns"
     return
 }
@@ -21,6 +27,8 @@ if ($CheckPlayer) {
 $source=Join-Path $Root 'v2-single'
 $ids=@{D='move_directly';M='match_partner';I='move_intensely';F='feint_stop';C='capture_heart'}
 $cases=(Get-Content (Join-Path $PSScriptRoot 'NormalPlayV2Cases.json') -Raw | ConvertFrom-Json).cases
+$scores=[Collections.Generic.List[string]]::new()
+$engine=[PromptMatrixStudio.ViewModels.DemoPlayModel].GetField('sessionV2','Instance,NonPublic')
 $routes=[Collections.Generic.List[string]]::new()
 $rows=[Collections.Generic.List[string]]::new()
 foreach ($folder in 'unmatched','matched','hearts-full') {
@@ -72,9 +80,18 @@ foreach ($folder in 'unmatched','matched','hearts-full') {
             while ($demo.IsShowingResult) { if (!$demo.AdvanceResult()) { throw 'Unread page' } }
         }
         if (!$demo.IsFinished) { throw "Incomplete $folder $($case.order)" }
+        $points=$null
+        if (!$engine.GetValue($demo).TryScore($demo.TurnCount,[ref]$points) -or
+            !$demo.Rule2Prompt.Contains("満足度 $($points.Total)点　参考料金 $($points.Fee)円")) {
+            throw "Score display $folder $($case.seed)"
+        }
+        $scores.Add((($folder,$case.seed,$points.Turns,$points.End,$points.Base,$points.Affinity,
+            $points.Reactions,$points.Intimacy,$points.Excitement,$points.Burden,$points.Special,
+            $points.Ending,$points.Raw,$points.Total,$points.BaseFee,$points.Fee) -join "`t"))
         $routes.Add(($route -join "`t"))
     }
 }
 if (!($rows -match '候補2')) { throw 'Missing repeated candidate' }
 $routes | Set-Content (Join-Path $Root 'routes.tsv')
 $rows | Set-Content $expected
+$scores | Set-Content (Join-Path $Root 'wpf-scores.tsv')

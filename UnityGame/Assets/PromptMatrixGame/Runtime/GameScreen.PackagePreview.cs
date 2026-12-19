@@ -144,7 +144,7 @@ namespace PromptMatrixGame
             Click(loadButton);
             Click(Named("EnterNormalFromPreview"));
             if (!session.IsRuleV2 || session.AvailableActions.Length != 4 ||
-                !session.CanStart || Buttons().Any(b => b.GetComponentInChildren<Text>().text == "1席営業へ"))
+                !session.CanStart || !Buttons().Single(b => b.GetComponentInChildren<Text>().text == "1席営業へ").IsInteractable())
                 throw new InvalidOperationException("Rule 2 selection controls");
 
             manifest.text = Path.Combine(root, "all", "manifest.json");

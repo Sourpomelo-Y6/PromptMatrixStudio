@@ -47,7 +47,7 @@ namespace PromptMatrixGame
                     Check(demo.AvailableActions.Select(a => a.id).OrderBy(id => id).SequenceEqual(expected.OrderBy(id => id))
                         && demo.SelectionStatus.Contains("ルール版2"), "Rule 2 actions " + folder);
                 }
-                Check(!demo.SupportsService, "Rule 2 cannot enter service");
+                Check(!demo.SupportsService, "Rule 2 cannot use the legacy service store");
                 if (folder == "v2-empty") Check(!demo.CanStart && !demo.Start(), "Missing partner");
                 else
                 {

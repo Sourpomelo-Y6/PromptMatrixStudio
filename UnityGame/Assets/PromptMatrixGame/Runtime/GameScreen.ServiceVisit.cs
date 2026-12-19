@@ -6,12 +6,13 @@ namespace PromptMatrixGame
 {
     public sealed partial class GameScreen
     {
-        private string VisitStamina => $"体力 {session.RemainingStamina}/{NormalPlayRules.DefaultStamina}";
-        private string VisitTurns => $"{session.TurnCount}/{NormalPlayRules.TurnLimit} 手";
+        private int VisitCapacity => session.IsRuleV2 ? NormalPlayRulesV2.DefaultStamina : NormalPlayRules.DefaultStamina;
+        private string VisitStamina => $"体力 {session.RemainingStamina}/{VisitCapacity}";
+        private string VisitTurns => $"{session.TurnCount}/{(session.IsRuleV2 ? NormalPlayRulesV2.TurnLimit : NormalPlayRules.TurnLimit)} 手";
 
         private void RenderOccupiedSeat(RectTransform seat, RawImage table)
         {
-            bool checkout = service.Phase == ServicePhase.Checkout;
+            bool checkout = DeskPhase == ServicePhase.Checkout;
             if (!checkout)
             {
                 table.raycastTarget = true;
@@ -44,7 +45,7 @@ namespace PromptMatrixGame
             {
                 Caption(Area(card, "Start", .06f, .15f, .88f, .44f), checkout ? "取消確認" : "接客開始", 26, Paper, true);
             }
-            if (checkout && !service.Pending.Cancelled)
+            if (checkout && !(serviceV2?.Pending.Cancelled ?? service.Pending.Cancelled))
             {
                 var badge = Area(card, "Checkout", .02f, .035f, .31f, .15f);
                 Fill(badge, Brass);
@@ -72,14 +73,14 @@ namespace PromptMatrixGame
             Caption(Area(desk, "Progress", .08f, .485f, .84f, .07f), VisitStamina + "　／　" + VisitTurns, 19, Pine);
             var track = Area(desk, "Gauge", .15f, .57f, .7f, .015f);
             Fill(track, new Color32(224, 208, 175, 255));
-            Fill(Area(track, "Value", 0, 0, (float)session.RemainingStamina / NormalPlayRules.DefaultStamina, 1), Pine);
+            Fill(Area(track, "Value", 0, 0, (float)session.RemainingStamina / VisitCapacity, 1), Pine);
             Caption(Area(desk, "LastAction", .07f, .635f, .86f, .06f),
                 session.TurnCount == 0 ? "最初の行動を選べます" : session.ActionName, 18, Ink);
             if (session.TurnCount > 0)
                 Caption(Area(desk, "Reaction", .07f, .7f, .86f, .07f), "最新の反応　" + session.ReactionName, 20, Pine, true);
             Sign(Area(desk, "Open", .07f, .815f, .86f, .12f), unread ? "結果を確認する" : "交流画面を開く",
                 Pine, () => viewingStore = false);
-            Caption(Area(nav, "Guide", .19f, .1f, .79f, .8f), service.SaveError ??
+            Caption(Area(nav, "Guide", .19f, .1f, .79f, .8f), DeskError ??
                 (unread ? "未読の結果があります。01 番席を選んで確認してください。" : "01 番席を選ぶと交流画面に戻ります。"), 19, Paper);
         }
     }

@@ -43,7 +43,7 @@ namespace PromptMatrixGame
         }
     }
 
-    // In-memory only until the rule-2 checkpoint store is connected.
+    // The host supplies a save root for persistent service; null is for isolated simulations.
     internal sealed class SingleSeatServiceV2 : IDisposable
     {
         private readonly Character[] guests;
@@ -53,7 +53,12 @@ namespace PromptMatrixGame
         private Character waiting;
         private bool disposed;
 
-        internal DemoSession Session { get; }
+        private readonly ServiceSaveStoreV2 store;
+        private readonly DemoSession source;
+        internal DemoSession Session { get; private set; }
+        internal int Generation => store?.Generation ?? 0;
+        public string SaveError { get; private set; }
+        public bool ReloadRequired { get; private set; }
         public ServicePhase Phase { get; private set; } = ServicePhase.Waiting;
         public Guid? ActiveId { get; private set; }
         public bool SeatOccupied => ActiveId.HasValue;
@@ -65,21 +70,27 @@ namespace PromptMatrixGame
         // Each handler captures this value when its control is rendered.
         public long Revision { get; private set; }
 
-        public SingleSeatServiceV2(DemoSession source)
+        public SingleSeatServiceV2(DemoSession source, string saveRoot = null)
         {
             if (!source.Independent || !source.IsRuleV2 || !source.IsNormalPlay)
                 throw new ArgumentException("版4・ルール版2の通常交流が必要です。", nameof(source));
-            Session = source.NewSelection();
+            this.source = source.NewSelection();
+            if (saveRoot != null) store = new ServiceSaveStoreV2(source, saveRoot);
+            Session = store == null ? source.NewSelection() : store.Load(source, history, out nextCustomer);
+            foreach (var receipt in history) receipts.Add(receipt.Id, receipt);
+            ActiveId = store?.ActiveId;
+            if (ActiveId.HasValue) UpdatePhase();
+            else if (history.Count != 0) Phase = ServicePhase.Complete;
             guests = Session.Guests;
             History = history.AsReadOnly();
         }
 
         private bool Accept(long revision, ServicePhase phase) =>
-            !disposed && revision == Revision && Phase == phase;
+            !disposed && !ReloadRequired && revision == Revision && Phase == phase;
 
         public bool ReceiveCustomer(long revision)
         {
-            if (disposed || revision != Revision || !CanLeave || guests.Length == 0) return false;
+            if (disposed || ReloadRequired || revision != Revision || !CanLeave || guests.Length == 0) return false;
             var guest = guests[nextCustomer];
             if (!Session.Select(Session.Employee, guest, Session.Interaction)) return false;
             waiting = guest;
@@ -92,6 +103,7 @@ namespace PromptMatrixGame
         public bool TurnAway(long revision)
         {
             if (!Accept(revision, ServicePhase.Seating)) return false;
+            SaveError = null;
             waiting = null;
             Phase = ServicePhase.Waiting;
             Revision++;
@@ -100,43 +112,91 @@ namespace PromptMatrixGame
 
         public bool Seat(long revision, Character employee, Interaction interaction)
         {
-            if (!Accept(revision, ServicePhase.Seating) || !Session.Select(employee, waiting, interaction)
-                || !Session.Start()) return false;
-            ActiveId = Guid.NewGuid();
+            if (!Accept(revision, ServicePhase.Seating)) return false;
+            return Commit(Guid.NewGuid(), play => play.Select(employee, waiting, interaction) && play.Start());
+        }
+
+        public bool Play(long revision, string action) =>
+            Advance(revision, PlayState.Playing, play => play.Play(action));
+
+        public bool ReadResult(long revision) =>
+            Advance(revision, PlayState.Result, play => play.AdvanceResult());
+
+        public bool Finish(long revision) =>
+            Advance(revision, PlayState.Playing, play => play.Finish());
+
+        private bool Advance(long revision, PlayState required, Func<DemoSession, bool> operation) =>
+            Accept(revision, ServicePhase.Serving) && Session.State == required && Commit(ActiveId.Value, operation);
+
+        private void RecordFailure(Exception ex)
+        {
+            ReloadRequired = ex is ServiceSaveConflictException;
+            SaveError = ReloadRequired ? "営業セーブが変更されました。再読込してください。" : "営業を保存できません。" + ex.Message;
+        }
+
+        private bool Commit(Guid id, Func<DemoSession, bool> operation)
+        {
+            SaveError = null;
+            DemoSession candidate = null;
+            bool committed = false;
+            try
+            {
+                // Discard all provisional turns and decoded textures if the checkpoint cannot be published.
+                if (store != null) candidate = store.Resume(source);
+                var play = candidate ?? Session;
+                if (!operation(play))
+                {
+                    SaveError = play.Message;
+                    return false;
+                }
+                store?.Commit(id, play, guests[nextCustomer].character_id, false);
+                committed = true;
+            }
+            catch (Exception ex) when (PackageReader.IsDataError(ex))
+            {
+                RecordFailure(ex);
+                return false;
+            }
+            finally
+            {
+                if (!committed) candidate?.Dispose();
+            }
+            if (candidate != null)
+            {
+                Session.Dispose();
+                Session = candidate;
+            }
+            ActiveId = id;
             waiting = null;
-            Phase = ServicePhase.Serving;
+            UpdatePhase();
             Revision++;
             return true;
         }
 
-        public bool Play(long revision, string action) =>
-            Advance(revision, PlayState.Playing, () => Session.Play(action));
-
-        public bool ReadResult(long revision) =>
-            Advance(revision, PlayState.Result, Session.AdvanceResult);
-
-        public bool Finish(long revision) =>
-            Advance(revision, PlayState.Playing, Session.Finish);
-
-        private bool Advance(long revision, PlayState required, Func<bool> operation)
+        private void UpdatePhase()
         {
-            if (!Accept(revision, ServicePhase.Serving) || Session.State != required || !operation()) return false;
+            Phase = ServicePhase.Serving;
             // Even the last turn remains a Result until the host acknowledges its final page.
             if (Session.State == PlayState.Finished)
             {
                 Pending = new ServiceReceiptV2(ActiveId.Value, Session);
                 Phase = ServicePhase.Checkout;
             }
-            Revision++;
-            return true;
         }
 
         public ServiceReceiptV2 Settle(Guid id)
         {
-            if (disposed) return null;
+            if (disposed || ReloadRequired) return null;
             if (receipts.TryGetValue(id, out var recorded)) return recorded;
             if (Phase != ServicePhase.Checkout || ActiveId != id || Pending?.Id != id) return null;
             var receipt = Pending;
+            try { store?.Commit(id, Session, guests[nextCustomer].character_id, true); }
+            catch (Exception ex) when (PackageReader.IsDataError(ex))
+            {
+                RecordFailure(ex);
+                return null;
+            }
+            SaveError = null;
             receipts.Add(id, receipt);
             history.Add(receipt);
             Pending = null;
@@ -151,6 +211,7 @@ namespace PromptMatrixGame
         {
             if (disposed) return;
             disposed = true;
+            source.Dispose();
             Session.Dispose();
         }
     }

@@ -21,6 +21,7 @@ namespace PromptMatrixGame
         internal Variant HistoryVariant(int index) => historyVariants[index];
         private Texture2D decodedImage;
         private readonly uint normalPlaySeed;
+        private bool ledgerOnly;
         public Character[] Employees { get; private set; } = Array.Empty<Character>();
         public Character[] Customers { get; private set; } = Array.Empty<Character>();
         public Interaction[] Interactions { get; private set; } = Array.Empty<Interaction>();
@@ -56,9 +57,9 @@ namespace PromptMatrixGame
         internal bool SupportsService => !IsRuleV2 && (package?.schema_version == 2 || Independent) && IsNormalPlay;
         internal Character[] Guests => Independent ? Customers.Where(c => c.partner_role == "customer").ToArray() : Customers;
 
-        internal DemoSession NewSelection()
+        internal DemoSession NewSelection(uint? seed = null, bool ledgerReplay = false)
         {
-            var copy = new DemoSession(normalPlaySeed);
+            var copy = new DemoSession(seed ?? normalPlaySeed) { ledgerOnly = ledgerReplay };
             copy.Open(package, ManifestPath, ManifestFingerprint);
             copy.Select(Employee, Customer, Interaction);
             return copy;
@@ -70,7 +71,10 @@ namespace PromptMatrixGame
         internal IReadOnlyList<NormalPlayTurn> NormalPlayHistory => normalSession.History;
         internal uint NormalPlaySeed => Rule2?.State.Seed ?? normalSession.Seed;
         public NormalPlayEnd End => normalSession?.End ?? NormalPlayEnd.None;
-        public string EndReason => Rule2 != null ? Rule2.State.End switch
+        public string EndReason => Rule2 != null ? EndLabel(Rule2.State.End)
+            : End == NormalPlayEnd.Stamina ? "体力切れ"
+            : End == NormalPlayEnd.TurnLimit ? "手数上限" : End == NormalPlayEnd.Manual ? "手動終了" : "";
+        internal static string EndLabel(NormalPlayEndV2 end) => end switch
         {
             NormalPlayEndV2.Stamina => "体力切れ",
             NormalPlayEndV2.TurnLimit => "手数上限",
@@ -80,8 +84,7 @@ namespace PromptMatrixGame
             NormalPlayEndV2.Manual => "手動終了",
             NormalPlayEndV2.Cancelled => "0手で取消",
             _ => ""
-        } : End == NormalPlayEnd.Stamina ? "体力切れ"
-            : End == NormalPlayEnd.TurnLimit ? "手数上限" : End == NormalPlayEnd.Manual ? "手動終了" : "";
+        };
         public string[] HistorySummary => Rule2 != null ? Rule2.History.Select(t =>
             $"{t.After.Turns}. {ActionLabel(t.ActionId)} → {ReactionLabel(t.ReactionId)}（残り体力 {t.After.Stamina}）").ToArray()
             : normalSession?.History.Select(turn =>
@@ -137,7 +140,7 @@ namespace PromptMatrixGame
             Interactions = loaded.interaction_types;
             Employee = Employees.FirstOrDefault(c => recordedEmployees.Contains(c.character_id)) ?? Employees.FirstOrDefault();
             Customer = Customers.FirstOrDefault(); Interaction = Interactions.FirstOrDefault();
-            Message = IsRuleV2 ? "版4パッケージ（ルール版2）を読み込みました。単独交流のみ対応します。"
+            Message = IsRuleV2 ? "版4パッケージ（ルール版2）を読み込みました。単独交流または1席営業を選べます。"
                 : IsFullInteraction ? $"版{package.schema_version}パッケージを読み込みました。通常交流はルール版1を使用します。"
                 : IsNormalPlay ? "通常交流パッケージを読み込みました。" : "1セル部分パッケージを読み込みました。";
         }
@@ -197,7 +200,8 @@ namespace PromptMatrixGame
             {
                 if (IsRuleV2)
                     Rule2 = NormalPlayPackage.StartV2(package, directory, Employee.character_id, Customer.character_id,
-                        Interaction.interaction_type_id, normalPlaySeed, image => decodedImage = image, variant => ResultVariant = variant);
+                        Interaction.interaction_type_id, normalPlaySeed, image => decodedImage = image, variant => ResultVariant = variant,
+                        ledgerOnly: ledgerOnly);
                 else if (IsNormalPlay)
                     normalSession = NormalPlayPackage.Start(package, directory, Employee.character_id, Customer.character_id,
                         Interaction.interaction_type_id, seed: normalPlaySeed, receiveImage: image => decodedImage = image,

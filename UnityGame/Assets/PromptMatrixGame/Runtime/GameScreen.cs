@@ -11,12 +11,31 @@ namespace PromptMatrixGame
     public sealed partial class GameScreen : MonoBehaviour
     {
         private DemoSession standalone = new DemoSession();
-        private DemoSession session => serviceMode ? service.Session : standalone;
+        private DemoSession session => serviceMode ? serviceV2?.Session ?? service.Session : standalone;
         private Font font;
         private InputField manifest;
         private Text title, loadedPath, notice;
         private Button loadButton;
         private SingleSeatService service;
+        private SingleSeatServiceV2 serviceV2;
+        private bool CanOfferService => session.SupportsService || (session.IsRuleV2 && session.Independent);
+        private ServicePhase DeskPhase => serviceV2?.Phase ?? service.Phase;
+        private bool DeskCanLeave => serviceV2?.CanLeave ?? service.CanLeave;
+        private bool DeskOccupied => serviceV2?.SeatOccupied ?? service.SeatOccupied;
+        private bool DeskReload => serviceV2?.ReloadRequired ?? service.ReloadRequired;
+        private string DeskError => serviceV2 == null ? service.SaveError :
+            serviceV2.SaveError == null || serviceV2.ReloadRequired ? serviceV2.SaveError :
+            serviceV2.SaveError.StartsWith("営業を保存できません", StringComparison.Ordinal)
+                ? "保存できません。保存先を確認し、もう一度操作してください。"
+                : "操作できません。素材と選択内容を確認してください。";
+        private void CloseDesk()
+        {
+            serviceV2?.Dispose();
+            serviceV2 = null;
+            if (service?.Session.Independent == true) service.Session.Dispose();
+            service = null;
+        }
+
         private bool serviceMode;
         private string serviceSaveRoot, serviceLoadError;
         private RectTransform choices, result;
@@ -54,7 +73,7 @@ namespace PromptMatrixGame
             else serviceSaveRoot = Path.Combine(Application.persistentDataPath, "Debug", "SingleSeatService");
             if (!string.IsNullOrEmpty(saveVerification))
             {
-                if (saveVerification == "v4-floor" || saveVerification == "v4-visit" || saveVerification == "v4-art" || saveVerification == "solo-art") yield return null;
+                if (saveVerification.StartsWith("g6-", StringComparison.Ordinal) || saveVerification == "v4-floor" || saveVerification == "v4-visit" || saveVerification == "v4-art" || saveVerification == "solo-art") yield return null;
                 try
                 {
                     Refresh();
@@ -210,10 +229,9 @@ namespace PromptMatrixGame
         }
         private void LoadPackage()
         {
-            if (serviceMode && !service.CanLeave) return;
+            if (serviceMode && !DeskCanLeave) return;
             serviceMode = false;
-            if (service?.Session.Independent == true) service.Session.Dispose();
-            service = null;
+            CloseDesk();
             serviceLoadError = null;
             preview.Dispose();
             try
@@ -237,8 +255,8 @@ namespace PromptMatrixGame
 
         private void EnterService()
         {
-            if (!session.SupportsService || session.State != PlayState.Selection) return;
-            if (service == null && !TryLoadService()) return;
+            if (!CanOfferService || session.State != PlayState.Selection) return;
+            if (service == null && serviceV2 == null && !TryLoadService()) return;
             serviceMode = true;
         }
 
@@ -248,26 +266,37 @@ namespace PromptMatrixGame
             {
                 if (!Application.isEditor && !Debug.isDebugBuild)
                     throw new InvalidOperationException("営業セーブにはDebugビルドが必要です。");
-                var restored = new SingleSeatService(standalone, new ServiceSaveStore(standalone, serviceSaveRoot));
-                if (service?.Session.Independent == true) service.Session.Dispose();
-                service = restored;
+                if (standalone.IsRuleV2)
+                {
+                    var restored = new SingleSeatServiceV2(standalone, serviceSaveRoot);
+                    CloseDesk();
+                    serviceV2 = restored;
+                    viewingStore = false;
+                }
+                else
+                {
+                    var restored = new SingleSeatService(standalone, new ServiceSaveStore(standalone, serviceSaveRoot));
+                    CloseDesk();
+                    service = restored;
+                }
                 serviceLoadError = null;
                 return true;
             }
             catch (Exception ex) when (PackageReader.IsDataError(ex))
             {
-                serviceLoadError = "営業を再開できません：" + ex.Message;
+                serviceLoadError = standalone.IsRuleV2
+                    ? "営業を再開できません。セーブ形式・素材・保存先を確認してください。"
+                    : "営業を再開できません：" + ex.Message;
                 return false;
             }
         }
 
         private void LeaveService()
         {
-            if (!service.CanLeave) return;
+            if (!DeskCanLeave) return;
             if (session.Independent)
             {
-                session.Dispose();
-                service = null;
+                CloseDesk();
             }
             serviceMode = false;
             session.ChooseParticipants();
@@ -284,8 +313,8 @@ namespace PromptMatrixGame
                 exchangeView = null;
             }
             manifest.interactable = !serviceMode;
-            if (!serviceMode || service.Phase != ServicePhase.Serving) viewingStore = false;
-            if (!serviceMode || service.Phase != ServicePhase.Seating) employeePage = null;
+            if (!serviceMode || DeskPhase != ServicePhase.Serving) viewingStore = false;
+            if (!serviceMode || DeskPhase != ServicePhase.Seating) employeePage = null;
             if (floorView != null)
             {
                 floorView.gameObject.SetActive(false);
@@ -293,7 +322,7 @@ namespace PromptMatrixGame
                 floorView = null;
             }
             Clear(choices); Clear(result);
-            loadButton.interactable = !serviceMode || service.CanLeave;
+            loadButton.interactable = !serviceMode || DeskCanLeave;
             if (preview.HasPackage && !session.HasPackage)
             {
                 title.text = "PromptMatrixGame　収録素材の確認";
@@ -305,25 +334,25 @@ namespace PromptMatrixGame
             title.text = "PromptMatrixGame　単独交流";
             loadedPath.text = session.ManifestPath ?? "manifest.jsonのパスを入力して読込してください。";
             notice.text = !session.HasPackage ? "版1は固定反応、版2～4は通常交流に対応します。"
-                : session.IsRuleV2 ? "版4　ルール版2　単独交流・最大5手"
+                : session.IsRuleV2 ? "版4　ルール版2　単独交流・1席営業　最大5手"
                 : session.IsFullInteraction ? (session.Independent ? "版4" : "版3") + "の通常交流　最大3ターン"
                 : session.IsNormalPlay ? "通常交流　最大3ターン" : "検証用　収録セルの固定反応を1回再生";
             if (serviceMode)
             {
                 title.text = "PromptMatrixGame　1席営業";
                 notice.text = session.Independent ? "配席から精算まで自動保存します。" : "1席営業　来客から精算まで";
-                if (service.Phase == ServicePhase.Checkout || service.Phase == ServicePhase.Complete)
+                if (DeskPhase == ServicePhase.Checkout || DeskPhase == ServicePhase.Complete)
                 {
                     RenderFloor();
                     return;
                 }
-                if (service.ReloadRequired)
+                if (DeskReload)
                 {
-                    RowText(choices, serviceLoadError ?? service.SaveError);
+                    RowText(choices, serviceLoadError ?? DeskError);
                     RowButton(choices, "保存済みの営業を読み直す", () => TryLoadService(), true);
                     return;
                 }
-                if (service.Phase != ServicePhase.Serving || viewingStore)
+                if (DeskPhase != ServicePhase.Serving || viewingStore)
                 {
                     RenderFloor();
                     return;
@@ -338,14 +367,16 @@ namespace PromptMatrixGame
                 RenderIndividualExchange();
                 return;
             }
+            if (choosing && session.IsRuleV2) RenderServiceEntry();
             RenderDemoSelection(choosing);
-            if (choosing && session.SupportsService)
+            if (choosing && !session.IsRuleV2 && CanOfferService) RenderServiceEntry();
+            void RenderServiceEntry()
             {
                 RowButton(choices, "1席営業へ", EnterService, true);
                 if (serviceLoadError != null) RowText(choices, serviceLoadError);
             }
             RowText(result, "参加者選択", 24);
-            RowText(result, session.IsRuleV2 ? "参加者と交流を選んで開始してください。1席営業はルール版1で利用できます。" : "参加者と交流を選び、開始を押してください。");
+            RowText(result, session.IsRuleV2 ? "「開始」で単独交流、「1席営業へ」で営業を開始・再開します。" : "参加者と交流を選び、開始を押してください。");
             RowText(result, session.Message);
         }
 
@@ -502,6 +533,6 @@ namespace PromptMatrixGame
             }
             finally { cameraView.targetTexture = previous; RenderTexture.active = active; target.Release(); Destroy(target); Destroy(image); }
         }
-        private void OnDestroy() { CloseHistory(); preview.Dispose(); service?.Session.Dispose(); standalone.Dispose(); if (font != null) Destroy(font); }
+        private void OnDestroy() { CloseHistory(); preview.Dispose(); CloseDesk(); standalone.Dispose(); if (font != null) Destroy(font); }
     }
 }

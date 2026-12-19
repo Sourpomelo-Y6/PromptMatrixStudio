@@ -69,14 +69,14 @@ namespace PromptMatrixGame
 
         private void RenderFloor()
         {
-            bool seating = service.Phase == ServicePhase.Seating;
+            bool seating = DeskPhase == ServicePhase.Seating;
             floorView = Area(transformCanvas, "StoreFloor", 0, 0, 1, 1);
             Fill(floorView, Pine);
             var bar = Area(floorView, "Status", 0, 0, 1, .078f);
             Caption(Area(bar, "Store", .01f, .1f, .17f, .8f), "◆　営業中", 25, Brass, true);
-            Caption(Area(bar, "Seats", .22f, .1f, .18f, .8f), service.SeatOccupied ? "空席　0 / 1" : "空席　1 / 1", 22, Paper);
-            Caption(Area(bar, "Visits", .46f, .1f, .22f, .8f), $"接客完了　{service.CompletedCount} 件", 22, Paper);
-            Caption(Area(bar, "Sales", .72f, .1f, .26f, .8f), $"累計売上　{service.Sales:N0} 円", 24, Paper, true);
+            Caption(Area(bar, "Seats", .22f, .1f, .18f, .8f), DeskOccupied ? "空席　0 / 1" : "空席　1 / 1", 22, Paper);
+            Caption(Area(bar, "Visits", .46f, .1f, .22f, .8f), $"接客完了　{serviceV2?.CompletedCount ?? service.CompletedCount} 件", 22, Paper);
+            Caption(Area(bar, "Sales", .72f, .1f, .26f, .8f), $"累計売上　{(serviceV2?.Sales ?? service.Sales):N0} 円", 24, Paper, true);
             foreach (var x in new[] { .19f, .43f, .7f }) Fill(Area(bar, "Divider", x, .25f, .001f, .5f), Brass);
             Fill(Area(floorView, "Frame", 0, .078f, 1, .813f), Brass);
             var map = Area(floorView, "Map", .003f, .083f, .713f, .803f);
@@ -88,7 +88,7 @@ namespace PromptMatrixGame
                 var picture = seat.gameObject.AddComponent<RawImage>();
                 picture.texture = table;
                 picture.raycastTarget = false;
-                if (i == 0 && service.SeatOccupied)
+                if (i == 0 && DeskOccupied)
                 {
                     RenderOccupiedSeat(seat, picture);
                     continue;
@@ -107,9 +107,10 @@ namespace PromptMatrixGame
             Fill(Area(desk, "Inner", .029f, .018f, .942f, .964f), Paper);
             var nav = Area(floorView, "Navigation", 0, .89f, 1, .11f);
             Sign(Area(nav, "Current", .03f, .18f, .14f, .64f), "店　内", new Color32(238, 215, 155, 255));
-            if (service.Phase == ServicePhase.Checkout || service.Phase == ServicePhase.Complete)
+            if (DeskPhase == ServicePhase.Checkout || DeskPhase == ServicePhase.Complete)
             {
-                RenderCheckoutPanel(desk, nav);
+                if (serviceV2 != null) RenderRule2Checkout(desk, nav);
+                else RenderCheckoutPanel(desk, nav);
                 return;
             }
             if (viewingStore)
@@ -137,7 +138,8 @@ namespace PromptMatrixGame
             bool guests = session.Guests.Length > 0;
             Caption(Area(desk, "Info", .07f, .605f, .86f, .135f),
                 guests ? "お客様を迎えて、担当と\n交流の種類を選びましょう。" : "パッケージに客が登録されていません。", 19, Ink);
-            if (guests) Sign(Area(desk, "Receive", .08f, .80f, .84f, .12f), "次の客を迎える", Pine, () => service.ReceiveCustomer());
+            var revision = serviceV2?.Revision;
+            if (guests) Sign(Area(desk, "Receive", .08f, .80f, .84f, .12f), "次の客を迎える", Pine, () => { if (revision.HasValue) serviceV2.ReceiveCustomer(revision.Value); else service.ReceiveCustomer(); });
 
             Caption(Area(nav, "Save", .19f, .1f, .56f, .8f), session.Independent ?
                 "配席から精算まで自動保存" : "精算・取消時に自動保存", 18, Paper);

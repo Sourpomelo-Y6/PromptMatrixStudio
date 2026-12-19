@@ -38,7 +38,7 @@ namespace PromptMatrixGame
                 Click(loadButton);
                 var buttons = transformCanvas.GetComponentsInChildren<Button>();
                 Click(buttons.Single(b => b.name == "EnterNormalFromPreview"));
-                Require(!session.SupportsService && session.IsRuleV2 && session.AvailableActions.Length == 4, "Rule 2 selection");
+                Require(CanOfferService && !session.SupportsService && session.IsRuleV2 && session.AvailableActions.Length == 4, "Rule 2 selection");
                 Click(transformCanvas.GetComponentsInChildren<Button>().Single(b => b.GetComponentInChildren<Text>()?.text == "開始"));
                 Require(session.RemainingStamina == 8 && session.TurnCount == 0, "Fresh visit");
             }
@@ -203,6 +203,7 @@ namespace PromptMatrixGame
         private static void RecordRule2Visits(string root)
         {
             using var output = File.CreateText(Path.Combine(root, "unity.tsv"));
+            using var scores = File.CreateText(Path.Combine(root, "unity-scores.tsv"));
             foreach (var line in File.ReadLines(Path.Combine(root, "routes.tsv")))
             {
                 var route = line.Split('\t');
@@ -225,7 +226,11 @@ namespace PromptMatrixGame
                         t.SpecialId, t.SpecialCounts, t.AssetActionId, t.AssetVisit, s.Captured, s.Opened));
                     if (!visit.AdvanceResult()) throw new InvalidOperationException("Advance " + line);
                 }
-                if (visit.State != PlayState.Finished) throw new InvalidOperationException("Incomplete " + line);
+                if (visit.State != PlayState.Finished || !visit.Rule2.TryScore(visit.TurnCount, out var score))
+                    throw new InvalidOperationException("Incomplete " + line);
+                scores.WriteLine(string.Join("\t", folder, route[1], score.Turns, score.End, score.Base,
+                    score.Affinity, score.Reactions, score.Intimacy, score.Excitement, score.Burden,
+                    score.Special, score.Ending, score.Raw, score.Total, score.BaseFee, score.Fee));
             }
         }
     }

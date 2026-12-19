@@ -5,6 +5,42 @@ namespace PromptMatrixGame
 {
     public sealed partial class GameScreen
     {
+        private void RenderRule2Checkout(RectTransform desk, RectTransform nav)
+        {
+            var owner = serviceV2;
+            long revision = owner.Revision;
+            bool done = owner.Phase == ServicePhase.Complete;
+            var bill = done ? owner.History[owner.History.Count - 1] : owner.Pending;
+            string heading = bill.Cancelled ? (done ? "取消完了" : "取消確認") : (done ? "精算完了" : "精算待ち");
+            Caption(Area(desk, "Title", .05f, .025f, .9f, .08f), "◇　01 番席　" + heading + "　◇", 25, Pine, true);
+            Fill(Area(desk, "Guests", .065f, .12f, .87f, .135f), new Color32(247, 229, 191, 255));
+            Caption(Area(desk, "Customer", .08f, .124f, .84f, .064f), bill.Customer + " 様　／　担当 " + bill.Employee, 20, Ink, true);
+            Caption(Area(desk, "Interaction", .08f, .19f, .84f, .055f), bill.Interaction, 18, Pine);
+            Caption(Area(desk, "Reason", .06f, .27f, .88f, .062f), $"{DemoSession.EndLabel(bill.End)}　全{bill.Turns}手", 19, Ink, true);
+            Caption(Area(desk, "Details", .05f, .34f, .90f, .175f), bill.Cancelled ?
+                "行動前の取消です。\n売上と完了件数は変わりません。" : ScoreLines(bill.Score), 18, Ink);
+            Fill(Area(desk, "Rule", .08f, .535f, .84f, .003f), Brass);
+            Caption(Area(desk, "Satisfaction", .06f, .55f, .88f, .075f), bill.Cancelled ?
+                "満足度　対象外" : $"満足度　{bill.Satisfaction} 点", 24, Pine, true);
+            Caption(Area(desk, "Basis", .055f, .63f, .89f, .052f), bill.End == NormalPlayEndV2.Manual ?
+                $"基本料金 {bill.BaseFee}円 × {bill.Turns}/5 手分" : bill.Cancelled ? "料金なし" : "基本料金の全額", 17, Ink);
+            Caption(Area(desk, "Fee", .05f, .69f, .90f, .095f), $"今回料金　{bill.Fee:N0} 円", 28, Pine, true);
+            var action = Area(desk, "CheckoutAction", .065f, .81f, .87f, .12f);
+            if (done)
+            {
+                Sign(action, "次の客を迎える", Pine, () => owner.ReceiveCustomer(revision));
+                Sign(Area(nav, "Back", .77f, .18f, .20f, .64f), "単独交流へ戻る", Pine, LeaveService);
+            }
+            else if (owner.ReloadRequired)
+                Sign(action, "保存済みの営業を読み直す", Pine, () => TryLoadService());
+            else Sign(action, bill.Cancelled ? "取消を確定" : "精算する", Pine,
+                () => { if (owner == serviceV2) owner.Settle(bill.Id); });
+            string guide = done ? $"保存済み　累計売上 {owner.Sales:N0} 円　／　空席" :
+                $"確定前 {owner.Sales:N0} 円　→　確定後 {owner.Sales + bill.Fee:N0} 円";
+            Caption(Area(nav, "Guide", .19f, .06f, done ? .56f : .79f, .88f),
+                serviceLoadError ?? DeskError ?? guide, 20, Paper);
+        }
+
         private void RenderCheckoutPanel(RectTransform desk, RectTransform nav)
         {
             var owner = service;

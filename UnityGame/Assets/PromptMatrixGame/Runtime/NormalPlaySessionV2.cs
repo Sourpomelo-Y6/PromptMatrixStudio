@@ -394,6 +394,10 @@ namespace PromptMatrixGame.Rules
             finally { resolving = false; }
         }
 
+        // A quote never changes the active state or consumes a draw.
+        public int? ManualFeeEstimate => resolving || State.End != NormalPlayEndV2.None ? (int?)null :
+            State.Turns == 0 ? 0 : new NormalPlayScoreV2(State.Finish(), History).Fee;
+
         // The host owns result pagination. Pass the count of fully acknowledged turns.
         public bool TryScore(int readTurns, out NormalPlayScoreV2 score)
         {

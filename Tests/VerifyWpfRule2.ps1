@@ -165,7 +165,9 @@ try {
     Save-DemoPreview 'result'
     Invoke-Control $demo.Continue
     Save-DemoPreview 'choice'
+    Confirm-Demo ($demo.Rule2FinishLabel -match '参考料金 80円') 'manual estimate'
     Invoke-Control $demo.Finish
+    Confirm-Demo ($demo.Rule2Prompt -match '参考料金 80円' -and $demo.Rule2Prompt -match '1/5') 'manual fee'
     Invoke-Control $demo.Replay
     foreach ($code in 'D','I') {
         Invoke-Control $demo.PlayAction $ids[$code]
@@ -197,6 +199,7 @@ try {
     Invoke-Control $demo.Replay
     Invoke-Control $demo.Finish
     Confirm-Demo ($demo.Rule2State.End -eq 'Cancelled' -and !$demo.HistoryV2.Count) 'cancel replay'
+    Confirm-Demo ($demo.Rule2Prompt -match '満足度 対象外　参考料金 0円') 'cancelled fee'
     Invoke-Control $demo.ChooseParticipants
     Confirm-Demo ($demo.IsChoosing) 'select again'
     $expander.IsExpanded=$false
@@ -302,6 +305,20 @@ try {
         Confirm-Demo ($demo.IsFinished -and $demo.HistoryV2.Count -eq 5 -and $demo.Rule2State.Captured -and
             $demo.Rule2State.Opened -eq ($seed -ne 1077)) "finished $seed"
         if ($seed -eq 387276917) {
+            Update-Tab
+            $summary=$window.FindName('DemoRule2Summary')
+            Confirm-Demo ($summary.ActualHeight -gt 0 -and $summary.Text -match '満足度 96点　参考料金 700円' -and
+                $summary.Text -match '特殊 \+18') 'visible score and fee'
+            Save-DemoPreview 'score-fee'
+            foreach ($size in '1024x768','1280x720','1400x900','1600x900','1920x1080') {
+                $width,$height=[int[]]($size.Split('x'))
+                Update-Tab
+                $origin=$summary.TranslatePoint([Windows.Point]::new(0,0),$panel)
+                Confirm-Demo ($origin.X -ge 0 -and $origin.Y -ge 0 -and
+                    $origin.X+$summary.ActualWidth -le $width+1 -and $origin.Y+$summary.ActualHeight -le $height+1 -and
+                    $summary.ActualHeight -ge 5*$summary.FontSize -and $summary.Text.Contains('参考料金 700円')) "score bounds $size"
+                Save-DemoPreview "score-$size"
+            }
             $width=1920
             $height=1080
             $expander.IsExpanded=$true

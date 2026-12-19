@@ -1025,7 +1025,7 @@
                                     </DockPanel>
                                     <ItemsControl ItemsSource="{Binding DemoPlay.Gauges}" FontSize="14" ItemTemplate="{StaticResource DemoGaugeRow}" Margin="0,8"/>
                                     <TextBlock Text="{Binding DemoPlay.OpenStatus}" FontSize="15" Foreground="#963253" FontWeight="Bold" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="{Binding DemoPlay.Rule2Prompt}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8"/>
+                                    <TextBlock x:Name="DemoRule2Summary" Text="{Binding DemoPlay.Rule2Prompt}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8"/>
                                     <StackPanel Visibility="{Binding DemoPlay.IsPlaying, Converter={StaticResource DemoVisibility}}">
                                         <ItemsControl ItemsSource="{Binding DemoPlay.Choices}" x:Name="DemoRule2Choices">
                                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -1057,7 +1057,7 @@
                                             </Button.Style>
                                         </Button>
                                         <TextBlock Text="{Binding DemoPlay.CaptureHint}" Foreground="#872345" HorizontalAlignment="Center" Margin="0,2,0,7"/>
-                                        <Button Command="{Binding DemoPlay.Finish}" Content="交流を終了" Background="#FFF7DC" BorderBrush="#B48A39" Padding="6" Margin="3"/>
+                                        <Button Command="{Binding DemoPlay.Finish}" Content="{Binding DemoPlay.Rule2FinishLabel}" Background="#FFF7DC" BorderBrush="#B48A39" Padding="6" Margin="3"/>
                                     </StackPanel>
                                     <StackPanel Visibility="{Binding DemoPlay.IsShowingResult, Converter={StaticResource DemoVisibility}}">
                                         <Border x:Name="DemoRule2Card" CornerRadius="10" BorderThickness="2" MinHeight="178" Padding="10,16">

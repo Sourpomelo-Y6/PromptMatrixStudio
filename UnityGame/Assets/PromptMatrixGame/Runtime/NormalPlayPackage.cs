@@ -26,12 +26,12 @@ namespace PromptMatrixGame
 
         internal static NormalPlaySessionV2 StartV2(Package package, string directory, string employeeId, string customerId,
             string interactionId, uint seed, Action<Texture2D> receiveImage, Action<Variant> receiveVariant,
-            bool enableSpecials = true)
+            bool enableSpecials = true, bool ledgerOnly = false)
         {
             if (RuleVersion(package) != 2) throw new InvalidDataException("版4のルール版2が必要です。");
             var source = new SessionSource(package, directory, employeeId, customerId, interactionId, receiveImage, receiveVariant);
             return new NormalPlaySessionV2(source.Employee.feature_ids, source.Customer.preferred_feature_ids,
-                source.Actions, source.HasCell, source.Load, seed, enableSpecials);
+                source.Actions, source.HasCell, (a, r, n) => source.Load(a, r, n, ledgerOnly), seed, enableSpecials);
         }
 
         private sealed class SessionSource
@@ -67,7 +67,9 @@ namespace PromptMatrixGame
 
             public bool HasCell(string action, string reaction) => Find(action, reaction) != null;
 
-            public NormalPlayAsset Load(string action, string reaction, int visits)
+            public NormalPlayAsset Load(string action, string reaction, int visits) => Load(action, reaction, visits, false);
+
+            public NormalPlayAsset Load(string action, string reaction, int visits, bool ledgerOnly)
             {
                 var scene = Find(action, reaction);
                 var variants = scene == null ? null : PackageSceneText.Resolve(package, scene, Customer);
@@ -79,6 +81,11 @@ namespace PromptMatrixGame
                     var asset = new NormalPlayAsset(variant.id, path, variant.dialogue?.ja, variant.narration?.ja,
                         allowMissingNarration: package.Independent,
                         variant.customer_dialogue?.ja ?? variant.player_dialogue?.ja, variant.pre_dialogue_narration?.ja);
+                    if (ledgerOnly)
+                    {
+                        receiveVariant?.Invoke(variant);
+                        return asset;
+                    }
                     var image = PackageReader.ReadImage(path);
                     if (receiveImage == null) PackageReader.ReleaseImage(image);
                     else receiveImage(image);

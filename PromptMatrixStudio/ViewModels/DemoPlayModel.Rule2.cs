@@ -111,12 +111,24 @@ namespace PromptMatrixStudio.ViewModels
             _ => ""
         };
 
+        public string Rule2FinishLabel => !IsPlaying || sessionV2 == null ? "交流を終了" :
+            TurnCount == 0 ? "交流を終了（0手取消）" :
+            $"交流を終了　参考料金 {sessionV2.ManualFeeEstimate}円（{TurnCount}/5 手分）";
+
         public string Rule2Prompt
         {
             get
             {
                 if (IsChoosing) return "参加者と交流を選んでください。";
-                if (IsFinished) return SessionStatus;
+                if (IsFinished)
+                {
+                    if (!sessionV2.TryScore(TurnCount, out var score)) return SessionStatus + "\n満足度 対象外　参考料金 0円";
+                    return $"{SessionStatus}　全{TurnCount}手\n満足度 {score.Total}点　参考料金 {score.Fee}円\n" +
+                        $"基本 {score.Base}　相性 {score.Affinity:+0;−0;0}　反応 {score.Reactions:+0;−0;0}\n" +
+                        $"親密 {score.Intimacy:+0;−0;0}　高揚 {score.Excitement:+0;−0;0}　負担 {score.Burden:+0;−0;0}\n" +
+                        $"特殊 {score.Special:+0;−0;0}　終了 {score.Ending:+0;−0;0}" +
+                        (score.End == NormalPlayEndV2.Manual ? $"\n基本料金 {score.BaseFee}円 × {score.Turns}/5" : "");
+                }
                 if (IsShowingResult) return "今回の結果";
                 if (Rule2State?.RecoveryOnly == true)
                     return AvailableActions.Any(a => a.Id == NormalPlayRulesV2.Match)
@@ -180,7 +192,7 @@ namespace PromptMatrixStudio.ViewModels
             Gauges = IsRuleV2 ? BuildGauges(Rule2State ?? NormalPlayRulesV2.Start(false),
                 IsShowingResult ? historyV2.LastOrDefault()?.Turn : null) : Array.Empty<DemoGauge>();
             Choices = IsRuleV2 ? NormalPlayRulesV2.Actions.Select(Choice).ToArray() : Array.Empty<DemoChoice>();
-            foreach (var name in new[] { nameof(Rule2State), nameof(Gauges), nameof(Choices), nameof(Rule2Prompt),
+            foreach (var name in new[] { nameof(Rule2State), nameof(Gauges), nameof(Choices), nameof(Rule2Prompt), nameof(Rule2FinishLabel),
                 nameof(LatestResult), nameof(ContinueCaption), nameof(PageLabel), nameof(TurnLabel), nameof(ShowLegacy),
                 nameof(ShowSetup), nameof(OpenStatus), nameof(CaptureHint), nameof(TogetherChance),
                 nameof(Celebration), nameof(ShowGold), nameof(ShowPink), nameof(ResultHeading), nameof(ResultDetail), nameof(ChangeSummary) })

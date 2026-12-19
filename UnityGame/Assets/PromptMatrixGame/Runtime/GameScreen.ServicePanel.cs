@@ -58,14 +58,18 @@ namespace PromptMatrixGame
                     i => session.Select(session.Employee, session.Customer, session.Interactions[i]));
             Caption(Area(desk, "InteractionName", .215f, .72f, .57f, .08f), session.Interaction.name, 22, Ink, true);
 
+            var revision = serviceV2?.Revision;
             var confirm = Area(desk, "Seat", .065f, .835f, .87f, .115f);
-            Sign(confirm, "配席して開始", session.CanStart ? Pine : new Color32(197, 192, 178, 255), () => service.Seat());
+            Sign(confirm, "配席して開始", session.CanStart ? Pine : new Color32(197, 192, 178, 255), () => {
+                if (revision.HasValue) serviceV2.Seat(revision.Value, session.Employee, session.Interaction);
+                else service.Seat();
+            });
             confirm.GetComponent<Button>().interactable = session.CanStart;
             string status = !session.CanStart ? "通常交流に使える素材がありません。担当か交流の種類を変更してください。" :
                 !string.IsNullOrEmpty(session.MissingCells) ? "未収録セル：" + session.MissingCells :
                 $"担当　{session.Employee.name}　／　交流　{session.Interaction.name}";
-            Caption(Area(nav, "Summary", .19f, .08f, .56f, .84f), service.SaveError ?? status, 19, Paper);
-            Sign(Area(nav, "TurnAway", .77f, .18f, .2f, .64f), "見送る", Pine, () => service.TurnAway());
+            Caption(Area(nav, "Summary", .19f, .08f, .56f, .84f), DeskError ?? status, 19, Paper);
+            Sign(Area(nav, "TurnAway", .77f, .18f, .2f, .64f), "見送る", Pine, () => { if (revision.HasValue) serviceV2.TurnAway(revision.Value); else service.TurnAway(); });
         }
 
         private void Pager(RectTransform desk, string name, float y, int index, int count, Action<int> select)

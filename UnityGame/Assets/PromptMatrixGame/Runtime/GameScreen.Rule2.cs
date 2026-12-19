@@ -8,6 +8,18 @@ namespace PromptMatrixGame
 {
     public sealed partial class GameScreen
     {
+        private void Rule2Move(DemoSession play, string action)
+        {
+            if (play != session) return;
+            if (serviceV2 != null) serviceV2.Play(serviceV2.Revision, action);
+            else play.Play(action);
+        }
+
+        private static string ScoreLines(NormalPlayScoreV2 score) =>
+            $"基本 {score.Base}　相性 {score.Affinity:+0;−0;0}　反応 {score.Reactions:+0;−0;0}\n" +
+            $"親密 {score.Intimacy:+0;−0;0}　高揚 {score.Excitement:+0;−0;0}　負担 {score.Burden:+0;−0;0}\n" +
+            $"特殊 {score.Special:+0;−0;0}　終了 {score.Ending:+0;−0;0}";
+
         private void RenderRule2(RectTransform panel)
         {
             var play = session;
@@ -54,8 +66,11 @@ namespace PromptMatrixGame
             Fill(Area(panel, "Divider", .045f, .47f, .91f, .003f), Brass);
             if (play.State == PlayState.Finished)
             {
-                Caption(Area(panel, "Finished", .04f, .54f, .92f, .10f), "交流終了", 31, Pine, true);
-                Caption(Area(panel, "Reason", .04f, .65f, .92f, .10f), $"{play.EndReason}　全{s.Turns}手", 24, Ink);
+                engine.TryScore(play.TurnCount, out var score);
+                Caption(Area(panel, "Reason", .04f, .48f, .92f, .065f), $"{play.EndReason}　全{s.Turns}手", 20, Ink);
+                Caption(Area(panel, "Finished", .02f, .55f, .96f, .08f), score == null ? "満足度 対象外　参考料金 0円" :
+                    $"満足度 {score.Total}点　参考料金 {score.Fee}円", 24, Pine, true);
+                if (score != null) Caption(Area(panel, "Details", .02f, .63f, .96f, .16f), ScoreLines(score), 18, Ink);
                 Sign(Area(panel, "Replay", .065f, .80f, .87f, .14f), "同じ組でもう一度", Pine, () => play.Replay());
                 return;
             }
@@ -80,7 +95,7 @@ namespace PromptMatrixGame
             }
             var capture = Area(panel, "DemoAction:" + idC, .035f, .753f, .93f, .084f);
             Sign(capture, "心をつかむ　消費体力 2", enabled ? new Color32(255, 219, 103, 255)
-                : new Color32(233, 226, 212, 255), () => play.Play(idC));
+                : new Color32(233, 226, 212, 255), () => Rule2Move(play, idC));
             var button = capture.GetComponent<Button>();
             button.interactable = enabled;
             button.transition = Selectable.Transition.None;
@@ -95,7 +110,14 @@ namespace PromptMatrixGame
                 block == ActionBlockV2.Stamina ? "体力があと1必要" :
                 chance ? "同時発動のチャンス" : "使用可能";
             Caption(Area(panel, "CaptureHint", .015f, .84f, .97f, .055f), hint, 19, chance ? rose : Ink, true);
-            Sign(Area(panel, "End", .065f, .905f, .87f, .077f), "交流を終了", Paper, () => play.Finish());
+            var endLabel = serviceV2 == null ? "交流を終了" : s.Turns == 0 ? "取消確認へ　0円" :
+                $"終了確認へ　{s.Turns}/5 手分・{engine.ManualFeeEstimate}円";
+            Sign(Area(panel, "End", .065f, .905f, .87f, .077f), endLabel, Paper, () =>
+            {
+                if (play != session) return;
+                if (serviceV2 != null) serviceV2.Finish(serviceV2.Revision);
+                else play.Finish();
+            });
         }
 
         private static string SpecialLabel(NormalPlayTurnV2 turn) => turn.SpecialId switch
@@ -184,7 +206,7 @@ namespace PromptMatrixGame
             }
             Color cream = new Color32(250, 233, 198, 255);
             Color muted = new Color32(113, 101, 83, 255);
-            Sign(rect, name, enabled ? cream : new Color32(237, 227, 207, 255), () => play.Play(id));
+            Sign(rect, name, enabled ? cream : new Color32(237, 227, 207, 255), () => Rule2Move(play, id));
             var button = rect.GetComponent<Button>();
             button.interactable = enabled;
             button.transition = Selectable.Transition.None;

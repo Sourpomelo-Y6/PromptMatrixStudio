@@ -42,7 +42,7 @@ namespace PromptMatrixGame
             var back = Area(root, "Return", .025f, .919f, .18f, .07f);
             if (serviceMode) Sign(back, "店内へ戻る", Paper, () => viewingStore = true);
             else Sign(back, "参加者を選び直す", Paper, session.ChooseParticipants);
-            var status = !serviceMode ? session.Message : service.SaveError ?? (session.Independent ? "自動保存済み" : "精算・取消時に自動保存");
+            var status = !serviceMode ? session.Message : DeskError ?? (session.Independent ? "自動保存済み" : "精算・取消時に自動保存");
             Caption(Area(root, "Save", .215f, .913f, .565f, .082f), session.IsRuleV2 ? "ルール版2　｜　" + status : status, 18, Paper);
             Sign(Area(root, "History", .795f, .919f, .18f, .07f), "交流履歴", Paper, OpenHistory, refresh: false);
         }
@@ -230,6 +230,7 @@ namespace PromptMatrixGame
                 Sign(next, hasNextPage ? "次へ" : ReadCaption, Pine, () =>
                 {
                     if (hasNextPage) messagePage++;
+                    else if (serviceV2 != null && play == session) serviceV2.ReadResult(serviceV2.Revision);
                     else AdvanceExchange(play, s => s.AdvanceResult());
                 });
                 Caption(Area(panel, "Hint", .79f, .44f, .20f, .36f), "クリックで進む", 17, Pine);

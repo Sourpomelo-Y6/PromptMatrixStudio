@@ -1,6 +1,6 @@
 # 第7-G-4　版2の1席営業
 
-[段階別計画](STAGE_7G_PLAN.md)に沿って、Unityの[SingleSeatServiceV2](../UnityGame/Assets/PromptMatrixGame/Runtime/SingleSeatServiceV2.cs)に1席分の状態と確定明細を実装した。この段階ではメモリ内だけで動作する。版1の営業・保存経路は維持し、版2の通常画面は単独交流のままとする。形式3への保存は7-G-5、営業画面との接続は7-G-6で行う。
+[段階別計画](STAGE_7G_PLAN.md)に沿って、Unityの[SingleSeatServiceV2](../UnityGame/Assets/PromptMatrixGame/Runtime/SingleSeatServiceV2.cs)に1席分の状態と確定明細を実装した。この段階ではメモリ内だけで動作する。版1の営業・保存経路は維持し、版2の通常画面は単独交流のままとする。後続の[7-G-5](STAGE_7G_SAVE.md)で形式3への保存を追加した。[7-G-6](STAGE_7G_SCREEN.md)で営業画面に接続した。
 
 ## 操作と確定地点
 
