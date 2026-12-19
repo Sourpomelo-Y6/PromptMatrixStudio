@@ -188,7 +188,10 @@ namespace PromptMatrixGame.Rules
         private static uint NextSeed(uint seed) => unchecked(1664525u * seed + 1013904223u);
         private static int Draw(uint seed, int range) => (int)(((ulong)seed * (uint)range) >> 32);
 
-        public static NormalPlayTurnV2 Preview(NormalPlayStateV2 s, string action, bool enableSpecials = true)
+        public static NormalPlayTurnV2 Preview(NormalPlayStateV2 s, string action, bool enableSpecials = true) =>
+            PreviewWithLimit(s, action, enableSpecials, TurnLimit);
+
+        internal static NormalPlayTurnV2 PreviewWithLimit(NormalPlayStateV2 s, string action, bool enableSpecials, int limit)
         {
             var block = !enableSpecials && action == Capture ? ActionBlockV2.Unknown : Check(s, action);
             if (block != ActionBlockV2.None) throw new InvalidOperationException(block.ToString());
@@ -196,12 +199,16 @@ namespace PromptMatrixGame.Rules
             uint seed = NextSeed(s.Seed);
             int roll = Draw(seed, weights.Sum());
             var reaction = SelectReaction(weights, roll);
-            var after = Advance(s, action, reaction, seed, enableSpecials, out var openRoll);
+            var after = AdvanceWithLimit(s, action, reaction, seed, enableSpecials, limit, out var openRoll);
             return new NormalPlayTurnV2(s, after, weights, roll, seed, openRoll);
         }
 
         internal static NormalPlayStateV2 Advance(NormalPlayStateV2 s, string action, string reaction, uint seed,
-            bool enableSpecials, out int? openRoll)
+            bool enableSpecials, out int? openRoll) =>
+            AdvanceWithLimit(s, action, reaction, seed, enableSpecials, TurnLimit, out openRoll);
+
+        private static NormalPlayStateV2 AdvanceWithLimit(NormalPlayStateV2 s, string action, string reaction,
+            uint seed, bool enableSpecials, int limit, out int? openRoll)
         {
             int intimacy = s.Intimacy, excitement = s.Excitement, burden = s.Burden;
             switch (action)
@@ -237,7 +244,7 @@ namespace PromptMatrixGame.Rules
                 burden == 100 ? NormalPlayEndV2.Burden :
                 reaction == "refuse" && !recover ? NormalPlayEndV2.Refusal :
                 stamina == 0 ? NormalPlayEndV2.Stamina :
-                turns == TurnLimit ? NormalPlayEndV2.TurnLimit : NormalPlayEndV2.None;
+                turns == limit ? NormalPlayEndV2.TurnLimit : NormalPlayEndV2.None;
             return new NormalPlayStateV2(s.Matches, seed, turns, stamina, Clamp(intimacy), Clamp(excitement),
                 burden, action, s.LastAction, reaction, s.RecoveryUsed || recover, end,
                 s.Captured || action == Capture, s.Opened || openRoll < 50);
@@ -283,7 +290,7 @@ namespace PromptMatrixGame.Rules
             $"終了 {Ending:+0;−0;0}";
 
         public string FeeDetail => $"{FeeRange(Total)}の基本料金 {BaseFee}円" +
-            (End == NormalPlayEndV2.Manual ? $" × {Turns}/{NormalPlayRulesV2.TurnLimit}手分" : "");
+            (End == NormalPlayEndV2.Manual ? $" × {BilledActions}/{limit}手分" : "");
         public int Ending { get; }
         public NormalPlayEndV2 End { get; }
         public int Raw => Base + Affinity + Reactions + Intimacy + Excitement + Burden + Special + Ending;
@@ -291,8 +298,9 @@ namespace PromptMatrixGame.Rules
 
         public int Turns { get; }
         public int BaseFee => FeeBand(Total);
-        // Only voluntary early checkout is prorated. All bands are divisible by five.
-        public int Fee => End == NormalPlayEndV2.Manual ? BaseFee * Turns / NormalPlayRulesV2.TurnLimit : BaseFee;
+        private readonly int limit;
+        public int BilledActions { get; }
+        public int Fee => End == NormalPlayEndV2.Manual ? BaseFee * BilledActions / limit : BaseFee;
 
         public static int FeeBand(int satisfaction)
         {
@@ -310,7 +318,13 @@ namespace PromptMatrixGame.Rules
         };
 
         internal NormalPlayScoreV2(NormalPlayStateV2 state, IReadOnlyList<NormalPlayTurnV2> history)
+            : this(state, history, NormalPlayRulesV2.TurnLimit, state.Turns) { }
+
+        internal NormalPlayScoreV2(NormalPlayStateV2 state, IReadOnlyList<NormalPlayTurnV2> history,
+            int turnLimit, int billedActions)
         {
+            limit = turnLimit;
+            BilledActions = billedActions;
             End = state.End;
             Turns = state.Turns;
             Affinity = state.Matches ? 5 : 0;
@@ -337,7 +351,7 @@ namespace PromptMatrixGame.Rules
                 case NormalPlayEndV2.Refusal: Ending = -12; break;
                 case NormalPlayEndV2.Stamina:
                     Ending = last.SpecialCounts && last.SpecialId == NormalPlayRulesV2.Together ? -2
-                        : state.Turns == NormalPlayRulesV2.TurnLimit ? -3 : -8;
+                        : state.Turns == limit ? -3 : -8;
                     break;
                 case NormalPlayEndV2.TurnLimit: Ending = 0; break;
                 case NormalPlayEndV2.Manual:

@@ -238,7 +238,7 @@ foreach ($seed in 387276917,48,1077) {
     }
 }
 # Synthetic final burdens isolate integer rounding from the five-point action increments.
-$scoreCtor=[NormalPlayScoreV2].GetConstructors('Instance,NonPublic')[0]
+$scoreCtor=[NormalPlayScoreV2].GetConstructors('Instance,NonPublic') | Where-Object { $_.GetParameters().Length -eq 2 }
 $finish=[NormalPlayStateV2].GetMethod('Finish',[Reflection.BindingFlags]'Instance,NonPublic')
 $manual=New-Game 0
 $null=Invoke-Move $manual $direct
