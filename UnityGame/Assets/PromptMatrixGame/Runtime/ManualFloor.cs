@@ -18,6 +18,7 @@ namespace PromptMatrixGame.Rules
         public string Employee { get; internal set; }
         public int? SeatedAt { get; internal set; }
         public string Reservation { get; internal set; }
+        public bool Intervening { get; internal set; }
         public bool Switching { get; internal set; }
         internal NormalPlaySessionV3 Session { get; set; }
         public PlayPhaseV3? Phase => Session?.Phase;
@@ -37,6 +38,7 @@ namespace PromptMatrixGame.Rules
             SeatedAt = next.SeatedAt;
             Session = next.Session;
             Reservation = next.Reservation;
+            Intervening = next.Intervening;
             Switching = next.Switching;
         }
 
@@ -64,7 +66,7 @@ namespace PromptMatrixGame.Rules
         public IReadOnlyList<FloorVisit> Visits { get; private set; }
         public IEnumerable<FloorVisit> Queue => visits.Where(v => v.Status == VisitStatus.Waiting);
         public IEnumerable<FloorVisit> Occupied => visits.Where(v => v.Status == VisitStatus.Seated).OrderBy(v => v.Seat);
-        public int SeatCount { get; }
+        public int SeatCount { get; private set; }
         public int ClosingTime { get; }
         public int Time { get; private set; }
         public bool Closed => Time == ClosingTime;
@@ -72,14 +74,18 @@ namespace PromptMatrixGame.Rules
         public long Revision { get; private set; }
         public int Sales => visits.Sum(v => v.Paid ?? 0);
         public int Completed => visits.Count(v => v.Status == VisitStatus.Completed);
-        public bool CanSeat => !Closed && Queue.Any() && Occupied.All(v => v.Phase == PlayPhaseV3.Ready) &&
+        public bool CanSeat => Mode != ServiceMode.Automatic && HasRoom;
+        private bool HasRoom => !Closed && Queue.Any() && Occupied.All(v => v.Phase == PlayPhaseV3.Ready) &&
             Occupied.Count() < Math.Min(SeatCount, employees.Count);
         public string Error { get; private set; }
 
         public ManualFloor(IEnumerable<string> staff, IEnumerable<string> customers,
             Func<string, string, string, uint, NormalPlaySessionV3> start, uint seed,
-            int seats = 2, int close = 20, int capacity = 2, int patience = 4, int[] schedule = null)
+            int seats = 2, int close = 20, int capacity = 2, int patience = 4, int[] schedule = null,
+            string[] interactions = null, Func<string, string, bool> affinity = null)
         {
+            interactionOrder = interactions?.ToArray() ?? Array.Empty<string>();
+            matches = affinity ?? ((employee, guest) => false);
             employees = new HashSet<string>(staff, StringComparer.Ordinal);
             guests = customers.ToArray();
             arrivals = schedule?.ToArray() ?? new[] { 0, 0, 3, 5, 8, 10, 13, 16 };
@@ -118,9 +124,8 @@ namespace PromptMatrixGame.Rules
             if (storage != null) return Commit(new Command(Operation.Seat, id, seat, employee, initial));
             try
             {
-                // Stable per arrival, independent of the order of manual seat selection.
-                uint random = unchecked(seed + (uint)(v.Number - 1) * 0x9E3779B9u);
-                v.Session = start(employee, v.Guest, initial, random);
+                Assign(v, seat, employee, initial);
+                return Changed();
             }
             catch (Exception e) when (e is IOException || e is InvalidDataException ||
                 e is ArgumentException || e is KeyNotFoundException || e is UnauthorizedAccessException)
@@ -128,18 +133,24 @@ namespace PromptMatrixGame.Rules
                 Error = e.Message;
                 return false;
             }
+        }
+
+        private void Assign(FloorVisit v, int seat, string employee, string initial)
+        {
+            // Stable per arrival, independent of the order of manual seat selection.
+            uint random = unchecked(seed + (uint)(v.Number - 1) * 0x9E3779B9u);
+            v.Session = start(employee, v.Guest, initial, random);
             v.Seat = seat;
             v.SeatedAt = Time;
             v.Employee = employee;
             v.Status = VisitStatus.Seated;
-            return Changed();
         }
 
         // null clears a pending choice. No random draw or asset load until Advance.
         public bool Reserve(long revision, Guid id, string choice, bool switching = false)
         {
             var v = Find(id);
-            if (!Current(revision) || v?.Phase != PlayPhaseV3.Ready) return false;
+            if (!Current(revision) || v?.Phase != PlayPhaseV3.Ready || !Manual(v)) return false;
             if (choice != null && (switching ? v.Session.CheckSwitch(choice) != SwitchBlock.None :
                 v.Session.CheckAction(choice) != ActionBlockV2.None)) return false;
             v.Reservation = choice;
@@ -149,27 +160,38 @@ namespace PromptMatrixGame.Rules
 
         public bool Advance(long revision, bool deferSeating = false)
         {
-            if (!Current(revision) || Finished || (CanSeat && !deferSeating) ||
-                Occupied.Any(v => v.Phase != PlayPhaseV3.Ready || v.Reservation == null)) return false;
-            if (storage != null) return Commit(new Command(Operation.Advance, defer: deferSeating));
-            advancing = true;
+            if (!Current(revision) || !ReadyToAdvance(deferSeating)) return false;
+            bool ok;
+            if (storage != null) ok = Commit(new Command(Operation.Advance, defer: deferSeating));
+            else
+            {
+                var next = Detached();
+                advancing = true;
+                try
+                {
+                    ok = next.Step();
+                    if (ok) Publish(next);
+                    else Error = next.Error;
+                }
+                finally { advancing = false; }
+            }
+            if (!ok || !CanRun) Pause();
+            var request = pendingIntervention;
+            pendingIntervention = null;
+            if (ok && request.HasValue && Find(request.Value)?.Status == VisitStatus.Seated)
+                Intervene(Revision, request.Value);
+            return ok;
+        }
+
+        private bool ReadyToAdvance(bool defer) => !Finished && (!CanSeat || defer) &&
+            Occupied.All(v => v.Phase == PlayPhaseV3.Ready && (!Manual(v) || v.Reservation != null));
+
+        // Only invoked on a detached floor. Failed assignments, draws and payments are discarded together.
+        private bool Step()
+        {
             try
             {
-                var staged = new List<(FloorVisit Visit, NormalPlaySessionV3 Next)>();
-                foreach (var v in Occupied)
-                {
-                    var next = v.Session.ForkReady();
-                    bool ok = v.Switching
-                        ? next.TryChoose(next.Cursor) && next.TrySwitch(next.Cursor, v.Reservation)
-                        : next.TryPlay(next.Cursor, v.Reservation) == ActionBlockV2.None;
-                    if (!ok)
-                    {
-                        Error = $"席{v.Seat}：{next.AssetError ?? "予約を実行できません。"}";
-                        return false;
-                    }
-                    staged.Add((v, next));
-                }
-
+                if (!StepAutomatic()) return false;
                 if (!Closed)
                 {
                     while (visits.Count < arrivals.Length && arrivals[visits.Count] == Time)
@@ -179,11 +201,22 @@ namespace PromptMatrixGame.Rules
                         visits.Add(arrival);
                     }
                 }
-                foreach (var step in staged)
+                foreach (var v in Occupied.ToArray())
                 {
-                    step.Visit.Session = step.Next;
-                    step.Visit.Reservation = null;
-                    step.Visit.Switching = false;
+                    var play = v.Session;
+                    bool ok = v.Switching
+                        ? play.TryChoose(play.Cursor) && play.TrySwitch(play.Cursor, v.Reservation)
+                        : play.TryPlay(play.Cursor, v.Reservation) == ActionBlockV2.None;
+                    if (!ok)
+                    {
+                        Error = $"席{v.Seat}：{play.AssetError ?? "予約を実行できません。"}";
+                        return false;
+                    }
+                    v.Reservation = null;
+                    v.Switching = false;
+                    if (Manual(v)) continue;
+                    if (!play.TryRead(play.Cursor)) throw new InvalidOperationException();
+                    if (play.Phase == PlayPhaseV3.Finished) MarkPaid(v);
                 }
                 if (!Closed)
                 {
@@ -196,7 +229,11 @@ namespace PromptMatrixGame.Rules
                 }
                 return Changed();
             }
-            finally { advancing = false; }
+            catch (Exception e) when (FloorStorage.FileError(e))
+            {
+                Error = e.Message;
+                return false;
+            }
         }
 
         public bool Read(long revision, Guid id)
@@ -209,7 +246,7 @@ namespace PromptMatrixGame.Rules
         public bool ConfirmEnd(long revision, Guid id)
         {
             var v = Find(id);
-            if (!Current(revision) || v?.Phase != PlayPhaseV3.Ready || v.Reservation != null) return false;
+            if (!Current(revision) || v?.Phase != PlayPhaseV3.Ready || !Manual(v) || v.Reservation != null) return false;
             if (storage != null) return Commit(new Command(Operation.End, id));
             var play = v.Session;
             return play.TryConfirmEnd(play.Cursor) && play.TryEnd(play.Cursor) && Changed();
@@ -221,9 +258,15 @@ namespace PromptMatrixGame.Rules
             if (v?.Paid != null) return v;
             if (!Current(revision) || v?.Phase != PlayPhaseV3.Finished) return null;
             if (storage != null) return Commit(new Command(Operation.Settle, id)) ? v : null;
-            v.Status = v.State.End == NormalPlayEndV2.Cancelled ? VisitStatus.Cancelled : VisitStatus.Completed;
+            MarkPaid(v);
             Changed();
             return v;
+        }
+
+        private static void MarkPaid(FloorVisit v)
+        {
+            v.Intervening = false;
+            v.Status = v.State.End == NormalPlayEndV2.Cancelled ? VisitStatus.Cancelled : VisitStatus.Completed;
         }
     }
 }

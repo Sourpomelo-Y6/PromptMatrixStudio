@@ -97,12 +97,6 @@ namespace PromptMatrixGame.Rules
 
         // Stage a whole floor turn without advancing another seat on a failed load.
         // State, history entries and assets are immutable. Only the lists need copying.
-        internal NormalPlaySessionV3 ForkReady()
-        {
-            if (busy || Phase != PlayPhaseV3.Ready) throw new InvalidOperationException();
-            return new NormalPlaySessionV3(this);
-        }
-
         internal NormalPlaySessionV3 ForkForCommit() => new NormalPlaySessionV3(this);
 
         private NormalPlaySessionV3(NormalPlaySessionV3 source)

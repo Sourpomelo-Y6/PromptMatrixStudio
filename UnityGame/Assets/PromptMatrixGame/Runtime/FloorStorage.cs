@@ -15,7 +15,7 @@ namespace PromptMatrixGame.Rules
         public bool ReloadRequired { get; private set; }
         public string RecoveryNotice { get; private set; }
 
-        private enum Operation : byte { Seat, Advance, Read, End, Settle }
+        private enum Operation : byte { Seat, Advance, Read, End, Settle, Mode, TakeOver, Resume }
 
         private sealed class Command
         {
@@ -24,10 +24,12 @@ namespace PromptMatrixGame.Rules
             internal readonly int Seat;
             internal readonly string Employee, Initial;
             internal readonly bool Defer;
+            internal readonly ServiceMode Mode;
             internal Command(Operation kind, Guid id = default, int seat = 0, string employee = "",
-                string initial = "", bool defer = false)
+                string initial = "", bool defer = false, ServiceMode mode = ServiceMode.Manual)
             {
                 Kind = kind;
+                Mode = mode;
                 Id = id;
                 Seat = seat;
                 Employee = employee;
@@ -52,6 +54,8 @@ namespace PromptMatrixGame.Rules
             for (int i = 0; i < visits.Count; i++) visits[i].Publish(next.visits[i]);
             while (visits.Count < next.visits.Count) visits.Add(next.visits[visits.Count]);
             Time = next.Time;
+            Mode = next.Mode;
+            SeatCount = next.SeatCount;
             seed = next.seed;
             Revision = next.Revision;
             Generation = next.Generation;
@@ -64,7 +68,10 @@ namespace PromptMatrixGame.Rules
             switch (c.Kind)
             {
                 case Operation.Seat: return Seat(Revision, c.Id, c.Seat, c.Employee, c.Initial);
-                case Operation.Advance: return Advance(Revision, c.Defer);
+                case Operation.Advance: return ReadyToAdvance(c.Defer) && Step();
+                case Operation.Mode: return ChangeMode(Revision, c.Mode);
+                case Operation.TakeOver: return Intervene(Revision, c.Id);
+                case Operation.Resume: return Intervene(Revision, c.Id, false);
                 case Operation.Read: return Read(Revision, c.Id);
                 case Operation.End: return ConfirmEnd(Revision, c.Id);
                 case Operation.Settle: return Find(c.Id)?.Status == VisitStatus.Seated && Settle(Revision, c.Id) != null;
@@ -82,10 +89,11 @@ namespace PromptMatrixGame.Rules
                 using var w = new BinaryWriter(stream, Encoding.UTF8, true);
                 w.Write(journal);
                 w.Write((byte)c.Kind);
-                if (c.Kind == Operation.Advance)
+                if (c.Kind == Operation.Mode) w.Write((byte)c.Mode);
+                else if (c.Kind == Operation.Advance)
                 {
                     w.Write(c.Defer);
-                    foreach (var v in Occupied)
+                    foreach (var v in Occupied.Where(Manual))
                     {
                         w.Write(v.Switching);
                         w.Write(v.Reservation);
@@ -179,6 +187,13 @@ namespace PromptMatrixGame.Rules
             }
             w.Write(Completed);
             w.Write(Sales);
+            // Old manual-only format 5 records keep their exact byte representation.
+            if (Mode != ServiceMode.Manual)
+            {
+                w.Write((byte)Mode);
+                w.Write(1); // automatic policy version
+                foreach (var v in Occupied) w.Write(v.Intervening);
+            }
             return stream.ToArray();
         }
 
@@ -193,10 +208,11 @@ namespace PromptMatrixGame.Rules
         {
             var kind = (Operation)r.ReadByte();
             Command c;
-            if (kind == Operation.Advance)
+            if (kind == Operation.Mode) c = new Command(kind, mode: (ServiceMode)r.ReadByte());
+            else if (kind == Operation.Advance)
             {
                 c = new Command(kind, defer: r.ReadBoolean());
-                foreach (var v in Occupied)
+                foreach (var v in Occupied.Where(Manual))
                 {
                     bool switching = r.ReadBoolean();
                     Require(Reserve(Revision, v.Id, r.ReadString(), switching));
@@ -218,7 +234,7 @@ namespace PromptMatrixGame.Rules
             }
         }
 
-        internal void Attach(FloorStorage store)
+        internal void Attach(FloorStorage store, bool restoreSeats = false)
         {
             if (storage != null || Revision != 0) throw new InvalidOperationException();
             var bytes = store.Load();
@@ -232,6 +248,12 @@ namespace PromptMatrixGame.Rules
                 int length = r.ReadInt32();
                 Require(length > 0 && length <= bytes.Length && next.Generation > 0 && next.Generation <= length);
                 next.journal = r.ReadBytes(length);
+                if (restoreSeats)
+                {
+                    int seats = r.ReadInt32();
+                    Require(seats >= 1 && seats <= 4);
+                    next.SeatCount = seats;
+                }
                 using var log = new BinaryReader(new MemoryStream(next.journal));
                 for (int i = 0; i < next.Generation; i++) next.Replay(log);
                 Require(log.BaseStream.Position == length && bytes.SequenceEqual(next.Encode(store.Fingerprint)));

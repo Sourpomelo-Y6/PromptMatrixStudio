@@ -28,6 +28,28 @@ foreach($n in 1..4){
     }
     $hashes[$file]=(Get-FileHash "$root/$file").Hash
 }
+# Optional previous build fixture. Keep the original three files unchanged.
+$prior="$results/8D-ec920c92d570471394ac0caca7cbbd58"
+if(Test-Path -LiteralPath $prior){
+    New-Item -ItemType Directory "$root/prior" | Out-Null
+    Get-ChildItem -LiteralPath $prior -Filter '*.floor5*' -File | Copy-Item -Destination "$root/prior"
+}
+# Extend the copied package only. Share the same small mock images across four employees.
+Copy-Item -LiteralPath "$root/4" -Destination "$root/multi" -Recurse
+$path="$root/multi/manifest.json"
+$json=Get-Content $path -Raw
+$data=$json | ConvertFrom-Json
+foreach($i in 2..4){
+    $extra=$json.Replace('"staff"',('"staff'+$i+'"')) | ConvertFrom-Json
+    $employee=$extra.characters | Where-Object character_type -eq employee
+    $employee.name="Staff $i"
+    $data.characters+=@($employee)
+    $data.scope.cells+=$extra.scope.cells
+    $data.scenes+=$extra.scenes
+    $data.narrations+=$extra.narrations
+    $data.switch_outs+=$extra.switch_outs
+}
+$data | ConvertTo-Json -Depth 32 | Set-Content $path -Encoding utf8NoBOM
 $env:PROMPT_MATRIX_FLOOR_RUN=$id
 try {
     $p=Start-Process -FilePath $UnityPath -WindowStyle Hidden -PassThru -ArgumentList @(

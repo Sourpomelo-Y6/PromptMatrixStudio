@@ -143,17 +143,25 @@ namespace PromptMatrixGame
         internal bool SupportsService => !UsesGauges && (package?.schema_version == 2 || Independent) && IsNormalPlay;
         internal Character[] Guests => Independent ? Customers.Where(c => c.partner_role == "customer").ToArray() : Customers;
 
-        internal ManualFloor OpenManualFloor(uint seed, string saveRoot = null)
+        internal ManualFloor OpenManualFloor(uint seed, string saveRoot = null, int seats = 2,
+            ServiceMode mode = ServiceMode.SemiAutomatic)
         {
             if (!Independent || !IsNormalPlay || !IsRuleV3)
                 throw new InvalidOperationException("ルール版3の通常交流が必要です。");
             var data = package;
             var root = directory;
-            var floor = new ManualFloor(Employees.Select(e => e.character_id), Guests.Select(g => g.character_id),
+            var staff = Employees.ToDictionary(e => e.character_id);
+            var guests = Guests;
+            var preferences = guests.ToDictionary(g => g.character_id, g => g.preferred_feature_ids);
+            var floor = new ManualFloor(staff.Keys, guests.Select(g => g.character_id),
                 (employee, guest, initial, random) => NormalPlayPackage.StartV3(data, root, employee,
-                    guest, initial, random, null, null, false), seed);
+                    guest, initial, random, null, null, false), seed, seats,
+                interactions: Interactions.Select(i => i.interaction_type_id).ToArray(),
+                affinity: (employee, guest) => staff[employee].feature_ids.Intersect(preferences[guest]).Any());
             if (saveRoot != null)
-                floor.Attach(new FloorStorage(PackageReader.Resolve(saveRoot), ManifestFingerprint));
+                floor.Attach(new FloorStorage(PackageReader.Resolve(saveRoot), ManifestFingerprint), restoreSeats: true);
+            if (floor.Generation == 0 && mode != ServiceMode.Manual && !floor.ChangeMode(floor.Revision, mode))
+                throw new InvalidDataException(floor.Error ?? "営業モードを設定できません。");
             return floor;
         }
 
