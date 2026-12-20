@@ -10,6 +10,109 @@ namespace PromptMatrixGame
 {
     public sealed partial class GameScreen
     {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        // Each scenario gets its own copy. The live checkout and source fixture remain untouched.
+        private void VerifyReplacement(Action<bool, string> check, Action<string> click)
+        {
+            var live = serviceV2;
+            var original = File.ReadAllBytes(live.VerificationStore.SavePath);
+            int generation = session.IsRuleV3 ? 10 : 19;
+            int sales = session.IsRuleV3 ? 0 : 700;
+            var id = live.Pending.Id;
+            check(live.Generation == generation && live.Sales == sales && live.Pending.Fee == 80, "Pending checkpoint");
+            const int remove = unchecked((int)0x80070497);
+            const int sharing = unchecked((int)0x80070020);
+            const int other = unchecked((int)0x80070498);
+
+            foreach (var scenario in new[] { "persistent", "other", "original", "temp", "missing", "mixed", "sharing" })
+            {
+                var root = Path.Combine(serviceSaveRoot, "probe", scenario);
+                var path = new ServiceSaveStoreV2(standalone, root).SavePath;
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                File.WriteAllBytes(path, original);
+                using var desk = new SingleSeatServiceV2(standalone, root);
+                var store = desk.VerificationStore;
+                int calls = 0;
+                string staged = null;
+                var changed = (byte[])original.Clone();
+                changed[0] ^= 1;
+                store.BeforeReplaceForTest = (temp, attempt) =>
+                {
+                    if (attempt == 0) staged = temp;
+                    if (staged != temp || calls++ != attempt) throw new InvalidOperationException("Unexpected replace sequence");
+                    if (scenario == "sharing" || (scenario == "mixed" && attempt == 3)) return;
+                    if (attempt == 0 || scenario == "persistent" || scenario == "mixed")
+                        throw new IOException("Injected replace failure", scenario == "other" ? other :
+                            scenario == "mixed" && attempt == 1 ? sharing : remove);
+                };
+                FileStream reader = null;
+                try
+                {
+                    if (scenario == "sharing")
+                        reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                    store.OnReplaceRetry = n =>
+                    {
+                        reader?.Dispose();
+                        if (scenario == "original") File.WriteAllBytes(path, changed);
+                        if (scenario == "missing") File.Delete(staged);
+                        if (scenario == "temp")
+                        {
+                            var data = File.ReadAllBytes(staged);
+                            data[0] ^= 1;
+                            File.WriteAllBytes(staged, data);
+                        }
+                    };
+                    var receipt = desk.Settle(id);
+                    check(!File.Exists(staged), scenario + " no staging residue");
+                    if (scenario == "mixed" || scenario == "sharing")
+                    {
+                        check(receipt?.Id == id && desk.Sales == sales + 80 && desk.Generation == generation + 1 &&
+                            calls == (scenario == "mixed" ? 4 : 2), scenario + " retry success");
+                        check(desk.Settle(id) == receipt && desk.Generation == generation + 1, scenario + " stale post");
+                    }
+                    else
+                    {
+                        check(receipt == null && desk.Pending?.Id == id && desk.Sales == sales &&
+                            desk.Generation == generation && desk.SaveError != null &&
+                            calls == (scenario == "persistent" ? 4 : 1), scenario + " rollback");
+                        check(desk.ReloadRequired == (scenario == "original") &&
+                            File.ReadAllBytes(path).SequenceEqual(scenario == "original" ? changed : original),
+                            scenario + " preserve checkpoint");
+                    }
+                }
+                finally { reader?.Dispose(); }
+            }
+
+            check(original.SequenceEqual(File.ReadAllBytes(live.VerificationStore.SavePath)), "Live checkpoint intact");
+            var button = floorView.Find("Desk/CheckoutAction").GetComponent<Button>();
+            try
+            {
+                live.VerificationStore.BeforeReplaceForTest = (_, attempt) =>
+                    throw new IOException("Injected persistent failure", remove);
+                click("精算する");
+                check(live.Generation == generation && live.Pending?.Id == id && live.Sales == sales &&
+                    original.SequenceEqual(File.ReadAllBytes(live.VerificationStore.SavePath)), "Unpaid after retry limit");
+                Capture(Path.Combine(serviceSaveRoot, "unpaid.png"), Screen.width, Screen.height);
+                var retry = floorView.Find("Desk/CheckoutAction").GetComponent<Button>();
+                live.VerificationStore.BeforeReplaceForTest = (_, attempt) =>
+                {
+                    if (attempt == 0) throw new IOException("Injected transient failure", remove);
+                };
+                click("精算を再試行");
+                button.onClick.Invoke();
+                retry.onClick.Invoke();
+                check(live.Generation == generation + 1 && live.Sales == sales + 80 &&
+                    live.History.Last().Id == id && !live.SeatOccupied, "Recovered once");
+                Capture(Path.Combine(serviceSaveRoot, "paid.png"), Screen.width, Screen.height);
+            }
+            finally { live.VerificationStore.BeforeReplaceForTest = null; }
+            using var restored = new SingleSeatServiceV2(standalone, serviceSaveRoot);
+            check(restored.Generation == generation + 1 && restored.Sales == sales + 80 &&
+                restored.History.Count(r => r.Id == id) == 1 && restored.Settle(id) == restored.History.Last(),
+                "Reload exactly one receipt");
+        }
+#endif
+
         private void VerifySwitching(string stage, Action<bool,string> check, Action<string> click)
         {
             void Shot(string name) => Capture(Path.Combine(serviceSaveRoot, name + ".png"), Screen.width, Screen.height);
@@ -116,6 +219,11 @@ namespace PromptMatrixGame
             FileStream Block() => new FileStream(store.LockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             switch (stage)
             {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                case "i5-replace":
+                    VerifyReplacement(check, click);
+                    break;
+#endif
                 case "i5-before":
                     click("次の客を迎える");
                     click("配席して開始");
@@ -510,6 +618,11 @@ namespace PromptMatrixGame
                     check(owner.Pending.Cancelled && DeskText("Satisfaction").Contains("対象外"), "Cancel pending");
                     Shot("08-cancel");
                     break;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                case "g6-replace":
+                    VerifyReplacement(check, click);
+                    break;
+#endif
                 case "g6-i6-retry":
                     check(owner.Generation == 19 && owner.Pending?.Fee == 80 && owner.Sales == 700 &&
                         owner.History.Count == 2, "Manual pending after restart");

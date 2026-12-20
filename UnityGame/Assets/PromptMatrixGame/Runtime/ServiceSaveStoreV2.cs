@@ -243,20 +243,63 @@ namespace PromptMatrixGame
         internal Action<int> OnReplaceRetry;
         internal const int MaxReplaceRetries = 3;
 
-        private void ReplaceSave(string temp)
+        private const int SharingViolation = unchecked((int)0x80070020);
+        private const int UnableToRemoveReplaced = unchecked((int)0x80070497);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        internal Action<string, int> BeforeReplaceForTest;
+#endif
+
+        private void ReplaceSave(string temp, byte[] expected, bool settle)
         {
-            // Keep the same gate and flushed file throughout. Never repeat the settlement.
+            // Keep the gate, the original checkpoint and the flushed bytes across retries.
+            // Only retry the file operation. Never run the service transaction twice.
+            void Log(string result, int retries, int code, int delay = 0) =>
+                Debug.Log($"ServiceReplace format={(format4 ? 4 : 3)} operation={(settle ? "settle" : "save")} " +
+                    $"generation={Generation} target={Generation + 1} retries={retries} " +
+                    $"hresult=0x{code:X8} delayMs={delay} result={result}");
+
+            int lastError = 0;
             for (int attempt = 0; ; attempt++)
             {
-                try { File.Replace(temp, SavePath, null); return; }
-                catch (IOException ex) when (ex.HResult == unchecked((int)0x80070020) && attempt < MaxReplaceRetries)
+                try
                 {
-                    OnReplaceRetry?.Invoke(attempt + 1);
-                    System.Threading.Thread.Sleep(10 << attempt);
-                    var current = Read();
-                    if (current == null || !current.SequenceEqual(loaded))
-                        throw new ServiceSaveConflictException();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                    BeforeReplaceForTest?.Invoke(temp, attempt);
+#endif
+                    File.Replace(temp, SavePath, null);
                 }
+                catch (Exception ex) when (PackageReader.IsDataError(ex))
+                {
+                    lastError = ex.HResult;
+                    if (!(ex is IOException) || attempt >= MaxReplaceRetries ||
+                        (lastError != SharingViolation && lastError != UnableToRemoveReplaced))
+                    {
+                        Log("failed", attempt, lastError);
+                        throw;
+                    }
+                    int delay = 10 << attempt;
+                    Log("retry", attempt, lastError, delay);
+                    OnReplaceRetry?.Invoke(attempt + 1);
+                    System.Threading.Thread.Sleep(delay);
+                    string stage = "original";
+                    try
+                    {
+                        var current = Read();
+                        if (current == null || !current.SequenceEqual(loaded))
+                            throw new ServiceSaveConflictException();
+                        stage = "temp";
+                        if (!File.ReadAllBytes(temp).SequenceEqual(expected))
+                            throw new InvalidDataException("一時保存の内容が変わったため置換を中止しました。");
+                    }
+                    catch (Exception invalid) when (PackageReader.IsDataError(invalid))
+                    {
+                        Log("aborted-" + stage, attempt, invalid.HResult);
+                        throw;
+                    }
+                    continue;
+                }
+                if (attempt != 0 || settle) Log("success", attempt, lastError);
+                return;
             }
         }
 
@@ -291,7 +334,7 @@ namespace PromptMatrixGame
                     stream.Flush(true);
                 }
                 if (current == null) File.Move(temp, SavePath);
-                else ReplaceSave(temp);
+                else ReplaceSave(temp, bytes, settle);
                 loaded = bytes;
                 saved = file;
             }
