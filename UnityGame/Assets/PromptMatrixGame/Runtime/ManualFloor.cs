@@ -9,7 +9,7 @@ namespace PromptMatrixGame.Rules
 
     internal sealed class FloorVisit
     {
-        public Guid Id { get; } = Guid.NewGuid();
+        public Guid Id { get; internal set; } = Guid.NewGuid();
         public int Number { get; }
         public string Guest { get; }
         public int Arrival { get; }
@@ -27,6 +27,19 @@ namespace PromptMatrixGame.Rules
         public int? Paid => Status == VisitStatus.Completed || Status == VisitStatus.Cancelled
             ? Session.Fee : null;
 
+        internal FloorVisit Copy() => (FloorVisit)MemberwiseClone();
+
+        internal void Publish(FloorVisit next)
+        {
+            Status = next.Status;
+            Seat = next.Seat;
+            Employee = next.Employee;
+            SeatedAt = next.SeatedAt;
+            Session = next.Session;
+            Reservation = next.Reservation;
+            Switching = next.Switching;
+        }
+
         internal FloorVisit(int number, string guest, int arrival)
         {
             Number = number;
@@ -37,18 +50,18 @@ namespace PromptMatrixGame.Rules
 
     // One operation at a time on the game thread. Seat numbers are 1-based.
     // Visits remain in arrival order after departure and double as the receipt ledger.
-    internal sealed class ManualFloor
+    internal sealed partial class ManualFloor
     {
-        private readonly List<FloorVisit> visits = new List<FloorVisit>();
+        private List<FloorVisit> visits = new List<FloorVisit>();
         private readonly HashSet<string> employees;
         private readonly string[] guests;
         private readonly int[] arrivals;
         private readonly int capacity, patience;
-        private readonly uint seed;
+        private uint seed;
         private readonly Func<string, string, string, uint, NormalPlaySessionV3> start;
         private bool advancing;
 
-        public IReadOnlyList<FloorVisit> Visits { get; }
+        public IReadOnlyList<FloorVisit> Visits { get; private set; }
         public IEnumerable<FloorVisit> Queue => visits.Where(v => v.Status == VisitStatus.Waiting);
         public IEnumerable<FloorVisit> Occupied => visits.Where(v => v.Status == VisitStatus.Seated).OrderBy(v => v.Seat);
         public int SeatCount { get; }
@@ -87,7 +100,7 @@ namespace PromptMatrixGame.Rules
         public int Remaining(FloorVisit visit) => visit.Status == VisitStatus.Waiting
             ? patience - (Time - visit.Arrival) : 0;
 
-        private bool Current(long revision) => !advancing && revision == Revision;
+        private bool Current(long revision) => !advancing && !ReloadRequired && revision == Revision;
         private FloorVisit Find(Guid id) => visits.FirstOrDefault(v => v.Id == id);
         private bool Changed()
         {
@@ -102,6 +115,7 @@ namespace PromptMatrixGame.Rules
             if (!Current(revision) || !CanSeat || v?.Status != VisitStatus.Waiting ||
                 seat < 1 || seat > SeatCount || !employees.Contains(employee) || string.IsNullOrWhiteSpace(initial) ||
                 Occupied.Any(x => x.Seat == seat || x.Employee == employee)) return false;
+            if (storage != null) return Commit(new Command(Operation.Seat, id, seat, employee, initial));
             try
             {
                 // Stable per arrival, independent of the order of manual seat selection.
@@ -137,6 +151,7 @@ namespace PromptMatrixGame.Rules
         {
             if (!Current(revision) || Finished || (CanSeat && !deferSeating) ||
                 Occupied.Any(v => v.Phase != PlayPhaseV3.Ready || v.Reservation == null)) return false;
+            if (storage != null) return Commit(new Command(Operation.Advance, defer: deferSeating));
             advancing = true;
             try
             {
@@ -186,6 +201,7 @@ namespace PromptMatrixGame.Rules
 
         public bool Read(long revision, Guid id)
         {
+            if (storage != null) return Current(revision) && Commit(new Command(Operation.Read, id));
             var play = Find(id)?.Session;
             return Current(revision) && play != null && play.TryRead(play.Cursor) && Changed();
         }
@@ -194,6 +210,7 @@ namespace PromptMatrixGame.Rules
         {
             var v = Find(id);
             if (!Current(revision) || v?.Phase != PlayPhaseV3.Ready || v.Reservation != null) return false;
+            if (storage != null) return Commit(new Command(Operation.End, id));
             var play = v.Session;
             return play.TryConfirmEnd(play.Cursor) && play.TryEnd(play.Cursor) && Changed();
         }
@@ -203,6 +220,7 @@ namespace PromptMatrixGame.Rules
             var v = Find(id);
             if (v?.Paid != null) return v;
             if (!Current(revision) || v?.Phase != PlayPhaseV3.Finished) return null;
+            if (storage != null) return Commit(new Command(Operation.Settle, id)) ? v : null;
             v.Status = v.State.End == NormalPlayEndV2.Cancelled ? VisitStatus.Cancelled : VisitStatus.Completed;
             Changed();
             return v;

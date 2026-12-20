@@ -103,6 +103,8 @@ namespace PromptMatrixGame.Rules
             return new NormalPlaySessionV3(this);
         }
 
+        internal NormalPlaySessionV3 ForkForCommit() => new NormalPlaySessionV3(this);
+
         private NormalPlaySessionV3(NormalPlaySessionV3 source)
         {
             hasCell = source.hasCell;
@@ -110,6 +112,8 @@ namespace PromptMatrixGame.Rules
             Interactions = source.Interactions;
             TurnLimit = source.TurnLimit;
             InitialStamina = source.InitialStamina;
+            Phase = source.Phase;
+            Score = source.Score;
             State = source.State;
             Cursor = new PlayCursor(source.InteractionId, State.Turns, source.Cursor.Revision);
             entries.AddRange(source.entries);

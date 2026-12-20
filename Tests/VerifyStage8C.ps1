@@ -2,5 +2,5 @@
 $ErrorActionPreference = 'Stop'
 $runtime = Join-Path (Split-Path $PSScriptRoot -Parent) 'UnityGame/Assets/PromptMatrixGame/Runtime'
 Add-Type -Path "$runtime/NormalPlaySession.cs","$runtime/NormalPlaySessionV2.cs",
-    "$runtime/NormalPlaySessionV3.cs","$runtime/ManualFloor.cs","$PSScriptRoot/ManualFloorChecks.cs"
+    "$runtime/NormalPlaySessionV3.cs","$runtime/ManualFloor.cs","$runtime/FloorStorage.cs","$PSScriptRoot/ManualFloorChecks.cs"
 [ManualFloorChecks]::Run()

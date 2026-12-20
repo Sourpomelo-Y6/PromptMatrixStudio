@@ -143,15 +143,18 @@ namespace PromptMatrixGame
         internal bool SupportsService => !UsesGauges && (package?.schema_version == 2 || Independent) && IsNormalPlay;
         internal Character[] Guests => Independent ? Customers.Where(c => c.partner_role == "customer").ToArray() : Customers;
 
-        internal ManualFloor OpenManualFloor(uint seed)
+        internal ManualFloor OpenManualFloor(uint seed, string saveRoot = null)
         {
             if (!Independent || !IsNormalPlay || !IsRuleV3)
                 throw new InvalidOperationException("ルール版3の通常交流が必要です。");
             var data = package;
             var root = directory;
-            return new ManualFloor(Employees.Select(e => e.character_id), Guests.Select(g => g.character_id),
+            var floor = new ManualFloor(Employees.Select(e => e.character_id), Guests.Select(g => g.character_id),
                 (employee, guest, initial, random) => NormalPlayPackage.StartV3(data, root, employee,
                     guest, initial, random, null, null, false), seed);
+            if (saveRoot != null)
+                floor.Attach(new FloorStorage(PackageReader.Resolve(saveRoot), ManifestFingerprint));
+            return floor;
         }
 
         internal DemoSession NewSelection(uint? seed = null, bool ledgerReplay = false)

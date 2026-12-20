@@ -1,0 +1,423 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+
+namespace PromptMatrixGame.Rules
+{
+    internal sealed partial class ManualFloor
+    {
+        private FloorStorage storage;
+        private byte[] journal = Array.Empty<byte>();
+        public int Generation { get; private set; }
+        public bool ReloadRequired { get; private set; }
+        public string RecoveryNotice { get; private set; }
+
+        private enum Operation : byte { Seat, Advance, Read, End, Settle }
+
+        private sealed class Command
+        {
+            internal readonly Operation Kind;
+            internal readonly Guid Id;
+            internal readonly int Seat;
+            internal readonly string Employee, Initial;
+            internal readonly bool Defer;
+            internal Command(Operation kind, Guid id = default, int seat = 0, string employee = "",
+                string initial = "", bool defer = false)
+            {
+                Kind = kind;
+                Id = id;
+                Seat = seat;
+                Employee = employee;
+                Initial = initial;
+                Defer = defer;
+            }
+        }
+
+        // Execute against a detached floor. Existing UI references change only after the durable commit.
+        private ManualFloor Detached()
+        {
+            var copy = (ManualFloor)MemberwiseClone();
+            copy.storage = null;
+            copy.visits = visits.Select(v => v.Copy()).ToList();
+            copy.Visits = copy.visits.AsReadOnly();
+            foreach (var v in copy.Occupied) v.Session = v.Session.ForkForCommit();
+            return copy;
+        }
+
+        private void Publish(ManualFloor next)
+        {
+            for (int i = 0; i < visits.Count; i++) visits[i].Publish(next.visits[i]);
+            while (visits.Count < next.visits.Count) visits.Add(next.visits[visits.Count]);
+            Time = next.Time;
+            seed = next.seed;
+            Revision = next.Revision;
+            Generation = next.Generation;
+            journal = next.journal;
+            Error = null;
+        }
+
+        private bool Apply(Command c)
+        {
+            switch (c.Kind)
+            {
+                case Operation.Seat: return Seat(Revision, c.Id, c.Seat, c.Employee, c.Initial);
+                case Operation.Advance: return Advance(Revision, c.Defer);
+                case Operation.Read: return Read(Revision, c.Id);
+                case Operation.End: return ConfirmEnd(Revision, c.Id);
+                case Operation.Settle: return Find(c.Id)?.Status == VisitStatus.Seated && Settle(Revision, c.Id) != null;
+                default: throw new InvalidDataException("未知の店舗操作です。");
+            }
+        }
+
+        private bool Commit(Command c)
+        {
+            var next = Detached();
+            advancing = true;
+            try
+            {
+                using var stream = new MemoryStream();
+                using var w = new BinaryWriter(stream, Encoding.UTF8, true);
+                w.Write(journal);
+                w.Write((byte)c.Kind);
+                if (c.Kind == Operation.Advance)
+                {
+                    w.Write(c.Defer);
+                    foreach (var v in Occupied)
+                    {
+                        w.Write(v.Switching);
+                        w.Write(v.Reservation);
+                    }
+                }
+                else
+                {
+                    w.Write(c.Id.ToByteArray());
+                    if (c.Kind == Operation.Seat)
+                    {
+                        w.Write(c.Seat);
+                        w.Write(c.Employee);
+                        w.Write(c.Initial);
+                    }
+                }
+                if (!next.Apply(c)) { Error = next.Error; return false; }
+                for (int i = visits.Count; i < next.visits.Count; i++)
+                    w.Write(next.visits[i].Id.ToByteArray());
+                next.Generation++;
+                next.journal = stream.ToArray();
+                storage.Write(next.Encode(storage.Fingerprint));
+                Publish(next);
+                RecoveryNotice = storage.Notice;
+                return true;
+            }
+            catch (Exception e) when (FloorStorage.FileError(e))
+            {
+                Error = e.Message;
+                ReloadRequired = storage.Uncertain;
+                return false;
+            }
+            finally { advancing = false; }
+        }
+
+        private static void Require(bool valid)
+        {
+            if (!valid) throw new InvalidDataException("店舗の保存内容または再現結果が一致しません。");
+        }
+
+        // A journal derives the queue, occupancy and receipts by running the real rules.
+        // The independently recorded outcome below must match byte for byte on load.
+        private byte[] Encode(string fingerprint)
+        {
+            using var stream = new MemoryStream();
+            using var w = new BinaryWriter(stream);
+            w.Write(5);
+            w.Write(3);
+            w.Write(fingerprint);
+            w.Write(seed);
+            w.Write(Generation);
+            w.Write(journal.Length);
+            w.Write(journal);
+            w.Write(SeatCount);
+            w.Write(ClosingTime);
+            w.Write(capacity);
+            w.Write(patience);
+            w.Write(arrivals.Length);
+            foreach (int t in arrivals) w.Write(t);
+            w.Write(Time);
+            w.Write(visits.Count);
+            foreach (var v in visits)
+            {
+                w.Write(v.Id.ToByteArray());
+                w.Write(v.Guest);
+                w.Write(v.Arrival);
+                w.Write((int)v.Status);
+                w.Write(v.Seat);
+                if (v.Session == null) continue;
+                w.Write(v.Employee);
+                w.Write(v.SeatedAt.Value);
+                w.Write((int)v.Phase.Value);
+                w.Write(v.Session.InteractionId);
+                w.Write(v.State.Matches);
+                w.Write(v.State.Turns);
+                w.Write(v.State.Stamina);
+                w.Write(v.State.Seed);
+                w.Write(v.State.Intimacy);
+                w.Write(v.State.Excitement);
+                w.Write(v.State.Burden);
+                w.Write((int)v.State.End);
+                foreach (var entry in v.History)
+                {
+                    w.Write(entry.To);
+                    w.Write(entry.Action?.ReactionId ?? "");
+                    w.Write(entry.Action?.Asset.CandidateId ?? "");
+                    w.Write(entry.Action?.Roll ?? -1);
+                }
+                w.Write(v.Score?.Total ?? -1);
+                w.Write(v.Session.Fee ?? -1);
+                w.Write(v.Paid ?? -1);
+            }
+            w.Write(Completed);
+            w.Write(Sales);
+            return stream.ToArray();
+        }
+
+        private static Guid ReadId(BinaryReader r)
+        {
+            byte[] bytes = r.ReadBytes(16);
+            Require(bytes.Length == 16);
+            return new Guid(bytes);
+        }
+
+        private void Replay(BinaryReader r)
+        {
+            var kind = (Operation)r.ReadByte();
+            Command c;
+            if (kind == Operation.Advance)
+            {
+                c = new Command(kind, defer: r.ReadBoolean());
+                foreach (var v in Occupied)
+                {
+                    bool switching = r.ReadBoolean();
+                    Require(Reserve(Revision, v.Id, r.ReadString(), switching));
+                }
+            }
+            else
+            {
+                var id = ReadId(r);
+                c = kind == Operation.Seat ? new Command(kind, id, r.ReadInt32(), r.ReadString(), r.ReadString())
+                    : new Command(kind, id);
+            }
+            int count = visits.Count;
+            if (!Apply(c)) throw new InvalidDataException(Error ?? "店舗操作の再現に失敗しました。");
+            for (int i = count; i < visits.Count; i++)
+            {
+                Guid id = ReadId(r);
+                Require(id != Guid.Empty && visits.Take(i).All(v => v.Id != id));
+                visits[i].Id = id;
+            }
+        }
+
+        internal void Attach(FloorStorage store)
+        {
+            if (storage != null || Revision != 0) throw new InvalidOperationException();
+            var bytes = store.Load();
+            if (bytes != null)
+            {
+                var next = Detached();
+                using var r = new BinaryReader(new MemoryStream(bytes));
+                Require(r.ReadInt32() == 5 && r.ReadInt32() == 3 && r.ReadString() == store.Fingerprint);
+                next.seed = r.ReadUInt32();
+                next.Generation = r.ReadInt32();
+                int length = r.ReadInt32();
+                Require(length > 0 && length <= bytes.Length && next.Generation > 0 && next.Generation <= length);
+                next.journal = r.ReadBytes(length);
+                using var log = new BinaryReader(new MemoryStream(next.journal));
+                for (int i = 0; i < next.Generation; i++) next.Replay(log);
+                Require(log.BaseStream.Position == length && bytes.SequenceEqual(next.Encode(store.Fingerprint)));
+                Publish(next);
+            }
+            storage = store;
+            RecoveryNotice = store.Notice;
+        }
+    }
+
+    internal sealed class FloorStorage
+    {
+        private const int Limit = 4 * 1024 * 1024;
+        private byte[] expected, expectedMirror, expectedStamp;
+        internal string Fingerprint { get; }
+        internal string PathName { get; }
+        internal string Mirror => PathName + ".bak";
+        internal string Notice { get; private set; }
+        internal bool Uncertain { get; private set; }
+
+        internal FloorStorage(string root, string fingerprint)
+        {
+            if (fingerprint == null || fingerprint.Length != 64 || !fingerprint.All(Uri.IsHexDigit))
+                throw new ArgumentException(nameof(fingerprint));
+            Fingerprint = fingerprint;
+            PathName = Path.Combine(root, fingerprint + ".floor5");
+        }
+
+        internal static bool FileError(Exception e) => e is IOException || e is UnauthorizedAccessException ||
+            e is InvalidDataException;
+
+        private FileStream Lock()
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(PathName));
+            return new FileStream(PathName + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        }
+
+        private static byte[] Read(string path)
+        {
+            try
+            {
+                using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                if (f.Length > Limit) throw new InvalidDataException("店舗保存のサイズ上限を超えています。");
+                using var buffer = new MemoryStream();
+                f.CopyTo(buffer);
+                return buffer.ToArray();
+            }
+            catch (FileNotFoundException) { return null; }
+        }
+
+        private static byte[] Pack(byte[] payload)
+        {
+            using var hash = SHA256.Create();
+            return payload.Concat(hash.ComputeHash(payload)).ToArray();
+        }
+
+        private static byte[] Unpack(byte[] file)
+        {
+            if (file == null || file.Length <= 32) return null;
+            var data = file.Take(file.Length - 32).ToArray();
+            return Pack(data).SequenceEqual(file) ? data : null;
+        }
+
+        internal byte[] Load()
+        {
+            using var gate = Lock();
+            expectedStamp = ReadStamp(gate);
+            expected = Read(PathName);
+            expectedMirror = Read(Mirror);
+            if (expected == null && expectedMirror == null && gate.Length == 0) return null;
+            var payload = Unpack(expected);
+            if (payload != null && (expectedStamp.Length != 32 ||
+                expectedStamp.SequenceEqual(expected.Skip(expected.Length - 32))))
+            {
+                if (!Same(expected, expectedMirror)) Notice = "復旧用コピーが本体と異なります。次回保存時に更新します。";
+                return payload;
+            }
+            // A crash or failed backup after a payment must never revive an older unpaid bill.
+            if (gate.Length != 32 || expectedMirror == null || expectedMirror.Length < 32)
+                throw new InvalidDataException("本体が不正で、復旧用コピーの世代を確認できません。");
+            if (!expectedStamp.SequenceEqual(expectedMirror.Skip(expectedMirror.Length - 32)))
+                throw new InvalidDataException("復旧用コピーが最終確定世代と一致しません。");
+            payload = Unpack(expectedMirror);
+            if (payload == null) throw new InvalidDataException("店舗保存と復旧用コピーの双方を読み込めません。");
+            Notice = "復旧用コピーから再開しました。世代と売上を確認してください。";
+            return payload;
+        }
+
+        private static bool Same(byte[] a, byte[] b) => a == b || (a != null && b != null && a.SequenceEqual(b));
+
+        private static void Replace(string path, byte[] before, byte[] bytes)
+        {
+            var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                using (var f = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    f.Write(bytes, 0, bytes.Length);
+                    f.Flush(true);
+                }
+                for (int attempt = 0; ; attempt++)
+                {
+                    try
+                    {
+                        if (before == null) File.Move(temp, path);
+                        else File.Replace(temp, path, null);
+                        break;
+                    }
+                    catch (IOException e) when (attempt < 3 &&
+                        ((e.HResult & 65535) == 32 || (e.HResult & 65535) == 1175))
+                    {
+                        if (!Same(Read(path), before) || !Same(Read(temp), bytes)) throw;
+                        Thread.Sleep(20 << attempt);
+                    }
+                }
+            }
+            finally
+            {
+                try { File.Delete(temp); }
+                catch (Exception e) when (FileError(e)) { }
+            }
+        }
+
+        // The lock is also a durable witness: empty for a new slot, one byte while
+        // replacing, or the checksum of the last confirmed primary.
+        private static byte[] ReadStamp(FileStream gate)
+        {
+            if (gate.Length != 0 && gate.Length != 1 && gate.Length != 32)
+                throw new InvalidDataException("店舗保存の世代記録が不正です。");
+            var stamp = new byte[(int)gate.Length];
+            if (gate.Read(stamp, 0, stamp.Length) != stamp.Length)
+                throw new IOException("世代記録を取得できません。");
+            return stamp;
+        }
+
+        private void Stamp(FileStream gate, byte[] value)
+        {
+            gate.Position = 0;
+            gate.SetLength(value.Length);
+            gate.Write(value, 0, value.Length);
+            gate.Flush(true);
+            expectedStamp = value;
+        }
+
+        internal void Write(byte[] payload)
+        {
+            var bytes = Pack(payload);
+            if (bytes.Length > Limit) throw new InvalidDataException("店舗保存のサイズ上限を超えています。");
+            using var gate = Lock();
+            var priorStamp = ReadStamp(gate);
+            if (!Same(priorStamp, expectedStamp) || !Same(Read(PathName), expected) || !Same(Read(Mirror), expectedMirror))
+            {
+                Uncertain = true;
+                throw new IOException("店舗保存が変更されました。再読込してください。");
+            }
+
+            Stamp(gate, new byte[] { 1 });
+            // The primary replacement is the commit point, even if the OS reports a late error.
+            Uncertain = true;
+            try { Replace(PathName, expected, bytes); }
+            catch (Exception e) when (FileError(e))
+            {
+                var actual = Read(PathName);
+                if (Same(actual, expected))
+                {
+                    Stamp(gate, priorStamp);
+                    Uncertain = false;
+                    throw;
+                }
+                if (!Same(actual, bytes)) throw;
+            }
+            if (!Same(Read(PathName), bytes)) throw new IOException("店舗保存の確定を確認できません。");
+            expected = bytes;
+            Uncertain = false;
+            Notice = null;
+            try
+            {
+                Stamp(gate, bytes.Skip(bytes.Length - 32).ToArray());
+                Replace(Mirror, expectedMirror, bytes);
+                expectedMirror = Read(Mirror);
+                if (!Same(expectedMirror, bytes)) throw new IOException("復旧用コピーの照合に失敗しました。");
+            }
+            catch (Exception e) when (FileError(e))
+            {
+                Notice = "本体は保存済みです。復旧用コピーを更新できません。 " + e.Message;
+            }
+        }
+    }
+}
