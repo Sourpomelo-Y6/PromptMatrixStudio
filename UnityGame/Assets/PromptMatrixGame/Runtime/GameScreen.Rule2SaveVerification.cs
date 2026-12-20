@@ -45,6 +45,19 @@ namespace PromptMatrixGame
             check(preview.HasPackage, "Load " + session.Message);
             Press(transformCanvas.GetComponentsInChildren<Button>().Single(b => b.name == "EnterNormalFromPreview"));
             check(session.IsRuleV3 && session.CanStart, "Rule 3");
+            void Trace(string route)
+            {
+                var game = session.Rule3;
+                var rows = game.History.Select(e =>
+                {
+                    var a = e.After;
+                    var asset = e.Action?.Asset.CandidateId ?? session.StartVariant(e.To)?.id ?? "-";
+                    int frames = session.Transitions.TryGetValue(a.Turns, out var pages) ? pages.Length : 0;
+                    return $"{e.Kind}|{e.From}|{e.To}|{game.TurnLimit - a.Turns}|{a.Stamina}|{a.Intimacy}|{a.Excitement}|{a.Burden}|{a.Seed}|{asset}|{frames}";
+                });
+                File.WriteAllLines(Path.Combine(serviceSaveRoot, route + ".txt"),
+                    rows.Append($"{game.State.End}|{game.Score.Total}|{game.Score.Fee}"));
+            }
             if (stage == "i5-solo")
             {
                 var optional = PackageReader.Load(Path.Combine(serviceSaveRoot, "optional", "manifest.json"));
@@ -72,7 +85,14 @@ namespace PromptMatrixGame
                 check(session.Score.Total == 69 && session.Score.Fee == 600 && session.TurnCount == 10, "WPF score");
                 File.WriteAllLines(Path.Combine(serviceSaveRoot, "turns.txt"), session.Rule3.History
                     .Where(e => e.Action != null).Select(e => $"{e.After.Turns} {e.Action.Asset.CandidateId} {e.After.Seed}"));
+                Trace("multiple");
                 Shot("03-score");
+                OpenHistory();
+                var turns = historyView.GetComponentsInChildren<ScrollRect>();
+                Canvas.ForceUpdateCanvases();
+                foreach (var scroll in turns) scroll.verticalNormalizedPosition = 0;
+                Shot("03-tail");
+                CloseHistory();
                 Press(Control("Replay"));
                 check(session.Interaction.interaction_type_id == "A" && session.TurnCount == 0, "Replay from A");
                 Move();
@@ -82,6 +102,10 @@ namespace PromptMatrixGame
                 Press(Control("End"));
                 Press(finishDialog.Find("Dialog/Accept").GetComponent<Button>());
                 check(session.Score.Total == 39 && session.Score.Fee == 80, "Solo manual");
+                Trace("return");
+                Press(Control("Replay"));
+                for (int i = 0; i < 10; i++) Move();
+                Trace("fixed");
                 return;
             }
 
@@ -485,6 +509,17 @@ namespace PromptMatrixGame
                     FinishVisit();
                     check(owner.Pending.Cancelled && DeskText("Satisfaction").Contains("対象外"), "Cancel pending");
                     Shot("08-cancel");
+                    break;
+                case "g6-i6-retry":
+                    check(owner.Generation == 19 && owner.Pending?.Fee == 80 && owner.Sales == 700 &&
+                        owner.History.Count == 2, "Manual pending after restart");
+                    var pendingId = owner.Pending.Id;
+                    click("精算する");
+                    check(owner.Generation == 20 && owner.Sales == 780 && owner.CompletedCount == 2 &&
+                        owner.Settle(pendingId) == owner.History.Last(), "Post pending once");
+                    using (var reopened = new SingleSeatServiceV2(standalone, serviceSaveRoot))
+                        check(reopened.Generation == 20 && reopened.History.Count == 3 && reopened.Sales == 780 &&
+                            reopened.History.Last().Id == pendingId && !reopened.SeatOccupied, "Reopen settled manual bill");
                     break;
                 case "g6-manual":
                     click("取消を確定");

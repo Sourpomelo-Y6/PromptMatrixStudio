@@ -1,5 +1,7 @@
 #requires -Version 7
-param([string]$Fixture='I44-e7e50d919b75')
+param([string]$Fixture='I44-e7e50d919b75',
+    [ValidateSet('1024x768','1280x720','1400x900','1600x900','1920x1080')][string]$Size='1280x720')
+$width,$height=$Size.Split('x')
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 if($Fixture -notmatch '^I44-[a-f0-9]{12}$'){throw 'Invalid WPF fixture'}
@@ -21,7 +23,7 @@ foreach($stage in 'solo','before','exit','start','read','finish','pay','paid'){
     $log="$root/$stage.log"
     $report="$root/$stage.json"
     $player=Start-Process -WindowStyle Hidden -PassThru -FilePath $exe -ArgumentList @(
-        '-screen-fullscreen','0','-screen-width',1280,'-screen-height',720,
+        '-screen-fullscreen','0','-screen-width',$width,'-screen-height',$height,
         '--service-save-stage',"i5-$stage",'--service-save-root',('"'+$root+'"'),
         '--service-save-report',('"'+$report+'"'),'-logFile',('"'+$log+'"'))
     if(!$player.WaitForExit(90000)){Stop-Process -Id $player.Id;throw "Timeout $stage"}
@@ -40,12 +42,12 @@ foreach($stage in 'solo','before','exit','start','read','finish','pay','paid'){
     }
 }
 $pages=[ordered]@{
-    '01-actions'='単独交流の行動選択'; '02-text'='画像なしの切り替え'; '03-score'='10手終了'
+    '01-actions'='単独交流の行動選択'; '02-text'='画像なしの切り替え'; '03-score'='10手終了'; '03-tail'='履歴末尾'
     '04-choice'='切り替え先の選択'; '05-retry'='保存失敗と再試行'; '06-exit'='区切り'
     '07-resume'='再起動時の未読案内'; '08-start'='開始'; '08-floor'='未読のまま店内へ'
     '09-history'='1手の履歴に2場面'; '10-confirm'='終了の確認'; '11-pending'='精算待ち'; '12-paid'='精算完了'
 }
-$html='<meta charset="utf-8"><title>第7-I-5 Unity</title><style>body{max-width:1280px;margin:2em auto;background:#fcf8ef;color:#103e36;font:16px sans-serif}img{width:100%}a{display:inline-block;color:inherit;padding:.5em}</style><h1>第7-I-5　Unity Development Player</h1><p>1280 × 720　単独交流・1席営業・再起動</p>'
+$html='<meta charset="utf-8"><title>第7-I-5 Unity</title><style>body{max-width:1280px;margin:2em auto;background:#fcf8ef;color:#103e36;font:16px sans-serif}img{width:100%}a{display:inline-block;color:inherit;padding:.5em}</style><h1>第7-I-5　Unity Development Player</h1><p>'+$Size+'　単独交流・1席営業・再起動</p>'
 foreach($id in $pages.Keys){$html+="<a href='#$id'>$($pages[$id])</a>"}
 foreach($id in $pages.Keys){
     if(!(Test-Path "$root/$id.png")){throw "Missing $id"}

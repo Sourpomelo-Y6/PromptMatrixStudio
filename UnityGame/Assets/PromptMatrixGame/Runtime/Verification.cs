@@ -168,14 +168,20 @@ namespace PromptMatrixGame
                     File.WriteAllBytes(testImage, imageBytes);
                     check(session.Play(oracle.action_id), "Restored image retries successfully");
                     check(!session.Load(testManifest + ".missing") && !session.HasPackage && session.Image == null, "Failed replacement clears old results");
-                    parsed.schema_version = 99; File.WriteAllText(testManifest, JsonUtility.ToJson(parsed));
+                    // JsonUtility emits absent arrays as []. A schema-1 fixture cannot declare switch_outs.
+                    void WriteLegacyFixture()
+                    {
+                        var json = JsonUtility.ToJson(parsed).Replace(",\"switch_outs\":[]", "");
+                        File.WriteAllText(testManifest, json);
+                    }
+                    parsed.schema_version = 99; WriteLegacyFixture();
                     check(!session.Load(testManifest), "Unsupported schema rejected"); parsed.schema_version = 1;
                     parsed.characters = parsed.characters.Select(c => { c.character_type = "employee"; return c; }).ToArray();
-                    File.WriteAllText(testManifest, JsonUtility.ToJson(parsed));
+                    WriteLegacyFixture();
                     check(session.Load(testManifest) && !session.CanStart && session.SelectionStatus.Contains("客、またはプレイヤーが不足"), "Missing customer role explained");
                     parsed = JsonUtility.FromJson<Package>(originalText);
                     foreach (var c in parsed.characters) c.character_type = "customer_or_player";
-                    File.WriteAllText(testManifest, JsonUtility.ToJson(parsed));
+                    WriteLegacyFixture();
                     check(session.Load(testManifest) && !session.CanStart && session.SelectionStatus.Contains("従業員が不足"), "Missing employee role explained");
                     File.WriteAllText(testManifest, "{ invalid json"); check(!session.Load(testManifest), "Malformed manifest rejected");
                     File.WriteAllText(testManifest, originalText); File.Delete(testImage);

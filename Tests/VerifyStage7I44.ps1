@@ -21,7 +21,7 @@ foreach($field in 'scenes','narrations','partner_dialogues'){
     $p.$field=@($p.$field|Where-Object {$_.interaction_type_id -ne 'C' -or $_.action_id -ne 'start'})
 }
 $p.scope.cells=@($p.scope.cells|Where-Object {$_.interaction_type_id -ne 'C' -or $_.action_id -ne 'start'})
-$p|Add-Member switch_outs @(@{character_id='staff';interaction_type_id='A';image='images/exit.png';narration=@{ja='手を上げて、ここでいったん動きを止めた。'}})
+$p|Add-Member switch_outs @([ordered]@{image='images/exit.png';narration=@{ja='手を上げて、ここでいったん動きを止めた。'};interaction_type_id='A';character_id='staff'})
 $file="$dir/manifest.json"
 $p|ConvertTo-Json -Depth 16|Set-Content $file
 $vm=[PromptMatrixStudio.ViewModels.MainWindowModel]::new("$dir/characters.json")
@@ -60,6 +60,24 @@ function Press-Button($name){
     Test-Step ($pos.Y -ge 0 -and $pos.Y+$b.ActualHeight -le $h -and $pos.X -ge 0 -and $pos.X+$b.ActualWidth -le $w) "$name visible"
     $click.Invoke($b,@())
     Update-Tab
+}
+function Save-Trace($route){
+    $game=$d.GetType().GetField('sessionV3',[Reflection.BindingFlags]'Instance,NonPublic').GetValue($d)
+    $rows=foreach($entry in $game.History){
+        $a=$entry.After
+        $frames=0
+        if($entry.Action){$asset=$entry.Action.Asset.CandidateId}
+        else{
+            $item=$d.HistoryV2[$a.Turns-1]
+            $frames=$item.Lines.Count
+            $start=$p.scenes|Where-Object {$_.interaction_type_id -eq $entry.To -and $_.action_id -eq 'start' -and $_.reaction_id -eq 'normal'}
+            $asset=if($start){$start.variants[0].id}else{'-'}
+            if($start -and $item.Lines[-1].Text -cne $start.variants[0].dialogue.ja){throw 'Start text'}
+        }
+        $entry.Kind,$entry.From,$entry.To,($game.TurnLimit-$a.Turns),$a.Stamina,$a.Intimacy,$a.Excitement,$a.Burden,$a.Seed,$asset,$frames -join '|'
+    }
+    $rows+=($game.State.End,$game.Score.Total,$game.Score.Fee -join '|')
+    $rows|Set-Content "$dir/$w-$route.txt"
 }
 function Invoke-Action {
     Test-Step ($d.TryPlay(($d.AvailableActions|Where-Object Id -eq match_partner))) 'Match'
@@ -133,7 +151,18 @@ foreach($size in '1024x768','1280x720','1400x900','1600x900','1920x1080'){
     Test-Step ($d.Rule2Total -match '69点.*600円' -and $d.ResultCandidateId -eq 'C-match_partner-normal-2') 'Score and visit'
     $visits=($d.HistoryV2|Where-Object Turn|ForEach-Object {$_.Turn.Asset.CandidateId.Split('-')[-1]}) -join ','
     Test-Step ($visits -eq '1,1,1,1,1,2') 'Visit sequence'
+    Save-Trace multiple
     Save-View score
+    $tail=$window.FindName('DemoRule2History')
+    $tail.IsExpanded=$true
+    Update-Tab
+    $tail.BringIntoView()
+    $tail.Content.ScrollToEnd()
+    Update-Tab
+    if($tail.Content.VerticalOffset -lt $tail.Content.ScrollableHeight-1){throw 'History tail'}
+    Save-View tail
+    $tail.IsExpanded=$false
+    Update-Tab
     Test-Step ($d.ReplaySession()) 'Replay'
     Invoke-Action
     Select-Target B
@@ -158,6 +187,10 @@ foreach($size in '1024x768','1280x720','1400x900','1600x900','1920x1080'){
     $history.BringIntoView()
     Save-View history
     $history.IsExpanded=$false
+    Save-Trace return
+    if(!$d.ReplaySession()){throw 'Fixed replay'}
+    foreach($turn in 1..10){Invoke-Action}
+    Save-Trace fixed
 }
 foreach($case in 'duplicate','unknown','outside'){
     $badPackage=[PromptMatrixStudio.Services.GamePackageStorage]::Load($dir)
@@ -176,7 +209,7 @@ $html='<meta charset="utf-8"><title>第7-I-4-4 WPF</title><style>body{background
 foreach($width in 1024,1280,1400,1600,1920){$html+=" <a href='#w$width'>$width</a> "}
 foreach($width in 1024,1280,1400,1600,1920){
     $html+="<h2 id='w$width'>$width px</h2>"
-    foreach($page in 'actions','choices','retry','exit','start','last','single','text','score','confirm','history'){
+    foreach($page in 'actions','choices','retry','exit','start','last','single','text','score','tail','confirm','history'){
         $html+="<p>$page</p><a href='$width-$page.png'><img loading='lazy' src='$width-$page.png'></a>"
     }
 }
