@@ -95,6 +95,28 @@ namespace PromptMatrixGame.Rules
             if (Availability(initial) != SwitchBlock.None) throw new InvalidDataException("開始可能な行動がありません。");
         }
 
+        // Stage a whole floor turn without advancing another seat on a failed load.
+        // State, history entries and assets are immutable. Only the lists need copying.
+        internal NormalPlaySessionV3 ForkReady()
+        {
+            if (busy || Phase != PlayPhaseV3.Ready) throw new InvalidOperationException();
+            return new NormalPlaySessionV3(this);
+        }
+
+        private NormalPlaySessionV3(NormalPlaySessionV3 source)
+        {
+            hasCell = source.hasCell;
+            load = source.load;
+            Interactions = source.Interactions;
+            TurnLimit = source.TurnLimit;
+            InitialStamina = source.InitialStamina;
+            State = source.State;
+            Cursor = new PlayCursor(source.InteractionId, State.Turns, source.Cursor.Revision);
+            entries.AddRange(source.entries);
+            actions.AddRange(source.actions);
+            History = entries.AsReadOnly();
+        }
+
         private bool Valid(PlayCursor cursor, PlayPhaseV3 phase) =>
             !busy && Phase == phase && cursor == Cursor && cursor.Turns == State.Turns;
 

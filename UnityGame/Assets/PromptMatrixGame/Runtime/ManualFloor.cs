@@ -1,0 +1,211 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+namespace PromptMatrixGame.Rules
+{
+    internal enum VisitStatus { Waiting, Seated, Full, Timeout, Closing, Completed, Cancelled }
+
+    internal sealed class FloorVisit
+    {
+        public Guid Id { get; } = Guid.NewGuid();
+        public int Number { get; }
+        public string Guest { get; }
+        public int Arrival { get; }
+        public VisitStatus Status { get; internal set; }
+        public int Seat { get; internal set; }
+        public string Employee { get; internal set; }
+        public int? SeatedAt { get; internal set; }
+        public string Reservation { get; internal set; }
+        public bool Switching { get; internal set; }
+        internal NormalPlaySessionV3 Session { get; set; }
+        public PlayPhaseV3? Phase => Session?.Phase;
+        public NormalPlayStateV2 State => Session?.State;
+        public IReadOnlyList<PlayEntryV3> History => Session?.History;
+        public NormalPlayScoreV2 Score => Session?.Score;
+        public int? Paid => Status == VisitStatus.Completed || Status == VisitStatus.Cancelled
+            ? Session.Fee : null;
+
+        internal FloorVisit(int number, string guest, int arrival)
+        {
+            Number = number;
+            Guest = guest;
+            Arrival = arrival;
+        }
+    }
+
+    // One operation at a time on the game thread. Seat numbers are 1-based.
+    // Visits remain in arrival order after departure and double as the receipt ledger.
+    internal sealed class ManualFloor
+    {
+        private readonly List<FloorVisit> visits = new List<FloorVisit>();
+        private readonly HashSet<string> employees;
+        private readonly string[] guests;
+        private readonly int[] arrivals;
+        private readonly int capacity, patience;
+        private readonly uint seed;
+        private readonly Func<string, string, string, uint, NormalPlaySessionV3> start;
+        private bool advancing;
+
+        public IReadOnlyList<FloorVisit> Visits { get; }
+        public IEnumerable<FloorVisit> Queue => visits.Where(v => v.Status == VisitStatus.Waiting);
+        public IEnumerable<FloorVisit> Occupied => visits.Where(v => v.Status == VisitStatus.Seated).OrderBy(v => v.Seat);
+        public int SeatCount { get; }
+        public int ClosingTime { get; }
+        public int Time { get; private set; }
+        public bool Closed => Time == ClosingTime;
+        public bool Finished => Closed && !Occupied.Any();
+        public long Revision { get; private set; }
+        public int Sales => visits.Sum(v => v.Paid ?? 0);
+        public int Completed => visits.Count(v => v.Status == VisitStatus.Completed);
+        public bool CanSeat => !Closed && Queue.Any() && Occupied.All(v => v.Phase == PlayPhaseV3.Ready) &&
+            Occupied.Count() < Math.Min(SeatCount, employees.Count);
+        public string Error { get; private set; }
+
+        public ManualFloor(IEnumerable<string> staff, IEnumerable<string> customers,
+            Func<string, string, string, uint, NormalPlaySessionV3> start, uint seed,
+            int seats = 2, int close = 20, int capacity = 2, int patience = 4, int[] schedule = null)
+        {
+            employees = new HashSet<string>(staff, StringComparer.Ordinal);
+            guests = customers.ToArray();
+            arrivals = schedule?.ToArray() ?? new[] { 0, 0, 3, 5, 8, 10, 13, 16 };
+            if (seats < 1 || seats > 4 || close < 1 || capacity < 1 || patience < 1 ||
+                employees.Count == 0 || employees.Any(string.IsNullOrWhiteSpace) ||
+                guests.Length == 0 || guests.Any(string.IsNullOrWhiteSpace) ||
+                arrivals.Any(t => t < 0 || t >= close) || !arrivals.SequenceEqual(arrivals.OrderBy(t => t)))
+                throw new ArgumentException("営業条件が不正です。");
+            this.start = start ?? throw new ArgumentNullException(nameof(start));
+            this.seed = seed;
+            SeatCount = seats;
+            ClosingTime = close;
+            this.capacity = capacity;
+            this.patience = patience;
+            Visits = visits.AsReadOnly();
+        }
+
+        public int Remaining(FloorVisit visit) => visit.Status == VisitStatus.Waiting
+            ? patience - (Time - visit.Arrival) : 0;
+
+        private bool Current(long revision) => !advancing && revision == Revision;
+        private FloorVisit Find(Guid id) => visits.FirstOrDefault(v => v.Id == id);
+        private bool Changed()
+        {
+            Error = null;
+            Revision++;
+            return true;
+        }
+
+        public bool Seat(long revision, Guid id, int seat, string employee, string initial)
+        {
+            var v = Find(id);
+            if (!Current(revision) || !CanSeat || v?.Status != VisitStatus.Waiting ||
+                seat < 1 || seat > SeatCount || !employees.Contains(employee) || string.IsNullOrWhiteSpace(initial) ||
+                Occupied.Any(x => x.Seat == seat || x.Employee == employee)) return false;
+            try
+            {
+                // Stable per arrival, independent of the order of manual seat selection.
+                uint random = unchecked(seed + (uint)(v.Number - 1) * 0x9E3779B9u);
+                v.Session = start(employee, v.Guest, initial, random);
+            }
+            catch (Exception e) when (e is IOException || e is InvalidDataException ||
+                e is ArgumentException || e is KeyNotFoundException || e is UnauthorizedAccessException)
+            {
+                Error = e.Message;
+                return false;
+            }
+            v.Seat = seat;
+            v.SeatedAt = Time;
+            v.Employee = employee;
+            v.Status = VisitStatus.Seated;
+            return Changed();
+        }
+
+        // null clears a pending choice. No random draw or asset load until Advance.
+        public bool Reserve(long revision, Guid id, string choice, bool switching = false)
+        {
+            var v = Find(id);
+            if (!Current(revision) || v?.Phase != PlayPhaseV3.Ready) return false;
+            if (choice != null && (switching ? v.Session.CheckSwitch(choice) != SwitchBlock.None :
+                v.Session.CheckAction(choice) != ActionBlockV2.None)) return false;
+            v.Reservation = choice;
+            v.Switching = choice != null && switching;
+            return Changed();
+        }
+
+        public bool Advance(long revision, bool deferSeating = false)
+        {
+            if (!Current(revision) || Finished || (CanSeat && !deferSeating) ||
+                Occupied.Any(v => v.Phase != PlayPhaseV3.Ready || v.Reservation == null)) return false;
+            advancing = true;
+            try
+            {
+                var staged = new List<(FloorVisit Visit, NormalPlaySessionV3 Next)>();
+                foreach (var v in Occupied)
+                {
+                    var next = v.Session.ForkReady();
+                    bool ok = v.Switching
+                        ? next.TryChoose(next.Cursor) && next.TrySwitch(next.Cursor, v.Reservation)
+                        : next.TryPlay(next.Cursor, v.Reservation) == ActionBlockV2.None;
+                    if (!ok)
+                    {
+                        Error = $"席{v.Seat}：{next.AssetError ?? "予約を実行できません。"}";
+                        return false;
+                    }
+                    staged.Add((v, next));
+                }
+
+                if (!Closed)
+                {
+                    while (visits.Count < arrivals.Length && arrivals[visits.Count] == Time)
+                    {
+                        var arrival = new FloorVisit(visits.Count + 1, guests[visits.Count % guests.Length], Time);
+                        if (Queue.Count() >= capacity) arrival.Status = VisitStatus.Full;
+                        visits.Add(arrival);
+                    }
+                }
+                foreach (var step in staged)
+                {
+                    step.Visit.Session = step.Next;
+                    step.Visit.Reservation = null;
+                    step.Visit.Switching = false;
+                }
+                if (!Closed)
+                {
+                    Time++;
+                    foreach (var v in Queue)
+                    {
+                        if (Remaining(v) <= 0) v.Status = VisitStatus.Timeout;
+                        else if (Closed) v.Status = VisitStatus.Closing;
+                    }
+                }
+                return Changed();
+            }
+            finally { advancing = false; }
+        }
+
+        public bool Read(long revision, Guid id)
+        {
+            var play = Find(id)?.Session;
+            return Current(revision) && play != null && play.TryRead(play.Cursor) && Changed();
+        }
+
+        public bool ConfirmEnd(long revision, Guid id)
+        {
+            var v = Find(id);
+            if (!Current(revision) || v?.Phase != PlayPhaseV3.Ready || v.Reservation != null) return false;
+            var play = v.Session;
+            return play.TryConfirmEnd(play.Cursor) && play.TryEnd(play.Cursor) && Changed();
+        }
+
+        public FloorVisit Settle(long revision, Guid id)
+        {
+            var v = Find(id);
+            if (v?.Paid != null) return v;
+            if (!Current(revision) || v?.Phase != PlayPhaseV3.Finished) return null;
+            v.Status = v.State.End == NormalPlayEndV2.Cancelled ? VisitStatus.Cancelled : VisitStatus.Completed;
+            Changed();
+            return v;
+        }
+    }
+}
