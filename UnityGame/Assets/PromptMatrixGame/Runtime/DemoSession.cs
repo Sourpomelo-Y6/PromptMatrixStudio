@@ -35,9 +35,9 @@ namespace PromptMatrixGame
             : IsNormalPlay ? NormalActions.Where(a => !MissingReactions(a).Any()).ToArray()
             : Interaction.actions.Where(a => package.scenes.Any(s => s.character_id == Employee.character_id && s.interaction_type_id == Interaction.interaction_type_id && s.action_id == a.id)).ToArray();
         private Label[] NormalActions => Interaction.actions.Where(a =>
-            IsRuleV2 ? NormalPlayRulesV2.Actions.Contains(a.id) : a.id == NormalPlayRules.MatchPartner || a.id == NormalPlayRules.MoveIntensely).ToArray();
+            UsesGauges ? NormalPlayRulesV2.Actions.Contains(a.id) : a.id == NormalPlayRules.MatchPartner || a.id == NormalPlayRules.MoveIntensely).ToArray();
         private string[] MissingReactions(Label action) =>
-            (IsRuleV2 ? NormalPlayRulesV2.Reactions : new[] { NormalPlayRules.Normal, NormalPlayRules.Confused })
+            (UsesGauges ? NormalPlayRulesV2.Reactions : new[] { NormalPlayRules.Normal, NormalPlayRules.Confused })
             .Where(reaction => FindCell(action.id, reaction) == null).ToArray();
         private Scene FindCell(string action, string reaction) => package.FindScene(new Cell
         {
@@ -52,9 +52,95 @@ namespace PromptMatrixGame
         public string Message { get; private set; } = "出力済みのmanifest.jsonを指定してください。";
         public bool HasPackage => package != null;
         public bool IsRuleV2 => NormalPlayPackage.RuleVersion(package) == 2;
+        public bool IsRuleV3 => NormalPlayPackage.RuleVersion(package) == 3;
+        internal bool UsesGauges => IsRuleV2 || IsRuleV3;
+        internal NormalPlaySessionV3 Rule3 { get; private set; }
+        internal NormalPlayStateV2 GaugeState => Rule3?.State ?? Rule2?.State;
+        internal int Limit => Rule3?.TurnLimit ?? NormalPlayRulesV2.TurnLimit;
+        internal int Energy => Rule3?.InitialStamina ?? NormalPlayRulesV2.DefaultStamina;
+        internal int ActionsTaken => Rule3?.ActionCount ?? TurnCount;
+        internal int? Estimate => Rule3 != null ? Rule3.ManualFeeEstimate : Rule2.ManualFeeEstimate;
+        internal ActionBlockV2 Check(string id) => Rule3?.CheckAction(id) ?? Rule2.Check(id);
+        internal bool HasCapture => Rule3 == null ? Rule2.HasCaptureCells :
+            NormalPlayRulesV2.Reactions.All(r => FindCell(NormalPlayRulesV2.Capture, r) != null);
+        internal NormalPlayScoreV2 Score => Rule3 != null ? Rule3.Score :
+            Rule2.TryScore(TurnCount, out var score) ? score : null;
+        internal Interaction Initial { get; private set; }
+        internal uint InitialSeed => normalPlaySeed;
+        internal Interaction ById(string id) => Interactions.Single(i => i.interaction_type_id == id);
+        internal readonly Dictionary<int, (Texture2D Image, string Text)[]> Transitions =
+            new Dictionary<int, (Texture2D, string)[]>();
+        internal bool IsTransition => Transitions.ContainsKey(TurnCount);
+        internal int FrameIndex { get; private set; }
+        internal bool NextFrame => IsTransition && FrameIndex + 1 < Transitions[TurnCount].Length;
+
+        internal void ShowFrame(int index)
+        {
+            FrameIndex = index;
+            Image = Transitions[TurnCount][index].Image;
+            ReactionName = NextFrame ? "いったんやめる" : "開始";
+        }
+
+        internal Variant StartVariant(string target) => package.FindScene(new Cell
+        {
+            character_id = Employee.character_id, interaction_type_id = target, action_id = "start", reaction_id = "normal"
+        })?.variants[0];
+
+        internal string EntryTitle(PlayEntryV3 entry)
+        {
+            var source = ById(entry.From);
+            return $"{entry.After.Turns}手目　{source.name}　" + (entry.Action == null ? "→ " + ById(entry.To).name :
+                source.actions.Single(a => a.id == entry.Action.ActionId).name + " → " +
+                source.reactions.Single(r => r.id == entry.Action.ReactionId).name);
+        }
+
+        internal bool Switch(string target)
+        {
+            if (State != PlayState.Playing || Rule3 == null || Rule3.CheckSwitch(target) != SwitchBlock.None) return false;
+            var to = ById(target);
+            Texture2D exitImage = null, startImage = null;
+            bool committed = false;
+            try
+            {
+                var exit = package.switch_outs?.SingleOrDefault(x => x.character_id == Employee.character_id &&
+                    x.interaction_type_id == Interaction.interaction_type_id);
+                var start = StartVariant(target);
+                Texture2D Read(string path) => path == null || ledgerOnly ? null :
+                    PackageReader.ReadImage(PackageReader.ImagePath(directory, path));
+                exitImage = Read(exit?.image);
+                startImage = Read(start?.image);
+                var pages = NormalPlayContract.SwitchFrames(Interaction.name, to.name, exitImage, exit?.narration?.ja,
+                    startImage, start?.dialogue.ja);
+                if (!Rule3.TryChoose(Rule3.Cursor)) return false;
+                if (!Rule3.TrySwitch(Rule3.Cursor, target)) { Rule3.TryBack(Rule3.Cursor); return false; }
+                committed = true;
+                TurnCount = Rule3.State.Turns;
+                ActionName = Interaction.name + " → " + to.name;
+                Interaction = to;
+                Transitions.Add(TurnCount, pages);
+                historyVariants.Add(null);
+                rule2Images.Add(null);
+                ResultCell = null;
+                ResultVariant = null;
+                ResultImagePath = null;
+                ShowFrame(0);
+                State = PlayState.Result;
+                Message = "切り替え中です。";
+                return true;
+            }
+            catch (Exception ex) when (PackageReader.IsDataError(ex))
+            {
+                Message = "切り替え素材を読み込めません。修復後に再試行してください。";
+                return false;
+            }
+            finally
+            {
+                if (!committed) { PackageReader.ReleaseImage(exitImage); PackageReader.ReleaseImage(startImage); }
+            }
+        }
         public bool IsNormalPlay => NormalPlayPackage.Supports(package);
         public bool IsFullInteraction => package?.FullInteraction == true;
-        internal bool SupportsService => !IsRuleV2 && (package?.schema_version == 2 || Independent) && IsNormalPlay;
+        internal bool SupportsService => !UsesGauges && (package?.schema_version == 2 || Independent) && IsNormalPlay;
         internal Character[] Guests => Independent ? Customers.Where(c => c.partner_role == "customer").ToArray() : Customers;
 
         internal DemoSession NewSelection(uint? seed = null, bool ledgerReplay = false)
@@ -66,12 +152,12 @@ namespace PromptMatrixGame
         }
         public bool CanFinish => IsNormalPlay ? State == PlayState.Playing : State == PlayState.Result;
         public bool CanContinue => IsNormalPlay && State == PlayState.Result;
-        public int RemainingStamina => Rule2?.State.Stamina ?? normalSession?.Stamina ?? 0;
-        internal bool NormalPlayMatches => Rule2?.State.Matches ?? normalSession.Matches;
+        public int RemainingStamina => GaugeState?.Stamina ?? normalSession?.Stamina ?? 0;
+        internal bool NormalPlayMatches => GaugeState?.Matches ?? normalSession.Matches;
         internal IReadOnlyList<NormalPlayTurn> NormalPlayHistory => normalSession.History;
-        internal uint NormalPlaySeed => Rule2?.State.Seed ?? normalSession.Seed;
+        internal uint NormalPlaySeed => GaugeState?.Seed ?? normalSession.Seed;
         public NormalPlayEnd End => normalSession?.End ?? NormalPlayEnd.None;
-        public string EndReason => Rule2 != null ? EndLabel(Rule2.State.End)
+        public string EndReason => GaugeState != null ? EndLabel(GaugeState.End)
             : End == NormalPlayEnd.Stamina ? "体力切れ"
             : End == NormalPlayEnd.TurnLimit ? "手数上限" : End == NormalPlayEnd.Manual ? "手動終了" : "";
         internal static string EndLabel(NormalPlayEndV2 end) => end switch
@@ -85,7 +171,7 @@ namespace PromptMatrixGame
             NormalPlayEndV2.Cancelled => "0手で取消",
             _ => ""
         };
-        public string[] HistorySummary => Rule2 != null ? Rule2.History.Select(t =>
+        public string[] HistorySummary => Rule3 != null ? Rule3.History.Select(EntryTitle).ToArray() : Rule2 != null ? Rule2.History.Select(t =>
             $"{t.After.Turns}. {ActionLabel(t.ActionId)} → {ReactionLabel(t.ReactionId)}（残り体力 {t.After.Stamina}）").ToArray()
             : normalSession?.History.Select(turn =>
             $"{turn.Number}. {ActionLabel(turn.ActionId)} → {ReactionLabel(turn.Draw.ReactionId)}（残り体力 {turn.Stamina}）").ToArray()
@@ -95,7 +181,8 @@ namespace PromptMatrixGame
             : Employees.Length == 0 ? "従業員が不足しています。"
             : Customers.Length == 0 ? IsFullInteraction ? "客、またはプレイヤーを登録して再出力してください。" : "客、またはプレイヤーが不足しています。"
             : Employee == null || Customer == null || Interaction == null ? "参加者と交流を選んでください。"
-            : IsRuleV2 ? NormalPlayContract.DescribeV2(AvailableActions.Select(a => (a.id, a.name)))
+            : IsRuleV3 ? $"ルール版3　10手・体力17　基本行動 {AvailableActions.Length}/4　交流切り替えあり"
+            : UsesGauges ? NormalPlayContract.DescribeV2(AvailableActions.Select(a => (a.id, a.name)))
             : IsFullInteraction && NormalActions.Length == 0 ? "この交流には通常交流の判定規則がある行動がありません。収録素材の確認に戻れます。"
             : AvailableActions.Length == 0 ? "選択した従業員・交流のセルは未収録です。" : IsNormalPlay ? "採用素材の揃った行動で通常交流を始められます。" : "収録された行動を1回選択できます。";
         private IEnumerable<string> Preferences(Character employee = null) =>
@@ -140,7 +227,7 @@ namespace PromptMatrixGame
             Interactions = loaded.interaction_types;
             Employee = Employees.FirstOrDefault(c => recordedEmployees.Contains(c.character_id)) ?? Employees.FirstOrDefault();
             Customer = Customers.FirstOrDefault(); Interaction = Interactions.FirstOrDefault();
-            Message = IsRuleV2 ? "版4パッケージ（ルール版2）を読み込みました。単独交流または1席営業を選べます。"
+            Message = UsesGauges ? "版4パッケージ（ルール版2）を読み込みました。単独交流または1席営業を選べます。"
                 : IsFullInteraction ? $"版{package.schema_version}パッケージを読み込みました。通常交流はルール版1を使用します。"
                 : IsNormalPlay ? "通常交流パッケージを読み込みました。" : "1セル部分パッケージを読み込みました。";
         }
@@ -176,7 +263,7 @@ namespace PromptMatrixGame
         public bool Play(string actionId)
         {
             if (State != PlayState.Playing ||
-                (!(IsRuleV2 && actionId == NormalPlayRulesV2.Capture) && !AvailableActions.Any(a => a.id == actionId))) return false;
+                (!(UsesGauges && actionId == NormalPlayRulesV2.Capture) && !AvailableActions.Any(a => a.id == actionId))) return false;
             if (IsNormalPlay) return PlayNormal(actionId);
             var scene = package.scenes.Single(s => s.character_id == Employee.character_id && s.interaction_type_id == Interaction.interaction_type_id && s.action_id == actionId);
             try
@@ -198,7 +285,12 @@ namespace PromptMatrixGame
             ClearResult();
             try
             {
-                if (IsRuleV2)
+                Initial = Interaction;
+                if (IsRuleV3)
+                    Rule3 = NormalPlayPackage.StartV3(package, directory, Employee.character_id, Customer.character_id,
+                        Interaction.interaction_type_id, normalPlaySeed, image => decodedImage = image,
+                        variant => ResultVariant = variant, ledgerOnly);
+                else if (IsRuleV2)
                     Rule2 = NormalPlayPackage.StartV2(package, directory, Employee.character_id, Customer.character_id,
                         Interaction.interaction_type_id, normalPlaySeed, image => decodedImage = image, variant => ResultVariant = variant,
                         ledgerOnly: ledgerOnly);
@@ -222,6 +314,17 @@ namespace PromptMatrixGame
             ?? (id == NormalPlayRules.Normal ? "通常" : "戸惑い");
         private bool PlayNormal(string action)
         {
+            if (Rule3 != null)
+            {
+                if (Rule3.TryPlay(Rule3.Cursor, action) != ActionBlockV2.None)
+                {
+                    Message = Rule3.AssetError ?? "この行動は選べません。";
+                    return false;
+                }
+                var result = Rule3.History.Last().Action;
+                rule2Images.Add(decodedImage);
+                return CommitResult(action, result.ReactionId, result.Asset.ImagePath, result.After.Turns, result.AssetActionId);
+            }
             if (Rule2 != null)
             {
                 if (!Rule2.TryPlay(action, TurnCount, out var step, out var block, out var failure))
@@ -258,7 +361,9 @@ namespace PromptMatrixGame
         public bool AdvanceResult()
         {
             if (!CanContinue) return false;
-            bool active = Rule2 != null ? Rule2.State.End == NormalPlayEndV2.None : End == NormalPlayEnd.None;
+            if (Rule3 != null && !Rule3.TryRead(Rule3.Cursor)) return false;
+            if (IsTransition) ShowFrame(Transitions[TurnCount].Length - 1);
+            bool active = GaugeState != null ? GaugeState.End == NormalPlayEndV2.None : End == NormalPlayEnd.None;
             State = active ? PlayState.Playing : PlayState.Finished;
             Message = State == PlayState.Playing ? "次の行動を選んでください。" : "交流を終了しました。";
             return true;
@@ -266,19 +371,29 @@ namespace PromptMatrixGame
         public bool Finish()
         {
             if (!CanFinish) return false;
-            if (Rule2 != null ? !Rule2.TryEnd(TurnCount) : IsNormalPlay && !normalSession.TryEnd(TurnCount)) return false;
+            if (Rule3 != null ? !(Rule3.TryConfirmEnd(Rule3.Cursor) && Rule3.TryEnd(Rule3.Cursor)) :
+                Rule2 != null ? !Rule2.TryEnd(TurnCount) : IsNormalPlay && !normalSession.TryEnd(TurnCount)) return false;
             State = PlayState.Finished;
             Message = IsNormalPlay ? "交流を終了しました。" : "1回の交流を終了しました。";
             return true;
         }
-        public bool Replay() => State == PlayState.Finished && Begin("同じ組で新しい交流を開始しました。");
+        public bool Replay()
+        {
+            if (State != PlayState.Finished) return false;
+            if (IsRuleV3) Interaction = Initial;
+            return Begin("同じ組で新しい交流を開始しました。");
+        }
         public void ChooseParticipants() { ClearResult(); State = PlayState.Selection; Message = "参加者を選び直してください。"; }
         private void ClearResult()
         {
             normalSession = null;
             historyVariants.Clear();
             PackageReader.ReleaseImage(decodedImage); decodedImage = null;
-            if (Rule2 == null) PackageReader.ReleaseImage(Image);
+            if (GaugeState == null) PackageReader.ReleaseImage(Image);
+            foreach (var frame in Transitions.Values.SelectMany(p => p)) PackageReader.ReleaseImage(frame.Image);
+            Transitions.Clear();
+            Rule3 = null;
+            Initial = null;
             foreach (var texture in rule2Images) PackageReader.ReleaseImage(texture);
             rule2Images.Clear();
             Rule2 = null;

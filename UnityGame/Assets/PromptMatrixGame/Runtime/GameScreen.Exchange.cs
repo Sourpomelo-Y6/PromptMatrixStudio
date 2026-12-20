@@ -26,16 +26,16 @@ namespace PromptMatrixGame
             Caption(Area(bar, "Seat", .01f, .1f, .20f, .8f), serviceMode ? "01番席　接客中" : "単独交流", 24, Paper, true);
             Caption(Area(bar, "Pair", .23f, .1f, .25f, .8f), ExchangePair, 24, Paper, true);
             Caption(Area(bar, "Interaction", .51f, .1f, .31f, .8f), session.Interaction.name, 24, Paper, true);
-            Caption(Area(bar, "Turn", .85f, .1f, .14f, .8f), session.IsRuleV2 ? $"{session.TurnCount} / {NormalPlayRulesV2.TurnLimit} 手" : session.IsNormalPlay ? VisitTurns : $"{session.TurnCount}/1 手", 24, Paper, true);
+            Caption(Area(bar, "Turn", .85f, .1f, .14f, .8f), session.UsesGauges ? $"{session.TurnCount} / {session.Limit} 手" : session.IsNormalPlay ? VisitTurns : $"{session.TurnCount}/1 手", 24, Paper, true);
             foreach (float x in new[] { .22f, .495f, .835f })
                 Fill(Area(bar, "Divider", x, .22f, .0015f, .56f), Brass);
 
             Fill(Area(root, "Trim", 0, .073f, 1, .836f), Brass);
-            float left = session.IsRuleV2 ? .635f : .71f;
+            float left = session.UsesGauges ? .635f : .71f;
             var scene = Area(root, "Scene", .005f, .08f, left, .614f);
             RenderSceneArt(scene);
             var controls = Area(root, "Controls", left + .01f, .08f, .986f - left, .822f);
-            if (session.IsRuleV2) RenderRule2(controls);
+            if (session.UsesGauges) RenderRule2(controls);
             else RenderIndividualControls(controls);
             RenderConversation(Area(root, "Message", .005f, .697f, left, .205f), controls);
 
@@ -48,7 +48,7 @@ namespace PromptMatrixGame
                 status = $"{failedOperation}を保存できませんでした。もう一度操作してください。";
                 Fill(Area(root, "Warning", .213f, .919f, .57f, .07f), new Color32(139, 49, 36, 255));
             }
-            Caption(Area(root, "Save", .215f, .913f, .565f, .082f), session.IsRuleV2 ? "ルール版2　｜　" + status : status, 18, Paper);
+            Caption(Area(root, "Save", .215f, .913f, .565f, .082f), session.IsRuleV3 ? $"版3　残り {session.Limit - session.TurnCount} 手　｜　" + status : session.UsesGauges ? "ルール版2　｜　" + status : status, 18, Paper);
             Sign(Area(root, "History", .795f, .919f, .18f, .07f), "交流履歴", Paper, OpenHistory, refresh: false);
         }
 
@@ -208,6 +208,32 @@ namespace PromptMatrixGame
             if (play.State == PlayState.Finished && play.TurnCount == 0)
             {
                 Caption(Area(panel, "Empty", .03f, .1f, .94f, .8f), "行動を選ばずに交流を終了しました。", 23, Pine);
+                return;
+            }
+            if (play.IsTransition)
+            {
+                var frames = play.Transitions[play.TurnCount];
+                var index = play.FrameIndex;
+                var prefix = play == unreadResume ? "再開　" : "";
+                Caption(Area(panel, "Title", .035f, .03f, .93f, .29f),
+                    prefix + play.ActionName + (frames.Length > 1 ? $"　{index + 1}/2" : ""), 23, Pine, true);
+                var lines = ConversationContent(panel, Area(panel, "Viewport", .035f, .34f, .93f, .60f));
+                ConversationLine(lines, frames[index].Text, false);
+                if (!play.CanContinue) return;
+                var owner = serviceV2;
+                long revision = owner?.Revision ?? 0;
+                Sign(Area(controls, "Next", .065f, .867f, .87f, .112f), play.NextFrame ? "次へ" : "行動を選ぶ", Pine, () =>
+                {
+                    if (play != session || play.FrameIndex != index) return;
+                    if (play.NextFrame) play.ShowFrame(index + 1);
+                    else if (owner != null)
+                    {
+                        failedOperation = "読了";
+                        if (!owner.ReadResult(revision)) return;
+                    }
+                    else play.AdvanceResult();
+                    unreadResume = null;
+                });
                 return;
             }
             var pages = ConversationPages(play, play.ResultVariant);

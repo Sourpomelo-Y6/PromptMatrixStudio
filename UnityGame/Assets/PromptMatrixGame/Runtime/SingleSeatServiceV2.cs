@@ -25,7 +25,7 @@ namespace PromptMatrixGame
 
         internal ServiceReceiptV2(Guid id, DemoSession session)
         {
-            if (session.State != PlayState.Finished || session.Rule2 == null)
+            if (session.State != PlayState.Finished || session.GaugeState == null)
                 throw new InvalidOperationException("未読または進行中の接客です。");
             Id = id;
             CustomerId = session.Customer.character_id;
@@ -35,9 +35,10 @@ namespace PromptMatrixGame
             Employee = session.Employee.name;
             Interaction = session.Interaction.name;
             Matches = session.NormalPlayMatches;
-            End = session.Rule2.State.End;
+            End = session.GaugeState.End;
             Turns = session.TurnCount;
-            if (!session.Rule2.TryScore(Turns, out var score) && !(Cancelled && Turns == 0))
+            var score = session.Score;
+            if (score == null && !(Cancelled && Turns == 0))
                 throw new InvalidOperationException("接客結果を採点できません。");
             Score = score;
         }
@@ -73,8 +74,8 @@ namespace PromptMatrixGame
 
         public SingleSeatServiceV2(DemoSession source, string saveRoot = null)
         {
-            if (!source.Independent || !source.IsRuleV2 || !source.IsNormalPlay)
-                throw new ArgumentException("版4・ルール版2の通常交流が必要です。", nameof(source));
+            if (!source.Independent || !source.UsesGauges || !source.IsNormalPlay)
+                throw new ArgumentException("版4・ルール版2または3の通常交流が必要です。", nameof(source));
             this.source = source.NewSelection();
             if (saveRoot != null) store = new ServiceSaveStoreV2(source, saveRoot);
             Session = store == null ? source.NewSelection() : store.Load(source, history, out nextCustomer);
@@ -119,6 +120,9 @@ namespace PromptMatrixGame
 
         public bool Play(long revision, string action) =>
             Advance(revision, PlayState.Playing, play => play.Play(action));
+
+        public bool Switch(long revision, string target) =>
+            Advance(revision, PlayState.Playing, play => play.Switch(target));
 
         public bool ReadResult(long revision) =>
             Advance(revision, PlayState.Result, play => play.AdvanceResult());

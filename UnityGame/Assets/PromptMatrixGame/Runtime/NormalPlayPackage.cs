@@ -9,7 +9,7 @@ namespace PromptMatrixGame
     public static class NormalPlayPackage
     {
         public static int RuleVersion(Package package) => package == null ? 0 :
-            NormalPlayContract.Resolve(package.schema_version, package.rule_version);
+            NormalPlayContract.ResolveWithSwitching(package.schema_version, package.rule_version);
 
         internal static bool Supports(Package package) => RuleVersion(package) != 0;
 
@@ -32,6 +32,18 @@ namespace PromptMatrixGame
             var source = new SessionSource(package, directory, employeeId, customerId, interactionId, receiveImage, receiveVariant);
             return new NormalPlaySessionV2(source.Employee.feature_ids, source.Customer.preferred_feature_ids,
                 source.Actions, source.HasCell, (a, r, n) => source.Load(a, r, n, ledgerOnly), seed, enableSpecials);
+        }
+
+        internal static NormalPlaySessionV3 StartV3(Package package, string directory, string employeeId,
+            string customerId, string initial, uint seed, Action<Texture2D> image, Action<Variant> variant, bool ledger)
+        {
+            var sources = package.interaction_types.ToDictionary(i => i.interaction_type_id,
+                i => new SessionSource(package, directory, employeeId, customerId, i.interaction_type_id, image, variant));
+            var first = sources[initial];
+            return new NormalPlaySessionV3(sources.Keys, initial,
+                first.Employee.feature_ids.Intersect(first.Customer.preferred_feature_ids).Any(), seed,
+                (id, a, r) => sources[id].HasCell(a, r),
+                (id, a, r, n) => sources[id].Load(a, r, n, ledger));
         }
 
         private sealed class SessionSource

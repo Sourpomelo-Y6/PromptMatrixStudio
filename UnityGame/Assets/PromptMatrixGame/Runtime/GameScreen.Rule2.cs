@@ -26,7 +26,8 @@ namespace PromptMatrixGame
         {
             if (finishDialog != null) return;
             var owner = serviceV2;
-            long revision = owner.Revision;
+            var current = session;
+            long revision = owner?.Revision ?? 0;
             bool cancel = session.TurnCount == 0;
             var group = exchangeView.gameObject.AddComponent<CanvasGroup>();
             group.interactable = group.blocksRaycasts = false;
@@ -38,17 +39,18 @@ namespace PromptMatrixGame
             Caption(Area(box, "Title", .04f, .06f, .92f, .13f),
                 cancel ? "接客を取り消しますか？" : "ここで接客を終了しますか？", 34, Pine, true);
             Caption(Area(box, "Guest", .05f, .23f, .90f, .09f),
-                $"{session.Customer.name}様　担当 {session.Employee.name}　{session.TurnCount}/5手", 23, Ink);
+                $"{session.Customer.name}様　担当 {session.Employee.name}　{session.ActionsTaken}/{session.Limit}手分", 23, Ink);
             var quote = Area(box, "Quote", .18f, .36f, .64f, .14f);
             Fill(quote, new Color32(249, 230, 185, 255));
-            Caption(Area(quote, "Amount", 0, 0, 1, 1), $"見込額　{session.Rule2.ManualFeeEstimate}円", 34, Pine, true);
+            Caption(Area(quote, "Amount", 0, 0, 1, 1), $"見込額　{session.Estimate}円", 34, Pine, true);
             Caption(Area(box, "Warning", .04f, .52f, .92f, .18f),
-                "終了後は行動に戻れません。\n" + (cancel ? "売上と完了件数は変わりません。" : "売上は精算時に確定します。"), 23, Ink);
+                "終了後は行動に戻れません。\n" + (owner == null ? "単独交流は売上に含めません。" : cancel ? "売上と完了件数は変わりません。" : "売上は精算時に確定します。"), 23, Ink);
             var back = Area(box, "Back", .05f, .76f, .43f, .16f);
             Sign(back, "行動に戻る", Paper, () => { });
-            Sign(Area(box, "Accept", .52f, .76f, .43f, .16f), cancel ? "取消手続きへ" : "終了して精算へ", Pine, () =>
+            Sign(Area(box, "Accept", .52f, .76f, .43f, .16f), owner == null ? "終了を確定" : cancel ? "取消手続きへ" : "終了して精算へ", Pine, () =>
             {
-                if (owner != serviceV2) return;
+                if (owner != serviceV2 || current != session) return;
+                if (owner == null) { current.Finish(); return; }
                 failedOperation = cancel ? "取消" : "手動終了";
                 owner.Finish(revision);
             });
@@ -58,9 +60,14 @@ namespace PromptMatrixGame
         private void RenderRule2(RectTransform panel)
         {
             var play = session;
-            var engine = play.Rule2;
-            var s = engine.State;
-            var step = engine.History.LastOrDefault();
+            if (switchOwner == play && switchCursor == play.Rule3?.Cursor && play.State == PlayState.Playing)
+            {
+                RenderSwitch(panel, play);
+                return;
+            }
+            switchOwner = null;
+            var s = play.GaugeState;
+            var step = play.IsRuleV3 ? play.Rule3.History.LastOrDefault()?.Action : play.Rule2.History.LastOrDefault();
             Color rose = new Color32(193, 68, 105, 255);
             Color orange = new Color32(195, 95, 10, 255);
             Color purple = new Color32(128, 81, 149, 255);
@@ -87,7 +94,7 @@ namespace PromptMatrixGame
                 Fill(track, new Color32(225, 209, 177, 255));
                 Fill(Area(track, "Value", 0, 0, (float)value / max, 1), color);
             }
-            Gauge(0, "体力", s.Stamina, NormalPlayRulesV2.DefaultStamina, step?.StaminaDelta, Pine);
+            Gauge(0, "体力", s.Stamina, play.Energy, step?.StaminaDelta, Pine);
             Gauge(1, "親密度", s.Intimacy, 100, step?.IntimacyDelta, rose);
             Gauge(2, "高揚度", s.Excitement, 100, step?.ExcitementDelta, orange);
             Gauge(3, "負担度", s.Burden, 100, step?.BurdenDelta, purple);
@@ -101,7 +108,7 @@ namespace PromptMatrixGame
             Fill(Area(panel, "Divider", .045f, .47f, .91f, .003f), Brass);
             if (play.State == PlayState.Finished)
             {
-                engine.TryScore(play.TurnCount, out var score);
+                var score = play.Score;
                 Caption(Area(panel, "Reason", .04f, .409f, .92f, .055f), $"{play.EndReason}　全{s.Turns}手", 20, Ink);
                 if (score != null)
                 {
@@ -117,15 +124,21 @@ namespace PromptMatrixGame
             }
             if (play.CanContinue)
             {
-                Rule2Result(panel, step);
+                if (play.IsTransition)
+                {
+                    Caption(Area(panel, "Transition", .035f, .49f, .93f, .33f),
+                        play.ActionName + "\n" + (play.NextFrame ? "いったんやめる" : "次の交流を始める") +
+                        "\n切り替え 1手・体力消費なし", 24, Pine, true);
+                }
+                else Rule2Result(panel, step);
                 return;
             }
 
             const string idC = NormalPlayRulesV2.Capture;
-            var block = engine.Check(idC);
+            var block = play.Check(idC);
             bool enabled = block == ActionBlockV2.None;
             bool chance = enabled && ready;
-            bool any = enabled || engine.AvailableActions.Any(id => engine.Check(id) == ActionBlockV2.None);
+            bool any = enabled || play.AvailableActions.Any(a => play.Check(a.id) == ActionBlockV2.None);
             Caption(Area(panel, "Heading", .02f, .476f, .96f, .055f),
                 !any ? "選べる行動がありません" : s.RecoveryOnly ? "限定回復" : "行動を選択", 23, Ink, true);
             for (int i = 0; i < NormalPlayRulesV2.Actions.Count; i++)
@@ -145,22 +158,86 @@ namespace PromptMatrixGame
             if (chance) Rim(capture, rose, 3);
             if (!enabled) capture.GetComponentInChildren<Text>().color = new Color32(115, 104, 94, 255);
             string hint = s.RecoveryOnly ? "回復中は相手に合わせるのみ" :
-                s.Captured ? "使用済み" : !engine.HasCaptureCells ? "心をつかむの素材不足" :
+                s.Captured ? "使用済み" : !play.HasCapture ? "心をつかむの素材不足" :
                 block == ActionBlockV2.LowExcitement ? $"高揚度があと{80 - s.Excitement}必要" :
                 block == ActionBlockV2.HighBurden ? $"負担度をあと{s.Burden - 40}下げる" :
                 block == ActionBlockV2.Stamina ? "体力があと1必要" :
                 chance ? "同時発動のチャンス" : "使用可能";
             Caption(Area(panel, "CaptureHint", .015f, .84f, .97f, .055f), hint, 19, chance ? rose : Ink, true);
             var endLabel = serviceV2 == null
-                ? (s.Turns == 0 ? "交流を取り消す（0手・料金なし）" : $"ここで終了　{s.Turns}/5手分・参考 {engine.ManualFeeEstimate}円")
+                ? (s.Turns == 0 ? "交流を取り消す（0手・料金なし）" : $"ここで終了　{play.ActionsTaken}/{play.Limit}手分・参考 {play.Estimate}円")
                 : s.Turns == 0 ? "取消確認へ　0円" :
-                $"終了確認へ　{s.Turns}/5 手分・{engine.ManualFeeEstimate}円";
-            Sign(Area(panel, "End", .065f, .905f, .87f, .077f), endLabel, Paper, () =>
+                $"終了確認へ　{play.ActionsTaken}/{play.Limit} 手分・{play.Estimate}円";
+            if (play.IsRuleV3)
+            {
+                bool can = play.Rule3.Interactions.Any(id => play.Rule3.CheckSwitch(id) == SwitchBlock.None);
+                string label = can ? "交流を切り替える" : play.Rule3.Interactions.Count == 1 ? "他の交流なし" : play.TurnCount == 0 || play.IsTransition ? "行動後に切り替え" :
+                    play.Rule3.Remaining < 2 ? "残り手数不足" : "切り替え不可";
+                var toggle = Area(panel, "Switch", .025f, .90f, .47f, .086f);
+                Sign(toggle, label, can ? Pine : Paper, () =>
+                {
+                    switchOwner = play;
+                    switchCursor = play.Rule3.Cursor;
+                    switchTarget = null;
+                    switchError = "";
+                    switchOffset = 0;
+                });
+                toggle.GetComponent<Button>().interactable = can;
+                endLabel = $"終了確認　{play.Estimate}円";
+            }
+            Sign(Area(panel, "End", play.IsRuleV3 ? .51f : .065f, .905f, play.IsRuleV3 ? .46f : .87f, .077f), endLabel, Paper, () =>
             {
                 if (play != session) return;
-                if (serviceV2 != null) ConfirmFinish();
+                if (serviceV2 != null || play.IsRuleV3) ConfirmFinish();
                 else play.Finish();
-            }, refresh: serviceV2 == null);
+            }, refresh: serviceV2 == null && !play.IsRuleV3);
+        }
+
+        private DemoSession switchOwner;
+        private PlayCursor switchCursor;
+        private Interaction switchTarget;
+        private string switchError;
+        private int switchOffset;
+
+        private void RenderSwitch(RectTransform panel, DemoSession play)
+        {
+            Fill(panel, Paper);
+            var game = play.Rule3;
+            Caption(Area(panel, "Title", .03f, .01f, .94f, .08f), "交流を切り替える", 29, Pine, true);
+            Caption(Area(panel, "Cost", .02f, .09f, .96f, .07f),
+                $"残り {game.Remaining} → {game.Remaining - 1} 手　体力消費なし", 21, Ink);
+            var options = play.Interactions.Where(i => i != play.Interaction).ToArray();
+            int row = 0;
+            foreach (var target in options.Skip(switchOffset).Take(3))
+            {
+                var id = target.interaction_type_id;
+                var block = game.CheckSwitch(id);
+                var choice = Area(panel, "Choose:" + id, .035f, .17f + row++ * .146f, .93f, .137f);
+                var detail = block == SwitchBlock.Stamina ? "体力不足" : block != SwitchBlock.None ? "選べる行動がありません" :
+                    string.Join("、", target.actions.Where(a => NormalPlayRulesV2.Actions.Contains(a.id) &&
+                        NormalPlayRulesV2.StaminaCost(a.id) <= game.State.Stamina).Select(a => a.name));
+                Sign(choice, target.name + "\n" + detail, switchTarget == target ? Pine : Paper,
+                    () => { switchTarget = target; switchError = ""; });
+                choice.GetComponent<Button>().interactable = block == SwitchBlock.None;
+            }
+            if (switchOffset > 0) Sign(Area(panel, "Prev", .04f, .62f, .44f, .075f), "前の候補", Paper, () => switchOffset -= 3);
+            if (switchOffset + 3 < options.Length) Sign(Area(panel, "More", .52f, .62f, .44f, .075f), "次の候補", Paper, () => switchOffset += 3);
+            Caption(Area(panel, "Info", .035f, .70f, .93f, .14f),
+                switchError != "" ? switchError : switchTarget == null ? "切り替え先を選んでください" :
+                play.Interaction.name + " → " + switchTarget.name, 21, switchError == "" ? Pine : Color.red);
+            Sign(Area(panel, "Back", .035f, .86f, .41f, .105f), "戻る", Paper, () => switchOwner = null);
+            var accept = Area(panel, "CommitSwitch", .465f, .86f, .5f, .105f);
+            var owner = serviceV2;
+            long revision = owner?.Revision ?? 0;
+            Sign(accept, switchError == "" ? "切り替える" : "再試行", Pine, () =>
+            {
+                if (play != session || game.Cursor != switchCursor || switchTarget == null) return;
+                failedOperation = "切り替え";
+                var target = switchTarget.interaction_type_id;
+                if (owner == null ? play.Switch(target) : owner.Switch(revision, target)) switchOwner = null;
+                else switchError = owner == null ? play.Message : DeskError;
+            });
+            accept.GetComponent<Button>().interactable = switchTarget != null;
         }
 
         private static string SpecialLabel(NormalPlayTurnV2 turn) => turn.SpecialId switch
@@ -222,8 +299,8 @@ namespace PromptMatrixGame
 
         private void Rule2Action(RectTransform rect, DemoSession play, string id)
         {
-            var state = play.Rule2.State;
-            var block = play.Rule2.Check(id);
+            var state = play.GaugeState;
+            var block = play.Check(id);
             bool enabled = play.State == PlayState.Playing && block == ActionBlockV2.None;
             string name = id switch
             {
@@ -275,6 +352,7 @@ namespace PromptMatrixGame
 
         private void Rule2History(RectTransform root)
         {
+            if (session.IsRuleV3) { SwitchHistory(root); return; }
             var turns = session.Rule2.History;
             if (turns.Count == 0) { EmptyHistory(root); return; }
             var list = Area(root, "List", .015f, .115f, .36f, .855f);
@@ -292,6 +370,27 @@ namespace PromptMatrixGame
                     () => ShowRule2Turn(turn), refresh: false);
             }
             ShowRule2Turn(turns[turns.Count - 1]);
+        }
+
+        private void SwitchHistory(RectTransform root)
+        {
+            if (session.TurnCount == 0) { EmptyHistory(root); return; }
+            var list = Area(root, "List", .015f, .115f, .36f, .855f);
+            var rows = ConversationContent(list, Area(list, "Viewport", 0, 0, 1, 1));
+            foreach (var entry in session.Rule3.History)
+            {
+                int n = entry.After.Turns;
+                var title = session.EntryTitle(entry);
+                var row = Rect("Turn" + n, rows, 0, 0, 0, 0);
+                row.gameObject.AddComponent<LayoutElement>().preferredHeight = 104;
+                void Show()
+                {
+                    if (entry.Action == null) ShowHistoryDetail(title, null, null, frames: session.Transitions[n]);
+                    else ShowHistoryDetail(title, session.Rule2Image(n-1), session.HistoryVariant(n-1), Rule2Changes(entry.Action));
+                }
+                Sign(row, title, Paper, Show, refresh: false);
+                if (n == session.TurnCount) Show();
+            }
         }
 
         private static string Rule2Changes(NormalPlayTurnV2 turn)

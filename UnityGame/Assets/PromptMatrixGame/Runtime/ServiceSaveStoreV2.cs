@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace PromptMatrixGame
 {
-    // Format 3 has its own reader. Never reinterpret or upgrade a rule-1 file.
+    // Formats 3 and 4 share publication and locking, but have distinct wire types and paths.
     internal sealed class ServiceSaveStoreV2
     {
         [Serializable] private sealed class Turn
@@ -30,7 +30,7 @@ namespace PromptMatrixGame
             };
         }
 
-        [Serializable] private sealed class Visit
+        [Serializable] private class Visit
         {
             public string id, employee_id, customer_id, interaction_id, screen;
             public long initial_seed, seed;
@@ -40,6 +40,7 @@ namespace PromptMatrixGame
 
             internal static Visit Capture(Guid id, DemoSession play)
             {
+                if (play.IsRuleV3) return Visit4.Record(id, play);
                 var game = play.Rule2;
                 var bill = play.State == PlayState.Finished ? new ServiceReceiptV2(id, play) : null;
                 return new Visit
@@ -61,7 +62,12 @@ namespace PromptMatrixGame
             internal DemoSession Replay(DemoSession source, bool settled)
             {
                 Require(initial_seed >= 0 && initial_seed <= uint.MaxValue && turns != null &&
-                    turns.Length <= NormalPlayRulesV2.TurnLimit, "初期乱数または手数が不正です。");
+                    turns.Length <= (source.IsRuleV3 ? NormalPlaySessionV3.DefaultTurnLimit : NormalPlayRulesV2.TurnLimit), "初期乱数または手数が不正です。");
+                var v4 = this as Visit4;
+                if (source.IsRuleV3)
+                    Require(v4 != null && v4.rule == 3 && v4.turn_limit == NormalPlaySessionV3.DefaultTurnLimit &&
+                        v4.initial_stamina == NormalPlaySessionV3.DefaultStamina && v4.steps != null &&
+                        v4.steps.Length == turns.Length, "版3の初期条件が不正です。");
                 var play = source.NewSelection((uint)initial_seed, settled);
                 try
                 {
@@ -71,7 +77,9 @@ namespace PromptMatrixGame
                         play.Start(), "配席を復元できません。");
                     for (int i = 0; i < turns.Length; i++)
                     {
-                        Require(turns[i] != null && !string.IsNullOrEmpty(turns[i].action) && play.Play(turns[i].action),
+                        var step = v4?.steps[i];
+                        Require(turns[i] != null && (step?.kind == "Switch" ? play.Switch(step.to) :
+                            !string.IsNullOrEmpty(turns[i].action) && play.Play(turns[i].action)),
                             "保存された行動または素材を復元できません。" + play.Message);
                         if (i + 1 < turns.Length || screen != nameof(PlayState.Result))
                             Require(play.AdvanceResult(), "読了状態が不正です。");
@@ -85,6 +93,72 @@ namespace PromptMatrixGame
                 }
                 catch { play.Dispose(); throw; }
             }
+        }
+
+        [Serializable] private sealed class Step
+        {
+            public string kind, from, to, start_candidate;
+            public bool read;
+        }
+
+        [Serializable] private sealed class Visit4 : Visit
+        {
+            public int rule, turn_limit, initial_stamina;
+            public string current;
+            public Step[] steps;
+
+            internal static Visit4 Record(Guid id, DemoSession play)
+            {
+                var game = play.Rule3;
+                var state = game.State;
+                return new Visit4
+                {
+                    id = id.ToString("N"), customer_id = play.Customer.character_id, employee_id = play.Employee.character_id,
+                    interaction_id = play.Initial.interaction_type_id, current = game.InteractionId,
+                    initial_seed = play.InitialSeed, seed = state.Seed, stamina = state.Stamina, end = (int)state.End,
+                    matches = state.Matches, screen = play.State.ToString(), rule = 3,
+                    turn_limit = game.TurnLimit, initial_stamina = game.InitialStamina,
+                    satisfaction = game.Score?.Total ?? -1, base_fee = game.Score?.BaseFee ?? 0, fee = game.Score?.Fee ?? 0,
+                    steps = game.History.Select(e => new Step { kind = e.Kind.ToString(), from = e.From, to = e.To,
+                        start_candidate = e.Action == null ? play.StartVariant(e.To)?.id : null,
+                        read = e.After.Turns < state.Turns || play.State != PlayState.Result }).ToArray(),
+                    turns = game.History.Select(e => e.Action != null ? Turn.From(e.Action) : new Turn
+                    {
+                        before_seed = e.Before.Seed, seed = e.After.Seed, roll = -1, open_roll = -1,
+                        stamina = e.After.Stamina, intimacy = e.After.Intimacy, excitement = e.After.Excitement,
+                        burden = e.After.Burden, captured = e.After.Captured, opened = e.After.Opened,
+                        recovery_used = e.After.RecoveryUsed
+                    }).ToArray()
+                };
+            }
+        }
+
+        [Serializable] private sealed class File4
+        {
+            public int format_version, package_version, rule_version, generation;
+            public string manifest_sha256, next_customer_id;
+            public Visit4[] receipts, active;
+        }
+
+        private readonly bool format4;
+        private string Encode(SaveFile file) => !format4 ? JsonUtility.ToJson(file) : JsonUtility.ToJson(new File4
+        {
+            format_version = file.format_version, package_version = file.package_version, rule_version = file.rule_version,
+            manifest_sha256 = file.manifest_sha256, generation = file.generation, next_customer_id = file.next_customer_id,
+            receipts = file.receipts.Cast<Visit4>().ToArray(), active = file.active.Cast<Visit4>().ToArray()
+        });
+
+        private SaveFile Decode(string json)
+        {
+            if (!format4) return JsonUtility.FromJson<SaveFile>(json);
+            var file = JsonUtility.FromJson<File4>(json);
+            Require(file != null, "空の形式4セーブです。");
+            return new SaveFile
+            {
+                format_version = file.format_version, package_version = file.package_version, rule_version = file.rule_version,
+                manifest_sha256 = file.manifest_sha256, generation = file.generation, next_customer_id = file.next_customer_id,
+                receipts = file.receipts, active = file.active
+            };
         }
 
         [Serializable] private sealed class SaveFile
@@ -104,8 +178,10 @@ namespace PromptMatrixGame
 
         internal ServiceSaveStoreV2(DemoSession source, string root)
         {
-            if (!source.IsRuleV2 || !source.Independent || string.IsNullOrWhiteSpace(root))
-                throw new InvalidDataException("形式3には版4・ルール版2と保存先が必要です。");
+            if (!source.UsesGauges || !source.Independent || string.IsNullOrWhiteSpace(root))
+                throw new InvalidDataException("形式3/4には版4・ルール版2/3と保存先が必要です。");
+            format4 = source.IsRuleV3;
+            if (format4) root = Path.Combine(root, "format4");
             fingerprint = source.ManifestFingerprint;
             SavePath = PackageReader.Resolve(Path.Combine(root, fingerprint + ".json"));
         }
@@ -128,13 +204,13 @@ namespace PromptMatrixGame
             loaded = Read();
             if (loaded == null) return source.NewSelection();
             var json = new UTF8Encoding(false, true).GetString(loaded);
-            var file = JsonUtility.FromJson<SaveFile>(json);
-            Require(file != null && file.format_version == 3 && file.package_version == 4 &&
-                file.rule_version == 2 && file.manifest_sha256 == fingerprint, "営業セーブ形式または対象が一致しません。");
+            var file = Decode(json);
+            Require(file != null && file.format_version == (format4 ? 4 : 3) && file.package_version == 4 &&
+                file.rule_version == (format4 ? 3 : 2) && file.manifest_sha256 == fingerprint, "営業セーブ形式または対象が一致しません。");
             Require(file.receipts != null && file.active != null && file.active.Length <= 1 &&
                 file.receipts.Length + file.active.Length > 0 && file.generation > 0, "営業記録が不正です。");
             // JsonUtility silently defaults missing fields. Accept only the complete writer representation.
-            Require(JsonUtility.ToJson(file) == json, "形式3の保存内容が欠落または破損しています。");
+            Require(Encode(file) == json, "営業の保存内容が欠落または破損しています。");
             var guests = source.Guests;
             next = Array.FindIndex(guests, c => c.character_id == file.next_customer_id);
             var last = file.active.SingleOrDefault() ?? file.receipts.LastOrDefault();
@@ -196,11 +272,11 @@ namespace PromptMatrixGame
             }
             var file = new SaveFile
             {
-                format_version = 3, package_version = 4, rule_version = 2, manifest_sha256 = fingerprint,
+                format_version = format4 ? 4 : 3, package_version = 4, rule_version = format4 ? 3 : 2, manifest_sha256 = fingerprint,
                 generation = checked(Generation + 1), next_customer_id = next, receipts = past,
                 active = settle ? Array.Empty<Visit>() : new[] { visit }
             };
-            var bytes = Encoding.UTF8.GetBytes(JsonUtility.ToJson(file));
+            var bytes = Encoding.UTF8.GetBytes(Encode(file));
             Directory.CreateDirectory(Path.GetDirectoryName(SavePath));
             using var gate = new FileStream(LockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             var current = Read();

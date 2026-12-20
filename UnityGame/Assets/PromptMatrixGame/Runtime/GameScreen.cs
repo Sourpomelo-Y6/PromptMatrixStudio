@@ -18,7 +18,7 @@ namespace PromptMatrixGame
         private Button loadButton;
         private SingleSeatService service;
         private SingleSeatServiceV2 serviceV2;
-        private bool CanOfferService => session.SupportsService || (session.IsRuleV2 && session.Independent);
+        private bool CanOfferService => session.SupportsService || (session.UsesGauges && session.Independent);
         private ServicePhase DeskPhase => serviceV2?.Phase ?? service.Phase;
         private bool DeskCanLeave => serviceV2?.CanLeave ?? service.CanLeave;
         private bool DeskOccupied => serviceV2?.SeatOccupied ?? service.SeatOccupied;
@@ -74,7 +74,7 @@ namespace PromptMatrixGame
             else serviceSaveRoot = Path.Combine(Application.persistentDataPath, "Debug", "SingleSeatService");
             if (!string.IsNullOrEmpty(saveVerification))
             {
-                if (saveVerification.StartsWith("g6-", StringComparison.Ordinal) || saveVerification == "v4-floor" || saveVerification == "v4-visit" || saveVerification == "v4-art" || saveVerification == "solo-art") yield return null;
+                if (saveVerification.StartsWith("i5-", StringComparison.Ordinal) || saveVerification.StartsWith("g6-", StringComparison.Ordinal) || saveVerification == "v4-floor" || saveVerification == "v4-visit" || saveVerification == "v4-art" || saveVerification == "solo-art") yield return null;
                 try
                 {
                     Refresh();
@@ -268,7 +268,7 @@ namespace PromptMatrixGame
             {
                 if (!Application.isEditor && !Debug.isDebugBuild)
                     throw new InvalidOperationException("営業セーブにはDebugビルドが必要です。");
-                if (standalone.IsRuleV2)
+                if (standalone.UsesGauges)
                 {
                     var restored = new SingleSeatServiceV2(standalone, serviceSaveRoot);
                     CloseDesk();
@@ -287,7 +287,7 @@ namespace PromptMatrixGame
             }
             catch (Exception ex) when (PackageReader.IsDataError(ex))
             {
-                serviceLoadError = standalone.IsRuleV2
+                serviceLoadError = standalone.UsesGauges
                     ? "営業を再開できません。セーブ形式・素材・保存先を確認してください。"
                     : "営業を再開できません：" + ex.Message;
                 return false;
@@ -357,7 +357,8 @@ namespace PromptMatrixGame
             title.text = "PromptMatrixGame　単独交流";
             loadedPath.text = session.ManifestPath ?? "manifest.jsonのパスを入力して読込してください。";
             notice.text = !session.HasPackage ? "版1は固定反応、版2～4は通常交流に対応します。"
-                : session.IsRuleV2 ? "版4　ルール版2　単独交流・1席営業　最大5手"
+                : session.IsRuleV3 ? "版4　ルール版3　単独交流・1席営業　最大10手"
+                : session.UsesGauges ? "版4　ルール版2　単独交流・1席営業　最大5手"
                 : session.IsFullInteraction ? (session.Independent ? "版4" : "版3") + "の通常交流　最大3ターン"
                 : session.IsNormalPlay ? "通常交流　最大3ターン" : "検証用　収録セルの固定反応を1回再生";
             if (serviceMode)
@@ -405,14 +406,14 @@ namespace PromptMatrixGame
                 RenderIndividualExchange();
                 return;
             }
-            if (choosing && session.IsRuleV2) RowText(choices, "参加者選択", 20);
+            if (choosing && session.UsesGauges) RowText(choices, "参加者選択", 20);
             RenderDemoSelection(choosing);
-            if (choosing && session.IsRuleV2)
+            if (choosing && session.UsesGauges)
             {
                 RenderModes();
                 return;
             }
-            if (choosing && !session.IsRuleV2 && CanOfferService) RenderServiceEntry();
+            if (choosing && !session.UsesGauges && CanOfferService) RenderServiceEntry();
             void RenderServiceEntry()
             {
                 RowButton(choices, "1席営業へ", EnterService, true);
@@ -448,7 +449,7 @@ namespace PromptMatrixGame
             RowText(choices, "好みと一致した特徴：" + session.MatchingFeatures);
             RowText(choices, session.SelectionStatus);
             if (choosing && !string.IsNullOrEmpty(session.MissingCells)) RowText(choices, "未収録セル：" + session.MissingCells);
-            if (!session.IsRuleV2) RowButton(choices, "開始", () => session.Start(), session.CanStart);
+            if (!session.UsesGauges) RowButton(choices, "開始", () => session.Start(), session.CanStart);
         }
 
         private void RenderModes()

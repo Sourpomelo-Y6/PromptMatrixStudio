@@ -11,6 +11,7 @@ namespace PromptMatrixGame
 {
     // Field names follow the package export contract. Only Japanese is supported in this slice.
     [Serializable] public class Package { public int schema_version, rule_version; public Scene FindScene(Cell cell) => scenes.SingleOrDefault(scene => scene.Identity == cell.Identity); public string default_language; public Scope scope; public Feature[] features; public Character[] characters; public Interaction[] interaction_types; public Scene[] scenes;
+        public SwitchOut[] switch_outs;
         public TextTrack[] partner_dialogues;
         public Narration[] narrations;
         public bool Independent => schema_version == PackageReader.IndependentVersion;
@@ -22,6 +23,7 @@ namespace PromptMatrixGame
     [Serializable] public class Cell { public string character_id, interaction_type_id, action_id, reaction_id; public (string, string, string, string) Identity => (character_id, interaction_type_id, action_id, reaction_id); public string Key => JsonUtility.ToJson(this); }
     [Serializable] public class Scene : Cell { public Variant[] variants; }
     [Serializable] public class Variant { public string id, image; public Japanese dialogue, narration, customer_dialogue, player_dialogue, pre_dialogue_narration; }
+    [Serializable] public class SwitchOut { public string character_id, interaction_type_id, image; public Japanese narration; }
     [Serializable] public class Japanese { public string ja; }
     [Serializable] public class Feature { public string feature_id, name; }
     [Serializable] public class Character { public string character_id, name, character_type, partner_role; public string[] feature_ids, preferred_feature_ids; }
@@ -66,17 +68,18 @@ namespace PromptMatrixGame
             var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
             try
             {
-                foreach (var image in package.scenes.SelectMany(scene => scene.variants).Select(variant => variant.image).Distinct())
+                foreach (var image in package.scenes.SelectMany(scene => scene.variants).Select(variant => variant.image)
+                    .Concat((package.switch_outs ?? Array.Empty<SwitchOut>()).Select(x => x.image)).Distinct())
                     DecodeImage(texture, ImagePath(Path.GetDirectoryName(path), image));
             }
             finally { ReleaseImage(texture); }
             return package;
         }
         // JsonUtility can silently coerce a string, fraction or null to an integer.
-        // Check the original top-level tokens so invalid versions cannot enable rule 1 or 2.
+        // Check the original top-level tokens so invalid versions cannot silently select another rule.
         private static void ValidateVersions(string json, Package package)
         {
-            bool schema = false, rule = false;
+            bool schema = false, rule = false, switches = false;
             try
             {
                 using var reader = JsonReaderWriterFactory.CreateJsonReader(Encoding.UTF8.GetBytes(json), XmlDictionaryReaderQuotas.Max);
@@ -84,6 +87,52 @@ namespace PromptMatrixGame
                 {
                     if (reader.Depth != 1 || reader.NodeType != XmlNodeType.Element) continue;
                     var key = reader.LocalName;
+                    if (key == "switch_outs")
+                    {
+                        Require(!switches && package.rule_version == 3 && package.Independent &&
+                            reader.GetAttribute("type") == "array", "区切り素材の形式が不正です。");
+                        switches = true;
+                        using var rows = reader.ReadSubtree();
+                        var fields = new System.Collections.Generic.HashSet<string>();
+                        bool ja = false;
+                        int index = -1;
+                        while (rows.Read())
+                        {
+                            if (rows.NodeType == XmlNodeType.EndElement && rows.Depth == 1)
+                            {
+                                Require(package.switch_outs != null && index < package.switch_outs.Length &&
+                                    package.switch_outs[index] != null, "区切り素材が不正です。");
+                                // Unity can materialize an empty object even for an omitted optional field.
+                                if (!fields.Contains("narration")) package.switch_outs[index].narration = null;
+                                else Require(ja, "描写の日本語がありません。");
+                            }
+                            if (rows.NodeType != XmlNodeType.Element) continue;
+                            if (rows.Depth == 1)
+                            {
+                                Require(rows.GetAttribute("type") == "object", "区切り素材が不正です。");
+                                index++;
+                                fields.Clear();
+                            }
+                            if (rows.Depth == 2)
+                            {
+                                Require(fields.Add(rows.LocalName), "区切り素材の重複項目です。");
+                                if (rows.LocalName == "character_id" || rows.LocalName == "interaction_type_id" ||
+                                    rows.LocalName == "image") Require(rows.GetAttribute("type") == "string", "区切り素材には文字列が必要です。");
+                                if (rows.LocalName == "narration")
+                                {
+                                    Require(rows.GetAttribute("type") == "object", "描写が不正です。");
+                                    ja = false;
+                                }
+                            }
+                            if (rows.Depth == 3)
+                            {
+                                Require(!ja && rows.LocalName == "ja" && rows.GetAttribute("type") == "string", "描写が不正です。");
+                                ja = true;
+                            }
+                        }
+                        Require((package.switch_outs?.Length ?? 0) == index + 1, "区切り素材の件数が不正です。");
+                        continue;
+                    }
                     if (key != "schema_version" && key != "rule_version") continue;
                     bool isRule = key == "rule_version";
                     Require(!(isRule ? rule : schema) && reader.GetAttribute("type") == "number",
@@ -150,6 +199,15 @@ namespace PromptMatrixGame
                 ValidateVariants(p.schema_version, scene);
             }
             if (p.Independent) ValidateIndependent(p);
+            var keys = new System.Collections.Generic.HashSet<(string, string)>();
+            foreach (var item in p.switch_outs ?? Array.Empty<SwitchOut>())
+                Require(p.Independent && p.rule_version == 3 && item != null &&
+                    keys.Add((item.character_id, item.interaction_type_id)) &&
+                    p.scenes.Any(s => s.character_id == item.character_id && s.interaction_type_id == item.interaction_type_id) &&
+                    item.image != null && item.image.StartsWith("images/", StringComparison.Ordinal) &&
+                    !item.image.Contains(":") && !item.image.Contains("\\") &&
+                    !item.image.Split('/').Any(x => x == "." || x == ".." || x.Length == 0) &&
+                    (item.narration == null || !string.IsNullOrWhiteSpace(item.narration.ja)), "区切り素材の指定が不正です。");
             if (preview)
             {
                 var employees = p.characters.Where(c => c.character_type == "employee").Select(c => c.character_id).ToHashSet();

@@ -6,9 +6,9 @@ namespace PromptMatrixGame
 {
     public sealed partial class GameScreen
     {
-        private int VisitCapacity => session.IsRuleV2 ? NormalPlayRulesV2.DefaultStamina : NormalPlayRules.DefaultStamina;
+        private int VisitCapacity => session.UsesGauges ? session.Energy : NormalPlayRules.DefaultStamina;
         private string VisitStamina => $"体力 {session.RemainingStamina}/{VisitCapacity}";
-        private string VisitTurns => $"{session.TurnCount}/{(session.IsRuleV2 ? NormalPlayRulesV2.TurnLimit : NormalPlayRules.TurnLimit)} 手";
+        private string VisitTurns => $"{session.TurnCount}/{(session.UsesGauges ? session.Limit : NormalPlayRules.TurnLimit)} 手";
 
         private void RenderOccupiedSeat(RectTransform seat, RawImage table)
         {
@@ -77,7 +77,7 @@ namespace PromptMatrixGame
             Caption(Area(desk, "LastAction", .07f, .635f, .86f, .06f),
                 session.TurnCount == 0 ? "最初の行動を選べます" : session.ActionName, 18, Ink);
             if (session.TurnCount > 0)
-                Caption(Area(desk, "Reaction", .07f, .7f, .86f, .07f), "最新の反応　" + session.ReactionName, 20, Pine, true);
+                Caption(Area(desk, "Reaction", .07f, .7f, .86f, .07f), (session.IsTransition ? "切り替え　" : "最新の反応　") + session.ReactionName, 20, Pine, true);
             Sign(Area(desk, "Open", .07f, .815f, .86f, .12f), unread ? "結果を確認する" : "交流画面を開く",
                 Pine, () => viewingStore = false);
             Caption(Area(nav, "Guide", .19f, .1f, .79f, .8f), DeskError ??

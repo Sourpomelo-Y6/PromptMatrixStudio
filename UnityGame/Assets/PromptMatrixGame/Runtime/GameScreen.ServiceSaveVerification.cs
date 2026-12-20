@@ -128,9 +128,10 @@ namespace PromptMatrixGame
                 }
             }
 
-            if (stage.StartsWith("g6-", StringComparison.Ordinal))
+            if (stage.StartsWith("g6-", StringComparison.Ordinal) || stage.StartsWith("i5-", StringComparison.Ordinal))
             {
-                VerifyServiceScreenV2(stage, Check, Click);
+                if (stage.StartsWith("i5-", StringComparison.Ordinal)) VerifySwitching(stage, Check, Click);
+                else VerifyServiceScreenV2(stage, Check, Click);
                 File.WriteAllText(PackageReader.Resolve(reportPath),
                     JsonUtility.ToJson(new UIReport { allPassed = true, checks = checks.ToArray() }, true));
                 return;

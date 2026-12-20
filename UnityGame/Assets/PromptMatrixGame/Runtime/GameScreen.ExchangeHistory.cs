@@ -29,7 +29,7 @@ namespace PromptMatrixGame
                     session.Image, session.ResultVariant);
                 return;
             }
-            if (session.IsRuleV2)
+            if (session.UsesGauges)
             {
                 Rule2History(root);
                 return;
@@ -81,7 +81,7 @@ namespace PromptMatrixGame
             ShowHistoryDetail($"{turn.Number}手目　{HistoryTitle(turn)}", historyImages[index], session.HistoryVariant(index));
         }
 
-        private void ShowHistoryDetail(string titleText, Texture2D image, Variant variant, string changes = null)
+        private void ShowHistoryDetail(string titleText, Texture2D image, Variant variant, string changes = null, (Texture2D Image, string Text)[] frames = null)
         {
             if (historyDetail != null)
             {
@@ -95,6 +95,18 @@ namespace PromptMatrixGame
             Rim(panel, Brass);
             Caption(Area(panel, "Title", .015f, .006f, .97f, .072f),
                 titleText, 26, Pine, true);
+            if (frames != null)
+            {
+                for (int i = 0; i < frames.Length; i++)
+                {
+                    float width = .96f / frames.Length;
+                    if (frames[i].Image != null)
+                        HistoryArt(Area(panel, "Stage" + i, .02f + i * width, .10f, width, .48f), frames[i].Image);
+                    var area = Area(panel, "Lines" + i, .02f + i * width, .60f, width, .36f);
+                    ConversationLine(ConversationContent(area, Area(area, "Viewport", 0, 0, 1, 1)), frames[i].Text, false);
+                }
+                return;
+            }
             HistoryArt(Area(panel, "Scene", .009f, .085f, .982f, changes == null ? .57f : .48f), image);
             if (changes != null)
                 Caption(Area(panel, "Stats", .03f, .57f, .94f, .104f), changes, 19, Pine, true);

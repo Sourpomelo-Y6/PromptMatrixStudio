@@ -10,6 +10,190 @@ namespace PromptMatrixGame
 {
     public sealed partial class GameScreen
     {
+        private void VerifySwitching(string stage, Action<bool,string> check, Action<string> click)
+        {
+            void Shot(string name) => Capture(Path.Combine(serviceSaveRoot, name + ".png"), Screen.width, Screen.height);
+            Button Control(string name) => exchangeView.Find("Controls/" + name).GetComponent<Button>();
+            void Press(Button button)
+            {
+                check(button.isActiveAndEnabled && button.IsInteractable(), button.name);
+                button.onClick.Invoke();
+                button.onClick.Invoke();
+            }
+            void Move()
+            {
+                Press(Control("DemoAction:match_partner"));
+                check(session.CanContinue && !session.IsTransition, "Action result");
+                while (session.CanContinue) Press(Control("Next"));
+            }
+            void Choose(string target)
+            {
+                Press(Control("Switch"));
+                check(!Control("Choose:D").interactable, "No basic actions");
+                Press(Control("Choose:" + target));
+            }
+            void Change(string id, int frames)
+            {
+                Choose(id);
+                Press(Control("CommitSwitch"));
+                check(session.IsTransition && session.Transitions[session.TurnCount].Length == frames, "Frames " + id);
+                while (session.CanContinue) Press(Control("Next"));
+            }
+
+            manifest.text = Path.Combine(serviceSaveRoot, "package", "manifest.json");
+            Press(loadButton);
+            check(preview.HasPackage, "Load " + session.Message);
+            Press(transformCanvas.GetComponentsInChildren<Button>().Single(b => b.name == "EnterNormalFromPreview"));
+            check(session.IsRuleV3 && session.CanStart, "Rule 3");
+            if (stage == "i5-solo")
+            {
+                var optional = PackageReader.Load(Path.Combine(serviceSaveRoot, "optional", "manifest.json"));
+                check(optional.switch_outs.Single().narration == null, "Optional narration");
+                click("単独交流を開始");
+                check(session.Limit == 10 && session.RemainingStamina == 17 && !Control("Switch").interactable, "Initial");
+                Move();
+                Shot("01-actions");
+                Choose("B");
+                Press(Control("Back"));
+                check(session.TurnCount == 1, "No cost");
+                Change("B", 2);
+                Move();
+                Change("C", 1);
+                check(session.Image == null, "Text only");
+                Shot("02-text");
+                Move();
+                Change("A", 1);
+                check(session.Image != null, "Start only");
+                Move();
+                Change("C", 2);
+                check(session.Image == null, "Exit then text");
+                Move();
+                Move();
+                check(session.Score.Total == 69 && session.Score.Fee == 600 && session.TurnCount == 10, "WPF score");
+                File.WriteAllLines(Path.Combine(serviceSaveRoot, "turns.txt"), session.Rule3.History
+                    .Where(e => e.Action != null).Select(e => $"{e.After.Turns} {e.Action.Asset.CandidateId} {e.After.Seed}"));
+                Shot("03-score");
+                Press(Control("Replay"));
+                check(session.Interaction.interaction_type_id == "A" && session.TurnCount == 0, "Replay from A");
+                Move();
+                Change("B", 2);
+                Move();
+                Change("A", 1);
+                Press(Control("End"));
+                Press(finishDialog.Find("Dialog/Accept").GetComponent<Button>());
+                check(session.Score.Total == 39 && session.Score.Fee == 80, "Solo manual");
+                return;
+            }
+
+            click("1席営業へ");
+            check(serviceMode && serviceV2 != null, "Enter service");
+            var owner = serviceV2;
+            var store = owner.VerificationStore;
+            FileStream Block() => new FileStream(store.LockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            switch (stage)
+            {
+                case "i5-before":
+                    click("次の客を迎える");
+                    click("配席して開始");
+                    Move();
+                    check(owner.Generation == 3, "Seat and action");
+                    Choose("B");
+                    check(owner.Generation == 3 && session.Interaction.interaction_type_id == "A", "Selection not saved");
+                    break;
+                case "i5-exit":
+                    check(owner.Generation == 3 && session.State == PlayState.Playing && session.TurnCount == 1 &&
+                        session.Interaction.interaction_type_id == "A", "Resume before switch");
+                    Choose("B");
+                    Shot("04-choice");
+                    var initial = session;
+                    var before = File.ReadAllBytes(store.SavePath);
+                    using (Block()) Press(Control("CommitSwitch"));
+                    check(session == initial && session.TurnCount == 1 && owner.Generation == 3 && owner.SaveError != null &&
+                        before.SequenceEqual(File.ReadAllBytes(store.SavePath)), "Switch write rollback");
+                    Shot("05-retry");
+                    using (var stale = new SingleSeatServiceV2(standalone, serviceSaveRoot))
+                    {
+                        Press(Control("CommitSwitch"));
+                        check(!stale.Switch(stale.Revision, "B") && stale.ReloadRequired && stale.Generation == 3, "Conflict");
+                    }
+                    check(owner.Generation == 4 && session.NextFrame && session.TurnCount == 2 &&
+                        session.Interaction.interaction_type_id == "B" && session.RemainingStamina == 16, "Exit unread");
+                    Shot("06-exit");
+                    break;
+                case "i5-start":
+                case "i5-read":
+                    check(session.NextFrame && session.FrameIndex == 0 && session == unreadResume && owner.Generation == 4,
+                        "Resume first page");
+                    Shot("07-resume");
+                    Press(Control("Next"));
+                    check(session.FrameIndex == 1 && session.CanContinue && owner.Generation == 4, "Page only");
+                    Shot("08-start");
+                    click("店内へ戻る");
+                    Shot("08-floor");
+                    click("結果を確認する");
+                    check(session.FrameIndex == 1 && owner.Generation == 4, "Floor preserves unread");
+                    OpenHistory();
+                    Shot("09-history");
+                    CloseHistory();
+                    check(session.FrameIndex == 1 && owner.Generation == 4, "History preserves unread");
+                    if (stage == "i5-start") break;
+                    using (Block()) Press(Control("Next"));
+                    check(session.CanContinue && session.FrameIndex == 1 && owner.Generation == 4 && owner.SaveError != null,
+                        "Read rollback");
+                    Press(Control("Next"));
+                    check(owner.Generation == 5 && session.State == PlayState.Playing, "Switch read");
+                    break;
+                case "i5-finish":
+                    check(owner.Generation == 5 && session.TurnCount == 2 && session.FrameIndex == 1 &&
+                        !Control("Switch").interactable, "Read restored");
+                    Move();
+                    Change("A", 1);
+                    check(session.Estimate == 80 && session.ActionsTaken == 2 && session.TurnCount == 4, "WPF quote");
+                    Press(Control("End"));
+                    Shot("10-confirm");
+                    Press(finishDialog.Find("Dialog/Accept").GetComponent<Button>());
+                    check(owner.Pending.Satisfaction == 39 && owner.Pending.Fee == 80 && owner.Generation == 10, "Pending");
+                    Shot("11-pending");
+                    break;
+                case "i5-pay":
+                    check(owner.Pending.Fee == 80 && owner.Sales == 0 && owner.Generation == 10, "Pending restored");
+                    var id = owner.Pending.Id;
+                    using (new FileStream(store.SavePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                        click("精算する");
+                    check(owner.Pending != null && owner.Generation == 10 && owner.Sales == 0, "Sharing violation");
+                    click("精算を再試行");
+                    check(owner.Settle(id) == owner.History.Single() && owner.Generation == 11 && owner.Sales == 80,
+                        "Idempotent settlement");
+                    Shot("12-paid");
+                    break;
+                case "i5-paid":
+                    check(owner.History.Count == 1 && owner.Sales == 80 && !owner.SeatOccupied &&
+                        owner.Generation == 11, "Ledger restored");
+                    var json = File.ReadAllText(store.SavePath);
+                    void Reject(string oldText, string newText)
+                    {
+                        var root = Path.Combine(serviceSaveRoot, "invalid");
+                        var file = new ServiceSaveStoreV2(standalone, root);
+                        Directory.CreateDirectory(Path.GetDirectoryName(file.SavePath));
+                        check(json.Contains(oldText), "Fixture " + oldText);
+                        File.WriteAllText(file.SavePath, json.Replace(oldText, newText));
+                        try { using var invalid = new SingleSeatServiceV2(standalone, root); }
+                        catch (InvalidDataException) { check(true, "Rejected " + newText); return; }
+                        throw new InvalidOperationException("Accepted " + newText);
+                    }
+                    Reject("\"turn_limit\":10", "\"turn_limit\":20");
+                    Reject("\"initial_stamina\":17", "\"initial_stamina\":18");
+                    Reject("\"to\":\"B\"", "\"to\":\"D\"");
+                    Reject("\"from\":\"B\"", "\"from\":\"A\"");
+                    Reject("B-start-normal-1", "A-start-normal-1");
+                    Reject("B-match_partner", "A-match_partner");
+                    Reject("\"fee\":80", "\"fee\":90");
+                    Reject("\"read\":true", "\"read\":false");
+                    break;
+                default: throw new InvalidOperationException(stage);
+            }
+        }
+
         private void VerifyServiceScreenV2(string stage, Action<bool,string> check, Action<string> click)
         {
             void Shot(string label) => Capture(Path.Combine(serviceSaveRoot, label + ".png"), Screen.width, Screen.height);

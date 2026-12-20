@@ -21,7 +21,7 @@ namespace PromptMatrixGame
             }
             if (session.Image == null)
             {
-                Sign(Area(scene, "Welcome", .26f, .39f, .48f, .22f), session.Employee.name + " と交流を開始", Pine);
+                Sign(Area(scene, "Welcome", .26f, .39f, .48f, .22f), session.IsTransition ? session.ActionName : session.Employee.name + " と交流を開始", Pine);
                 return;
             }
             cafe.color = new Color(.68f, .71f, .71f);
