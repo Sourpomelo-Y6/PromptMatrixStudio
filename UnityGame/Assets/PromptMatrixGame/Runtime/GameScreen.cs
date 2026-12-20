@@ -74,6 +74,13 @@ namespace PromptMatrixGame
             else serviceSaveRoot = Path.Combine(Application.persistentDataPath, "Debug", "SingleSeatService");
             if (!string.IsNullOrEmpty(saveVerification))
             {
+                if (saveVerification.StartsWith("f8-", StringComparison.Ordinal))
+                {
+                    yield return null;
+                    try { VerifyMulti(saveVerification); Application.Quit(0); }
+                    catch (Exception ex) { Debug.LogException(ex); Application.Quit(1); }
+                    yield break;
+                }
                 if (saveVerification.StartsWith("i5-", StringComparison.Ordinal) || saveVerification.StartsWith("g6-", StringComparison.Ordinal) || saveVerification == "v4-floor" || saveVerification == "v4-visit" || saveVerification == "v4-art" || saveVerification == "solo-art") yield return null;
                 try
                 {
@@ -357,7 +364,7 @@ namespace PromptMatrixGame
             title.text = "PromptMatrixGame　単独交流";
             loadedPath.text = session.ManifestPath ?? "manifest.jsonのパスを入力して読込してください。";
             notice.text = !session.HasPackage ? "版1は固定反応、版2～4は通常交流に対応します。"
-                : session.IsRuleV3 ? "版4　ルール版3　単独交流・1席営業　最大10手"
+                : session.IsRuleV3 ? "版4　ルール版3　単独交流・1席営業・複数席営業　最大10手"
                 : session.UsesGauges ? "版4　ルール版2　単独交流・1席営業　最大5手"
                 : session.IsFullInteraction ? (session.Independent ? "版4" : "版3") + "の通常交流　最大3ターン"
                 : session.IsNormalPlay ? "通常交流　最大3ターン" : "検証用　収録セルの固定反応を1回再生";
@@ -484,7 +491,9 @@ namespace PromptMatrixGame
             Card(.03f, "単独交流", "左で選んだ相手と交流します。\n参考料金は売上に含めません。", "単独交流を開始", () => session.Start(), session.CanStart);
             if (CanOfferService)
                 Card(.52f, "1席営業", "客は店内で迎えます。\n配席から精算まで自動保存します。", "1席営業へ", EnterService, true);
-            Caption(Area(modePanel, "Notice", .03f, .80f, .94f, .17f),
+            if (session.IsRuleV3 && CanOfferService)
+                Sign(Area(modePanel, "OpenMulti", .52f, .81f, .45f, .155f), "複数席営業へ　2～4席", Pine, EnterMulti, false);
+            Caption(Area(modePanel, "Notice", .03f, .80f, session.IsRuleV3 ? .45f : .94f, .17f),
                 serviceLoadError ?? (session.CanStart ? session.Message : session.SelectionStatus), 20, Paper);
         }
 
@@ -613,6 +622,6 @@ namespace PromptMatrixGame
             }
             finally { cameraView.targetTexture = previous; RenderTexture.active = active; target.Release(); Destroy(target); Destroy(image); }
         }
-        private void OnDestroy() { CloseHistory(); preview.Dispose(); CloseDesk(); standalone.Dispose(); if (font != null) Destroy(font); }
+        private void OnDestroy() { ReleaseMultiArt(); CloseHistory(); preview.Dispose(); CloseDesk(); standalone.Dispose(); if (font != null) Destroy(font); }
     }
 }

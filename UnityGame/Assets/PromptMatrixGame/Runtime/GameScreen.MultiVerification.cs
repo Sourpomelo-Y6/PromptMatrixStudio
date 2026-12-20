@@ -1,0 +1,169 @@
+using System;
+using System.IO;
+using System.Linq;
+using PromptMatrixGame.Rules;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+namespace PromptMatrixGame
+{
+    public sealed partial class GameScreen
+    {
+        private void VerifyMulti(string stage)
+        {
+            var root = PackageReader.Resolve(serviceSaveRoot);
+            int checks = 0;
+            void Check(bool ok, string why)
+            {
+                if (!ok) throw new InvalidOperationException($"{stage} {why} / {page} {multi?.Time} {multiMessage} {multi?.Error}");
+                checks++;
+            }
+            Button Find(string id) => transformCanvas.GetComponentsInChildren<Button>().SingleOrDefault(b => b.name == id);
+            void Click(string id)
+            {
+                var b = Find(id);
+                Check(b != null && b.IsInteractable(), id);
+                b.OnPointerClick(new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left });
+                Check(multi?.Error == null, "after " + id);
+            }
+            void Shot(string name)
+            {
+                Canvas.ForceUpdateCanvases();
+                foreach (var b in multiRoot.GetComponentsInChildren<Button>())
+                {
+                    var corners = new Vector3[4];
+                    ((RectTransform)b.transform).GetWorldCorners(corners);
+                    Check(corners.Select(cameraView.WorldToViewportPoint).All(p =>
+                        p.x >= 0 && p.y >= 0 && p.x <= 1 && p.y <= 1), "outside " + b.name);
+                }
+                Capture(Path.Combine(root, name + ".png"), Screen.width, Screen.height);
+            }
+            void Frames()
+            {
+                if (Find("Frame") != null) Click("Frame");
+            }
+            Refresh();
+            Check(preview.HasPackage, "manifest " + manifest.text + " " + session.Message);
+            Click("EnterNormalFromPreview");
+            Click("OpenMulti");
+            string record = Path.Combine(root, "checkpoint.txt");
+            string Snapshot() => $"{multi.Time}|{multi.Generation}|{multi.Sales}|" +
+                string.Join(";", multi.Visits.Select(v => $"{v.Id:N},{v.Status},{v.Seat},{v.Employee},{v.Phase},{v.State?.Seed},{v.State?.Turns},{v.Intervening},{v.Paid}"));
+            if (stage == "f8-start")
+            {
+                Check(page == FloorPage.Setup && seats == 2 && openingMode == ServiceMode.SemiAutomatic, "defaults");
+                Click("Seats4");
+                Click("StartDay");
+                Click("Step");
+                Check(multi.CanSeat && multi.Queue.Count() == 2, "queue");
+                for (int i = 1; i <= 4; i++)
+                {
+                    while (!multi.CanSeat && multi.Time < 7) Click("Step");
+                    int t = multi.Time;
+                    Click("Assign");
+                    if (i == 2)
+                    {
+                        Check(!Find("Employee0").IsInteractable(), "busy");
+                        Shot("01-seating");
+                    }
+                    Click("CommitSeat");
+                    Check(multi.Time == t && multi.Occupied.Count() == i, "seated " + i);
+                }
+                Check(multi.Time == 6 && multi.Occupied.Select(v => v.Employee).Distinct().Count() == 4, "four");
+                Shot("02-floor");
+                Click("Visit4");
+                Click("Take");
+                Shot("03-intervene");
+                int before = multi.Generation;
+                Click("Reservematch_partner");
+                Check(multi.Generation == before && multi.Time == 6 && multi.Occupied.Last().Reservation != null, "reserve only");
+                Click("Step");
+                Check(multi.Time == 7 && multi.Occupied.Last().Phase == PlayPhaseV3.Unread && !Find("Step").IsInteractable(), "unread");
+                File.WriteAllText(record, Snapshot());
+            }
+            else if (stage == "f8-resume")
+            {
+                Check(Snapshot() == File.ReadAllText(record) && !multi.Running && multi.SeatCount == 4, "resume");
+                Click("Visit4");
+                Shot("04-resume");
+                Click("Read");
+                Click("End");
+                Click("Confirm");
+                var v = selected;
+                int fee = v.Score.Fee;
+                int prior = multi.Sales;
+                Click("Settle");
+                Check(multi.Sales == prior + fee && multi.Settle(0, v.Id) == v && multi.Sales == prior + fee, "receipt");
+                Click("Visit1");
+                Frames();
+                Click("Take");
+                Click("ReturnAuto");
+                Check(!multi.Occupied.Any(x => x.Intervening), "returned");
+                Click("Cycle");
+                Check(multi.Mode == ServiceMode.Automatic, "auto mode");
+                Click("Run");
+                Click("Pause");
+                Check(!multi.Running && multi.Time == 7, "pause");
+                Click("Run");
+                for (int i = 0; i < 32 && multi.Running; i++) { nextTick = 0; UpdateMulti(); }
+                Check(multi.Finished && page == FloorPage.Ledger && multi.Visits.Count == 8 &&
+                    multi.Completed >= 4 && multi.Sales == multi.Visits.Sum(x => x.Score?.Fee ?? 0), "daily");
+                Shot("05-ledger");
+                File.WriteAllText(Path.Combine(root, "paid.txt"), Snapshot());
+                Click("Receipt4");
+                Check(selected.Id == v.Id && Find("Settle") == null, "paid history");
+                Click("Shop");
+                Click("Exit");
+                Click("OpenMulti");
+                Check(page == FloorPage.Ledger && Snapshot() == File.ReadAllText(Path.Combine(root, "paid.txt")), "reopen paid");
+                var paidDay = multi;
+                Click("NextDay");
+                Click("ModeSemiAutomatic");
+                Click("StartDay");
+                Check(day == 2 && multi.Sales == 0 && multi.Time == 0, "separate day");
+                Click("Step");
+                Click("Step");
+                Click("Step");
+                for (int i = 1; i <= 4; i++)
+                {
+                    while (!multi.CanSeat && multi.Time < 7) Click("Step");
+                    Click("Assign");
+                    Click("CommitSeat");
+                }
+                while (multi.Time < 11) Click("Step");
+                Check(multi.Occupied.Count() == 4 && multi.Queue.Count() == 2 &&
+                    multi.Remaining(multi.Queue.First()) == 1, "full queue");
+                Shot("06-queue");
+                Click("Visit4");
+                Frames();
+                Click("Take");
+                Check(!Find("Switch").IsInteractable() && selected.History.Last().Kind == EntryKindV3.Switch,
+                    "consecutive switch rejected");
+                Click("ReturnAuto");
+                var eligible = multi.Occupied.First(v => v.Session.CheckSwitch("B") == SwitchBlock.None);
+                Click("Visit" + eligible.Seat);
+                Frames();
+                Click("Take");
+                Click("Switch");
+                Click("ChooseB");
+                Click("Step");
+                Click("Visit" + eligible.Seat);
+                Check(selected.History.Last().Kind == EntryKindV3.Switch &&
+                    multi.Visits[4].Status == VisitStatus.Timeout, "switch and timeout");
+                Frames();
+                Click("Read");
+                Click("ReturnAuto");
+                Check(page == FloorPage.Shop && !multi.Occupied.Any(v => v.Intervening), "resume after switch");
+                Click("Exit");
+                Check(paidDay.Sales == 4060, "first day intact");
+                File.WriteAllText(Path.Combine(root, stage + ".txt"),
+                    $"{Screen.width}x{Screen.height} checks={checks} completed={paidDay.Completed} sales={paidDay.Sales} generation={paidDay.Generation}");
+                return;
+            }
+            else throw new ArgumentException(stage);
+            File.WriteAllText(Path.Combine(root, stage + ".txt"),
+                $"{Screen.width}x{Screen.height} checks={checks} completed={multi.Completed} sales={multi.Sales} generation={multi.Generation}");
+        }
+    }
+}

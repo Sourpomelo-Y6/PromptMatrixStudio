@@ -81,6 +81,17 @@ namespace PromptMatrixGame
             ReactionName = NextFrame ? "いったんやめる" : "開始";
         }
 
+        internal (string Path, string Text)[] FloorFrames(string employee, string from, string to)
+        {
+            var exit = from == to ? null : package.switch_outs?.SingleOrDefault(x => x.character_id == employee &&
+                x.interaction_type_id == from);
+            var entry = package.FindScene(new Cell { character_id = employee, interaction_type_id = to,
+                action_id = "start", reaction_id = "normal" })?.variants.FirstOrDefault();
+            string PathOf(string path) => path == null ? null : PackageReader.ImagePath(directory, path);
+            return NormalPlayContract.SwitchFrames(ById(from).name, ById(to).name,
+                PathOf(exit?.image), exit?.narration?.ja, PathOf(entry?.image), entry?.dialogue?.ja);
+        }
+
         internal Variant StartVariant(string target) => package.FindScene(new Cell
         {
             character_id = Employee.character_id, interaction_type_id = target, action_id = "start", reaction_id = "normal"
