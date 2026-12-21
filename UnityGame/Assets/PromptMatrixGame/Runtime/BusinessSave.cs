@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 namespace PromptMatrixGame.Rules
 {
@@ -13,7 +14,11 @@ namespace PromptMatrixGame.Rules
         private readonly Func<uint, int, int, ManualFloor> factory;
         private readonly DailyLedger book = new DailyLedger();
         private readonly List<byte[]> journals = new List<byte[]>();
+        private readonly List<OpeningConditions> mornings = new List<OpeningConditions>();
         private byte[] active;
+        public bool UsesProgression { get; private set; }
+        public OpeningConditions Opening => UsesProgression ? mornings[mornings.Count - 1] : null;
+        private OpeningConditions NextMorning() => new OpeningConditions(new ServiceRecords(History, History.Count));
         public Guid Id { get; }
         public long Generation { get; private set; }
         public BusinessPhase Phase { get; private set; }
@@ -42,6 +47,7 @@ namespace PromptMatrixGame.Rules
             if (create)
             {
                 if (bytes != null) throw new IOException("既存の経営を上書きできません。");
+                UsesProgression = true;
                 Save(BusinessPhase.Preparing);
             }
             else
@@ -76,6 +82,7 @@ namespace PromptMatrixGame.Rules
             Require(floor.WaitingCapacity == costs.Capacity && floor.WaitingPatience == 4);
             Require(floor.SeatCount == seats && floor.DaySeed == book.NextSeed && floor.Revision == 0 &&
                 !floor.Finished && !floor.ReloadRequired);
+            if (UsesProgression) floor.SetOpening(Opening);
             return floor;
         }
 
@@ -142,10 +149,40 @@ namespace PromptMatrixGame.Rules
             }
         }
 
-        private static void WriteDay(BinaryWriter w, int day, int seats, byte[] bytes, DailyResult result)
+        // Compare canonical bytes from replay. Never allocate collections from untrusted counts.
+        private static void Verify(BinaryReader r, Action<BinaryWriter> write)
+        {
+            using var stream = new MemoryStream();
+            using var w = new BinaryWriter(stream);
+            write(w);
+            Require(r.ReadBytes(checked((int)stream.Length)).SequenceEqual(stream.ToArray()));
+        }
+
+        private static void WriteVisits(BinaryWriter w, DailyResult result)
+        {
+            w.Write(result.Visits.Count);
+            foreach (var v in result.Visits)
+            {
+                w.Write(v.Id.ToByteArray());
+                w.Write(v.Guest);
+                w.Write((byte)v.Status);
+                w.Write(v.Employee ?? "");
+                w.Write(v.Paid ?? -1);
+                w.Write(v.Satisfaction ?? -1);
+                w.Write(v.Actions.Count);
+                foreach (var action in v.Actions)
+                {
+                    w.Write(action.Id);
+                    w.Write(action.Count);
+                }
+            }
+        }
+
+        private void WriteDay(BinaryWriter w, int day, int seats, byte[] bytes, DailyResult result)
         {
             w.Write(day);
             w.Write(seats);
+            if (UsesProgression) mornings[day - 1].Write(w);
             w.Write(bytes?.Length ?? 0);
             if (bytes != null) w.Write(bytes);
             if (result == null) return;
@@ -153,6 +190,7 @@ namespace PromptMatrixGame.Rules
             w.Write(result.Sales);
             w.Write(result.Expenses);
             w.Write(result.Closing);
+            if (UsesProgression) WriteVisits(w, result);
         }
 
         private void Save(BusinessPhase phase, int seats = 0, byte[] bytes = null, DailyResult result = null, bool buy = false)
@@ -160,29 +198,46 @@ namespace PromptMatrixGame.Rules
             using var stream = new MemoryStream();
             using var w = new BinaryWriter(stream);
             int? purchased = buy ? book.NextDay : PurchaseDay;
-            w.Write(purchased.HasValue ? 2 : 1);
+            w.Write(UsesProgression ? 3 : purchased.HasValue ? 2 : 1);
             w.Write(file.Fingerprint);
             w.Write(Id.ToByteArray());
             w.Write(checked(Generation + 1));
             w.Write((byte)phase);
             w.Write(result?.Closing ?? Balance);
             w.Write(History.Count + (result == null ? 0 : 1));
-            if (purchased.HasValue) w.Write(purchased.Value);
+            if (UsesProgression)
+            {
+                w.Write(purchased ?? 0);
+                w.Write(OpeningConditions.RuleVersion);
+                w.Write(OpeningConditions.StartDay);
+            }
+            else if (purchased.HasValue) w.Write(purchased.Value);
             for (int i = 0; i < History.Count; i++)
                 WriteDay(w, i + 1, History[i].Seats, journals[i], History[i]);
             if (phase != BusinessPhase.Preparing)
                 WriteDay(w, book.NextDay, seats, bytes, result);
+            var next = UsesProgression && phase == BusinessPhase.Preparing ? NextMorning() : null;
+            next?.Write(w);
             file.Write(stream.ToArray());
+            if (next != null) mornings.Add(next);
             PurchaseDay = purchased;
             Generation++;
             Phase = phase;
+        }
+
+        private void RestoreMorning(BinaryReader r)
+        {
+            var morning = NextMorning();
+            Verify(r, morning.Write);
+            mornings.Add(morning);
         }
 
         private void Restore(byte[] bytes)
         {
             using var r = new BinaryReader(new MemoryStream(bytes));
             int version = r.ReadInt32();
-            Require((version == 1 || version == 2) && r.ReadString() == file.Fingerprint &&
+            UsesProgression = version == 3;
+            Require((version == 1 || version == 2 || UsesProgression) && r.ReadString() == file.Fingerprint &&
                 new Guid(r.ReadBytes(16)) == Id);
             Generation = r.ReadInt64();
             Phase = (BusinessPhase)r.ReadByte();
@@ -192,7 +247,14 @@ namespace PromptMatrixGame.Rules
                 count <= bytes.Length / 12 && (Phase != BusinessPhase.Posted || count > 0));
             long expected = 1;
             int days = count + (Phase == BusinessPhase.Serving ? 1 : 0);
-            if (version == 2)
+            if (UsesProgression)
+            {
+                int purchase = r.ReadInt32();
+                Require(purchase >= 0 && purchase <= days && r.ReadInt32() == OpeningConditions.RuleVersion &&
+                    r.ReadInt32() == OpeningConditions.StartDay);
+                if (purchase > 0) PurchaseDay = purchase;
+            }
+            else if (version == 2)
             {
                 PurchaseDay = r.ReadInt32();
                 Require(PurchaseDay > 0 && PurchaseDay <= days);
@@ -201,7 +263,9 @@ namespace PromptMatrixGame.Rules
             {
                 Require(r.ReadInt32() == book.NextDay);
                 bool buy = PurchaseDay == book.NextDay;
-                var floor = NewFloor(r.ReadInt32(), buy);
+                int seats = r.ReadInt32();
+                if (UsesProgression) RestoreMorning(r);
+                var floor = NewFloor(seats, buy);
                 int length = r.ReadInt32();
                 Require(length >= 0 && length <= bytes.Length - r.BaseStream.Position);
                 var payload = length == 0 ? null : r.ReadBytes(length);
@@ -216,6 +280,7 @@ namespace PromptMatrixGame.Rules
                     var result = book.Close(floor);
                     Require(result.Opening == r.ReadInt64() && result.Sales == r.ReadInt64() &&
                         result.Expenses == r.ReadInt64() && result.Closing == r.ReadInt64());
+                    if (UsesProgression) Verify(r, w => WriteVisits(w, result));
                     journals.Add(payload);
                     expected += i == count - 1 && Phase == BusinessPhase.Posted ? 1 : 2;
                 }
@@ -225,6 +290,7 @@ namespace PromptMatrixGame.Rules
                     active = payload;
                 }
             }
+            if (UsesProgression && Phase == BusinessPhase.Preparing) RestoreMorning(r);
             Require(expected == Generation && balance == Balance && r.BaseStream.Position == bytes.Length);
         }
     }

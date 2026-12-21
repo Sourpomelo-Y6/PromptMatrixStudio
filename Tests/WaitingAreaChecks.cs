@@ -141,7 +141,7 @@ public static class WaitingAreaChecks
         var store = new FloorStorage(Path.Combine(root, "Businesses"), fingerprint, b.Id);
         var bytes = store.Load();
         using var r = new BinaryReader(new MemoryStream(bytes));
-        Check(r.ReadInt32() == 2 && r.ReadString() == fingerprint, "new format");
+        Check(r.ReadInt32() == 3 && r.ReadString() == fingerprint, "new format");
         r.ReadBytes(16 + 8 + 1 + 8 + 4);
         bytes[(int)r.BaseStream.Position] = 1;
         store.Write(bytes);

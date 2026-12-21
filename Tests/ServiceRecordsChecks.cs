@@ -15,12 +15,12 @@ public static class ServiceRecordsChecks
     private static readonly string[] Guests = { "match", "other" };
     private static readonly string[] Interactions = { "A", "B", "C", "D" };
 
-    private static ManualFloor Floor(uint seed, int capacity, int[] schedule = null) =>
+    internal static ManualFloor Floor(uint seed, int capacity, int[] schedule = null) =>
         new ManualFloor(Staff, Guests, (s, g, i, n) =>
             new NormalPlaySessionV3(Interactions, i, g == "match", n,
                 (id, a, r) => id == "A" || id == "B" ||
                     (id == "C" && (a == NormalPlayRulesV2.Match || a == NormalPlayRulesV2.Direct)),
-                (a, b, c, d) => new NormalPlayAsset("mock", "mock.png", "台詞", "描写")),
+                (a, b, c, d) => new NormalPlayAsset($"{a}-{b}-{c}-{d % 3 + 1}", "mock.png", "台詞", "描写")),
             seed, seats: 4, capacity: capacity, schedule: schedule,
             interactions: Interactions, affinity: (s, g) => g == "match");
 

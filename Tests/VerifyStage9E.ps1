@@ -7,5 +7,6 @@ Write-Host $run.FullName
 Add-Type -CompilerOptions '/define:DEBUG' -Path "$repo/PromptMatrixStudio/Common/StudioStorage.cs",
     "$runtime/NormalPlaySession.cs","$runtime/NormalPlaySessionV2.cs","$runtime/NormalPlaySessionV3.cs",
     "$runtime/ManualFloor.cs","$runtime/AutomaticFloor.cs","$runtime/FloorStorage.cs",
-    "$runtime/DailyFinance.cs","$runtime/BusinessSave.cs","$PSScriptRoot/WaitingAreaChecks.cs"
+    "$runtime/DailyFinance.cs","$runtime/ServiceRecords.cs","$runtime/OpeningConditions.cs",
+    "$runtime/BusinessSave.cs","$PSScriptRoot/WaitingAreaChecks.cs"
 [WaitingAreaChecks]::Run($run.FullName) | Tee-Object -FilePath "$run/summary.txt"
