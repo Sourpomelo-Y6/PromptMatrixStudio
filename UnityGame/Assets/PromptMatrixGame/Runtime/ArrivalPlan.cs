@@ -4,6 +4,16 @@ using System.Linq;
 
 namespace PromptMatrixGame.Rules
 {
+    internal sealed partial class ManualFloor
+    {
+        internal ManualFloor WithPlan(ArrivalPlan plan, string[] roster)
+        {
+            if (!guests.SequenceEqual(roster) || ClosingTime != 20 || storage != null)
+                throw new System.IO.InvalidDataException("来店予定と営業条件が一致しません。");
+            return plan.Open(employees, start, seed, SeatCount, capacity, interactionOrder, matches);
+        }
+    }
+
     internal enum ArrivalKind { Normal, Quiet, Early, Late, Busy }
 
     internal sealed class ArrivalBlock

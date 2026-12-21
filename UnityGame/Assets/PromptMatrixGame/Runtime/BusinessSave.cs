@@ -16,6 +16,13 @@ namespace PromptMatrixGame.Rules
         private readonly List<byte[]> journals = new List<byte[]>();
         private readonly List<OpeningConditions> mornings = new List<OpeningConditions>();
         private byte[] active;
+        private const int PlannedRule = 4;
+        private readonly string[] roster;
+        private uint arrivalSeed;
+        private ArrivalBlock block;
+        private readonly List<ArrivalPlan> plans = new List<ArrivalPlan>();
+        public IReadOnlyList<ArrivalPlan> Plans => plans.AsReadOnly();
+        public ArrivalPlan CurrentPlan => plans.Count == 0 ? null : plans[plans.Count - 1];
         public int RuleVersion { get; private set; }
         public bool UsesProgression => RuleVersion != 0;
         public OpeningConditions Opening => UsesProgression ? mornings[mornings.Count - 1] : null;
@@ -35,10 +42,14 @@ namespace PromptMatrixGame.Rules
 
         // Pass StudioStorage.DataDirectory and StudioStorage.ResolveDataFile at the host boundary.
         internal BusinessSave(string directory, Func<string, string> resolve, string fingerprint,
-            Guid id, Func<uint, int, int, ManualFloor> factory, bool create)
+            Guid id, Func<uint, int, int, ManualFloor> factory, bool create,
+            IEnumerable<string> arrivalRoster = null, uint? newArrivalSeed = null)
         {
             if (id == Guid.Empty) throw new ArgumentException(nameof(id));
             Id = id;
+            roster = arrivalRoster?.ToArray();
+            if (newArrivalSeed.HasValue && (!create || roster == null))
+                throw new ArgumentException(nameof(newArrivalSeed));
             this.factory = factory ?? throw new ArgumentNullException(nameof(factory));
             file = new FloorStorage(resolve(Path.Combine(directory, "Businesses")), fingerprint, id);
             if (resolve(file.PathName) != file.PathName || resolve(file.Mirror) != file.Mirror ||
@@ -48,7 +59,9 @@ namespace PromptMatrixGame.Rules
             if (create)
             {
                 if (bytes != null) throw new IOException("既存の経営を上書きできません。");
-                RuleVersion = OpeningConditions.RuleVersion;
+                // Opt in only for the planned-day path. The existing Unity entry stays on format 3.
+                RuleVersion = newArrivalSeed.HasValue ? PlannedRule : OpeningConditions.RuleVersion;
+                arrivalSeed = newArrivalSeed.GetValueOrDefault();
                 Save(BusinessPhase.Preparing);
             }
             else
@@ -83,6 +96,11 @@ namespace PromptMatrixGame.Rules
             Require(floor.WaitingCapacity == costs.Capacity && floor.WaitingPatience == 4);
             Require(floor.SeatCount == seats && floor.DaySeed == book.NextSeed && floor.Revision == 0 &&
                 !floor.Finished && !floor.ReloadRequired);
+            if (RuleVersion == PlannedRule)
+            {
+                Require(CurrentPlan.Day == book.NextDay);
+                floor = floor.WithPlan(CurrentPlan, roster);
+            }
             if (UsesProgression) floor.SetOpening(Opening, RuleVersion);
             return floor;
         }
@@ -190,11 +208,36 @@ namespace PromptMatrixGame.Rules
             }
         }
 
+        private ArrivalBlock BlockFor(int day)
+        {
+            if (day == 1) return new ArrivalBlock(arrivalSeed);
+            return day == block.FirstDay + 10 ? block.Next() : block;
+        }
+
+        private static void WritePlan(BinaryWriter w, ArrivalPlan plan)
+        {
+            w.Write(plan.Day);
+            w.Write((byte)plan.Kind);
+            w.Write(plan.Times.Count);
+            for (int i = 0; i < plan.Times.Count; i++)
+            {
+                w.Write(plan.Times[i]);
+                w.Write(plan.Guests[i]);
+            }
+        }
+
+        private static void WriteBlock(BinaryWriter w, ArrivalBlock value)
+        {
+            w.Write(value.FirstDay);
+            foreach (var kind in value.Days) w.Write((byte)kind);
+        }
+
         private void WriteDay(BinaryWriter w, int day, int seats, byte[] bytes, DailyResult result)
         {
             w.Write(day);
             w.Write(seats);
             if (UsesProgression) mornings[day - 1].Write(w);
+            if (RuleVersion == PlannedRule) WritePlan(w, plans[day - 1]);
             w.Write(bytes?.Length ?? 0);
             if (bytes != null) w.Write(bytes);
             if (result == null) return;
@@ -210,7 +253,10 @@ namespace PromptMatrixGame.Rules
             using var stream = new MemoryStream();
             using var w = new BinaryWriter(stream);
             int? purchased = buy ? book.NextDay : PurchaseDay;
-            w.Write(UsesProgression ? 3 : purchased.HasValue ? 2 : 1);
+            var next = UsesProgression && phase == BusinessPhase.Preparing ? NextMorning() : null;
+            var nextBlock = RuleVersion == PlannedRule && next != null ? BlockFor(next.Day) : block;
+            var pending = next == null ? null : nextBlock?.Plan(next, roster);
+            w.Write(RuleVersion == PlannedRule ? 4 : UsesProgression ? 3 : purchased.HasValue ? 2 : 1);
             w.Write(file.Fingerprint);
             w.Write(Id.ToByteArray());
             w.Write(checked(Generation + 1));
@@ -222,15 +268,25 @@ namespace PromptMatrixGame.Rules
                 w.Write(purchased ?? 0);
                 w.Write(RuleVersion);
                 w.Write(OpeningConditions.StartDay);
+                if (RuleVersion == PlannedRule)
+                {
+                    w.Write(arrivalSeed);
+                    WriteBlock(w, nextBlock);
+                }
             }
             else if (purchased.HasValue) w.Write(purchased.Value);
             for (int i = 0; i < History.Count; i++)
                 WriteDay(w, i + 1, History[i].Seats, journals[i], History[i]);
             if (phase != BusinessPhase.Preparing)
                 WriteDay(w, book.NextDay, seats, bytes, result);
-            var next = UsesProgression && phase == BusinessPhase.Preparing ? NextMorning() : null;
             next?.Write(w);
+            if (pending != null) WritePlan(w, pending);
             file.Write(stream.ToArray());
+            if (pending != null)
+            {
+                block = nextBlock;
+                plans.Add(pending);
+            }
             if (next != null) mornings.Add(next);
             PurchaseDay = purchased;
             Generation++;
@@ -241,6 +297,13 @@ namespace PromptMatrixGame.Rules
         {
             var morning = NextMorning();
             Verify(r, morning.Write);
+            if (RuleVersion == PlannedRule)
+            {
+                block = BlockFor(morning.Day);
+                var plan = block.Plan(morning, roster);
+                Verify(r, w => WritePlan(w, plan));
+                plans.Add(plan);
+            }
             mornings.Add(morning);
         }
 
@@ -248,7 +311,7 @@ namespace PromptMatrixGame.Rules
         {
             using var r = new BinaryReader(new MemoryStream(bytes));
             int version = r.ReadInt32();
-            Require((version == 1 || version == 2 || version == 3) && r.ReadString() == file.Fingerprint &&
+            Require((version == 1 || version == 2 || version == 3 || version == 4) && r.ReadString() == file.Fingerprint &&
                 new Guid(r.ReadBytes(16)) == Id);
             Generation = r.ReadInt64();
             Phase = (BusinessPhase)r.ReadByte();
@@ -258,13 +321,20 @@ namespace PromptMatrixGame.Rules
                 count <= bytes.Length / 12 && (Phase != BusinessPhase.Posted || count > 0));
             long expected = 1;
             int days = count + (Phase == BusinessPhase.Serving ? 1 : 0);
-            if (version == 3)
+            byte[] savedBlock = null;
+            if (version >= 3)
             {
                 int purchase = r.ReadInt32();
                 RuleVersion = r.ReadInt32();
                 Require(purchase >= 0 && purchase <= days &&
-                    RuleVersion >= OpeningConditions.RecordsOnly && RuleVersion <= OpeningConditions.RuleVersion &&
+                    (version == 4 ? RuleVersion == PlannedRule && roster != null :
+                        RuleVersion >= OpeningConditions.RecordsOnly && RuleVersion <= OpeningConditions.RuleVersion) &&
                     r.ReadInt32() == OpeningConditions.StartDay);
+                if (version == 4)
+                {
+                    arrivalSeed = r.ReadUInt32();
+                    savedBlock = r.ReadBytes(sizeof(int) + 10);
+                }
                 if (purchase > 0) PurchaseDay = purchase;
             }
             else if (version == 2)
@@ -304,6 +374,11 @@ namespace PromptMatrixGame.Rules
                 }
             }
             if (UsesProgression && Phase == BusinessPhase.Preparing) RestoreMorning(r);
+            if (savedBlock != null)
+            {
+                using var blockReader = new BinaryReader(new MemoryStream(savedBlock));
+                Verify(blockReader, w => WriteBlock(w, block));
+            }
             Require(expected == Generation && balance == Balance && r.BaseStream.Position == bytes.Length);
         }
     }

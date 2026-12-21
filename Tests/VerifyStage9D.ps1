@@ -8,5 +8,5 @@ Add-Type -CompilerOptions '/define:DEBUG' -Path "$repo/PromptMatrixStudio/Common
     "$runtime/NormalPlaySession.cs","$runtime/NormalPlaySessionV2.cs","$runtime/NormalPlaySessionV3.cs",
     "$runtime/ManualFloor.cs","$runtime/AutomaticFloor.cs","$runtime/FloorStorage.cs",
     "$runtime/DailyFinance.cs","$runtime/ServiceRecords.cs","$runtime/OpeningConditions.cs",
-    "$runtime/BusinessSave.cs","$PSScriptRoot/BusinessSaveChecks.cs"
+    "$runtime/ArrivalPlan.cs","$runtime/BusinessSave.cs","$PSScriptRoot/BusinessSaveChecks.cs"
 [BusinessSaveChecks]::Run($run.FullName) | Tee-Object -FilePath "$run/summary.txt"
