@@ -31,7 +31,7 @@ public static class BusinessSaveChecks
             seed, seats, close: 3, schedule: new[] { 0 }, interactions: new[] { "A" });
 
     private static BusinessSave Load(Guid id, bool create = false, string fingerprint = null) =>
-        new BusinessSave(root, StudioStorage.ResolveDataFile, fingerprint ?? fp, id, Factory, create);
+        new BusinessSave(root, StudioStorage.ResolveDataFile, fingerprint ?? fp, id, (seed, seats, capacity) => Factory(seed, seats), create);
 
     private static string Compare(bool restart)
     {

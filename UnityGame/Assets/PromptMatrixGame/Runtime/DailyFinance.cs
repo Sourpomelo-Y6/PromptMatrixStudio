@@ -6,6 +6,8 @@ namespace PromptMatrixGame.Rules
 {
     internal sealed partial class ManualFloor
     {
+        internal int WaitingCapacity => capacity;
+        internal int WaitingPatience => patience;
         internal uint DaySeed => seed;
         internal bool AllArrived => visits.Count == arrivals.Length;
     }
@@ -45,6 +47,25 @@ namespace PromptMatrixGame.Rules
         }
     }
 
+    internal readonly struct DailyCosts
+    {
+        public const long Price = 500;
+        public const long Upkeep = 50;
+        public long Purchase { get; }
+        public long Maintenance { get; }
+        public long Total => DailyLedger.BasicCost + Purchase + Maintenance;
+        public int Capacity => Maintenance == 0 ? 2 : 3;
+
+        internal DailyCosts(bool owned, bool buy)
+        {
+            if (owned && buy) throw new InvalidOperationException("待合は購入済みです。");
+            Purchase = buy ? Price : 0;
+            Maintenance = owned || buy ? Upkeep : 0;
+        }
+
+        public long Shortfall(long balance) => Purchase == 0 || balance >= Total ? 0 : checked(Total - balance);
+    }
+
     internal sealed class DailyResult
     {
         public int Day { get; }
@@ -52,13 +73,14 @@ namespace PromptMatrixGame.Rules
         public uint Seed { get; }
         public long Opening { get; }
         public long Sales { get; }
-        public long Expenses { get; }
+        public DailyCosts Costs { get; }
+        public long Expenses => Costs.Total;
         public long Net => Sales - Expenses;
         public long Closing { get; }
         public IReadOnlyList<DailyVisit> Visits { get; }
         public int Count(VisitStatus status) => Visits.Count(v => v.Status == status);
 
-        internal DailyResult(ManualFloor floor, int day, long opening, long expenses)
+        internal DailyResult(ManualFloor floor, int day, long opening, DailyCosts costs)
         {
             if (!floor.Finished || floor.ReloadRequired || !floor.AllArrived)
                 throw new InvalidOperationException("営業と精算を完了してください。");
@@ -76,7 +98,7 @@ namespace PromptMatrixGame.Rules
             Seats = floor.SeatCount;
             Seed = floor.DaySeed;
             Opening = opening;
-            Expenses = expenses;
+            Costs = costs;
             Visits = entries.AsReadOnly();
             Sales = entries.Sum(v => (long)(v.Paid ?? 0));
             Closing = checked(opening + Net);
@@ -91,6 +113,7 @@ namespace PromptMatrixGame.Rules
         private readonly long initial;
         private ManualFloor current;
         private DailyResult posted;
+        private DailyCosts costs;
 
         public DailyLedger(long initial = 1000)
         {
@@ -106,11 +129,20 @@ namespace PromptMatrixGame.Rules
         public int NextDay => checked(history.Count + 1);
         public uint NextSeed => unchecked(2u + (uint)history.Count);
 
-        public void Open(ManualFloor floor)
+        public DailyCosts CurrentCosts => costs;
+        public bool OwnsWaitingArea => costs.Maintenance != 0;
+
+        public DailyCosts Quote(bool buy) => new DailyCosts(OwnsWaitingArea, buy);
+
+        public void Open(ManualFloor floor, bool buy = false)
         {
             if (floor == null || floor.Revision != 0 || floor.DaySeed != NextSeed ||
                 floor.Finished || floor.ReloadRequired || (current != null && posted == null))
                 throw new InvalidOperationException("新しい営業日を開始できません。");
+            var next = Quote(buy);
+            if (next.Shortfall(Balance) != 0 || floor.WaitingCapacity != next.Capacity || floor.WaitingPatience != 4)
+                throw new InvalidOperationException("購入資金または待合条件が不正です。");
+            costs = next;
             current = floor;
             posted = null;
         }
@@ -120,7 +152,7 @@ namespace PromptMatrixGame.Rules
             if (floor == null || floor != current)
                 throw new InvalidOperationException("対象の営業日が異なります。");
             if (posted != null) return posted;
-            var result = new DailyResult(floor, NextDay, Balance, BasicCost);
+            var result = new DailyResult(floor, NextDay, Balance, costs);
             persist?.Invoke(result);
             history.Add(result);
             posted = result;

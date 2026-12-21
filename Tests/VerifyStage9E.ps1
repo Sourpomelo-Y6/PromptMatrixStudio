@@ -1,0 +1,11 @@
+#requires -Version 7.0
+$ErrorActionPreference='Stop'
+$repo=Split-Path $PSScriptRoot -Parent
+$runtime="$repo/UnityGame/Assets/PromptMatrixGame/Runtime"
+$run=New-Item -ItemType Directory "$repo/TestResults/9E-$([guid]::NewGuid().ToString('N'))"
+Write-Host $run.FullName
+Add-Type -CompilerOptions '/define:DEBUG' -Path "$repo/PromptMatrixStudio/Common/StudioStorage.cs",
+    "$runtime/NormalPlaySession.cs","$runtime/NormalPlaySessionV2.cs","$runtime/NormalPlaySessionV3.cs",
+    "$runtime/ManualFloor.cs","$runtime/AutomaticFloor.cs","$runtime/FloorStorage.cs",
+    "$runtime/DailyFinance.cs","$runtime/BusinessSave.cs","$PSScriptRoot/WaitingAreaChecks.cs"
+[WaitingAreaChecks]::Run($run.FullName) | Tee-Object -FilePath "$run/summary.txt"

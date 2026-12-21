@@ -10,7 +10,7 @@ namespace PromptMatrixGame.Rules
     internal sealed class BusinessSave
     {
         private readonly FloorStorage file;
-        private readonly Func<uint, int, ManualFloor> factory;
+        private readonly Func<uint, int, int, ManualFloor> factory;
         private readonly DailyLedger book = new DailyLedger();
         private readonly List<byte[]> journals = new List<byte[]>();
         private byte[] active;
@@ -19,6 +19,9 @@ namespace PromptMatrixGame.Rules
         public BusinessPhase Phase { get; private set; }
         public ManualFloor Floor { get; private set; }
         public long Balance => book.Balance;
+        public int? PurchaseDay { get; private set; }
+        public DailyCosts Quote(bool buy) => book.Quote(buy);
+        public DailyCosts CurrentCosts => Floor == null ? Quote(false) : book.CurrentCosts;
         public IReadOnlyList<DailyResult> History => book.History;
         public string Notice => file.Notice;
         public bool ReloadRequired => file.Uncertain || Floor?.ReloadRequired == true;
@@ -26,7 +29,7 @@ namespace PromptMatrixGame.Rules
 
         // Pass StudioStorage.DataDirectory and StudioStorage.ResolveDataFile at the host boundary.
         internal BusinessSave(string directory, Func<string, string> resolve, string fingerprint,
-            Guid id, Func<uint, int, ManualFloor> factory, bool create)
+            Guid id, Func<uint, int, int, ManualFloor> factory, bool create)
         {
             if (id == Guid.Empty) throw new ArgumentException(nameof(id));
             Id = id;
@@ -64,23 +67,28 @@ namespace PromptMatrixGame.Rules
                 throw new IOException("経営記録を再読込してください。");
         }
 
-        private ManualFloor NewFloor(int seats)
+        private ManualFloor NewFloor(int seats, bool buy)
         {
             Require(seats >= 2 && seats <= 4);
-            var floor = factory(book.NextSeed, seats);
+            var costs = Quote(buy);
+            Require(costs.Shortfall(Balance) == 0);
+            var floor = factory(book.NextSeed, seats, costs.Capacity);
+            Require(floor.WaitingCapacity == costs.Capacity && floor.WaitingPatience == 4);
             Require(floor.SeatCount == seats && floor.DaySeed == book.NextSeed && floor.Revision == 0 &&
                 !floor.Finished && !floor.ReloadRequired);
             return floor;
         }
 
-        public void Open(long generation, int seats)
+        public void Open(long generation, int seats, bool buy = false)
         {
             Check(generation);
             Require(Phase == BusinessPhase.Preparing);
-            var floor = NewFloor(seats);
+            if (buy && (PurchaseDay.HasValue || Quote(true).Shortfall(Balance) != 0))
+                throw new InvalidOperationException("購入済み、または待合の購入資金が不足しています。");
+            var floor = NewFloor(seats, buy);
             floor.Attach(new Journal(this, floor, null));
-            Save(BusinessPhase.Serving, seats);
-            book.Open(floor);
+            Save(BusinessPhase.Serving, seats, buy: buy);
+            book.Open(floor, buy);
             Floor = floor;
         }
 
@@ -147,22 +155,25 @@ namespace PromptMatrixGame.Rules
             w.Write(result.Closing);
         }
 
-        private void Save(BusinessPhase phase, int seats = 0, byte[] bytes = null, DailyResult result = null)
+        private void Save(BusinessPhase phase, int seats = 0, byte[] bytes = null, DailyResult result = null, bool buy = false)
         {
             using var stream = new MemoryStream();
             using var w = new BinaryWriter(stream);
-            w.Write(1);
+            int? purchased = buy ? book.NextDay : PurchaseDay;
+            w.Write(purchased.HasValue ? 2 : 1);
             w.Write(file.Fingerprint);
             w.Write(Id.ToByteArray());
             w.Write(checked(Generation + 1));
             w.Write((byte)phase);
             w.Write(result?.Closing ?? Balance);
             w.Write(History.Count + (result == null ? 0 : 1));
+            if (purchased.HasValue) w.Write(purchased.Value);
             for (int i = 0; i < History.Count; i++)
                 WriteDay(w, i + 1, History[i].Seats, journals[i], History[i]);
             if (phase != BusinessPhase.Preparing)
                 WriteDay(w, book.NextDay, seats, bytes, result);
             file.Write(stream.ToArray());
+            PurchaseDay = purchased;
             Generation++;
             Phase = phase;
         }
@@ -170,7 +181,8 @@ namespace PromptMatrixGame.Rules
         private void Restore(byte[] bytes)
         {
             using var r = new BinaryReader(new MemoryStream(bytes));
-            Require(r.ReadInt32() == 1 && r.ReadString() == file.Fingerprint &&
+            int version = r.ReadInt32();
+            Require((version == 1 || version == 2) && r.ReadString() == file.Fingerprint &&
                 new Guid(r.ReadBytes(16)) == Id);
             Generation = r.ReadInt64();
             Phase = (BusinessPhase)r.ReadByte();
@@ -180,15 +192,21 @@ namespace PromptMatrixGame.Rules
                 count <= bytes.Length / 12 && (Phase != BusinessPhase.Posted || count > 0));
             long expected = 1;
             int days = count + (Phase == BusinessPhase.Serving ? 1 : 0);
+            if (version == 2)
+            {
+                PurchaseDay = r.ReadInt32();
+                Require(PurchaseDay > 0 && PurchaseDay <= days);
+            }
             for (int i = 0; i < days; i++)
             {
                 Require(r.ReadInt32() == book.NextDay);
-                var floor = NewFloor(r.ReadInt32());
+                bool buy = PurchaseDay == book.NextDay;
+                var floor = NewFloor(r.ReadInt32(), buy);
                 int length = r.ReadInt32();
                 Require(length >= 0 && length <= bytes.Length - r.BaseStream.Position);
                 var payload = length == 0 ? null : r.ReadBytes(length);
                 uint seed = book.NextSeed;
-                book.Open(floor);
+                book.Open(floor, buy);
                 floor.Attach(new Journal(this, floor, payload));
                 Require(floor.DaySeed == seed);
                 expected += 1L + floor.Generation;
