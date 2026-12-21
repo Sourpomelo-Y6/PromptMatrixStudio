@@ -1,0 +1,213 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+namespace PromptMatrixGame.Rules
+{
+    internal enum BusinessPhase : byte { Preparing, Serving, Posted }
+
+    // The current floor journal and all posted days share a single commit point.
+    internal sealed class BusinessSave
+    {
+        private readonly FloorStorage file;
+        private readonly Func<uint, int, ManualFloor> factory;
+        private readonly DailyLedger book = new DailyLedger();
+        private readonly List<byte[]> journals = new List<byte[]>();
+        private byte[] active;
+        public Guid Id { get; }
+        public long Generation { get; private set; }
+        public BusinessPhase Phase { get; private set; }
+        public ManualFloor Floor { get; private set; }
+        public long Balance => book.Balance;
+        public IReadOnlyList<DailyResult> History => book.History;
+        public string Notice => file.Notice;
+        public bool ReloadRequired => file.Uncertain || Floor?.ReloadRequired == true;
+        internal string PathName => file.PathName;
+
+        // Pass StudioStorage.DataDirectory and StudioStorage.ResolveDataFile at the host boundary.
+        internal BusinessSave(string directory, Func<string, string> resolve, string fingerprint,
+            Guid id, Func<uint, int, ManualFloor> factory, bool create)
+        {
+            if (id == Guid.Empty) throw new ArgumentException(nameof(id));
+            Id = id;
+            this.factory = factory ?? throw new ArgumentNullException(nameof(factory));
+            file = new FloorStorage(resolve(Path.Combine(directory, "Businesses")), fingerprint, id);
+            if (resolve(file.PathName) != file.PathName || resolve(file.Mirror) != file.Mirror ||
+                resolve(file.PathName + ".lock") != file.PathName + ".lock")
+                throw new InvalidDataException("経営保存先が一致しません。");
+            var bytes = file.Load();
+            if (create)
+            {
+                if (bytes != null) throw new IOException("既存の経営を上書きできません。");
+                Save(BusinessPhase.Preparing);
+            }
+            else
+            {
+                if (bytes == null) throw new FileNotFoundException("経営記録がありません。");
+                try { Restore(bytes); }
+                catch (Exception e) when (e is ArgumentException || e is InvalidOperationException ||
+                    e is FormatException || e is OverflowException)
+                {
+                    throw new InvalidDataException("経営記録を再現できません。", e);
+                }
+            }
+        }
+
+        private static void Require(bool ok)
+        {
+            if (!ok) throw new InvalidDataException("経営記録と営業結果が一致しません。");
+        }
+
+        private void Check(long generation)
+        {
+            if (ReloadRequired || generation != Generation)
+                throw new IOException("経営記録を再読込してください。");
+        }
+
+        private ManualFloor NewFloor(int seats)
+        {
+            Require(seats >= 2 && seats <= 4);
+            var floor = factory(book.NextSeed, seats);
+            Require(floor.SeatCount == seats && floor.DaySeed == book.NextSeed && floor.Revision == 0 &&
+                !floor.Finished && !floor.ReloadRequired);
+            return floor;
+        }
+
+        public void Open(long generation, int seats)
+        {
+            Check(generation);
+            Require(Phase == BusinessPhase.Preparing);
+            var floor = NewFloor(seats);
+            floor.Attach(new Journal(this, floor, null));
+            Save(BusinessPhase.Serving, seats);
+            book.Open(floor);
+            Floor = floor;
+        }
+
+        public DailyResult Close(long generation)
+        {
+            Check(generation);
+            if (Phase == BusinessPhase.Posted) return History[History.Count - 1];
+            Require(Phase == BusinessPhase.Serving);
+            return book.Close(Floor, result =>
+            {
+                Save(BusinessPhase.Posted, Floor.SeatCount, active, result);
+                journals.Add(active);
+            });
+        }
+
+        public void PrepareNext(long generation)
+        {
+            Check(generation);
+            if (Phase == BusinessPhase.Preparing) return;
+            Require(Phase == BusinessPhase.Posted);
+            Save(BusinessPhase.Preparing);
+            Floor = null;
+            active = null;
+        }
+
+        private sealed class Journal : IFloorStorage
+        {
+            private readonly BusinessSave owner;
+            private readonly ManualFloor floor;
+            private byte[] initial;
+            public Journal(BusinessSave owner, ManualFloor floor, byte[] initial)
+            {
+                this.owner = owner;
+                this.floor = floor;
+                this.initial = initial;
+            }
+            public string Fingerprint => owner.file.Fingerprint;
+            public string Notice => owner.Notice;
+            public bool Uncertain => owner.file.Uncertain;
+            public byte[] Load()
+            {
+                var bytes = initial;
+                initial = null;
+                return bytes;
+            }
+            public void Write(byte[] payload)
+            {
+                Require(owner.Floor == floor && owner.Phase == BusinessPhase.Serving && !Uncertain);
+                owner.Save(BusinessPhase.Serving, floor.SeatCount, payload);
+                owner.active = payload;
+            }
+        }
+
+        private static void WriteDay(BinaryWriter w, int day, int seats, byte[] bytes, DailyResult result)
+        {
+            w.Write(day);
+            w.Write(seats);
+            w.Write(bytes?.Length ?? 0);
+            if (bytes != null) w.Write(bytes);
+            if (result == null) return;
+            w.Write(result.Opening);
+            w.Write(result.Sales);
+            w.Write(result.Expenses);
+            w.Write(result.Closing);
+        }
+
+        private void Save(BusinessPhase phase, int seats = 0, byte[] bytes = null, DailyResult result = null)
+        {
+            using var stream = new MemoryStream();
+            using var w = new BinaryWriter(stream);
+            w.Write(1);
+            w.Write(file.Fingerprint);
+            w.Write(Id.ToByteArray());
+            w.Write(checked(Generation + 1));
+            w.Write((byte)phase);
+            w.Write(result?.Closing ?? Balance);
+            w.Write(History.Count + (result == null ? 0 : 1));
+            for (int i = 0; i < History.Count; i++)
+                WriteDay(w, i + 1, History[i].Seats, journals[i], History[i]);
+            if (phase != BusinessPhase.Preparing)
+                WriteDay(w, book.NextDay, seats, bytes, result);
+            file.Write(stream.ToArray());
+            Generation++;
+            Phase = phase;
+        }
+
+        private void Restore(byte[] bytes)
+        {
+            using var r = new BinaryReader(new MemoryStream(bytes));
+            Require(r.ReadInt32() == 1 && r.ReadString() == file.Fingerprint &&
+                new Guid(r.ReadBytes(16)) == Id);
+            Generation = r.ReadInt64();
+            Phase = (BusinessPhase)r.ReadByte();
+            long balance = r.ReadInt64();
+            int count = r.ReadInt32();
+            Require(Enum.IsDefined(typeof(BusinessPhase), Phase) && count >= 0 &&
+                count <= bytes.Length / 12 && (Phase != BusinessPhase.Posted || count > 0));
+            long expected = 1;
+            int days = count + (Phase == BusinessPhase.Serving ? 1 : 0);
+            for (int i = 0; i < days; i++)
+            {
+                Require(r.ReadInt32() == book.NextDay);
+                var floor = NewFloor(r.ReadInt32());
+                int length = r.ReadInt32();
+                Require(length >= 0 && length <= bytes.Length - r.BaseStream.Position);
+                var payload = length == 0 ? null : r.ReadBytes(length);
+                uint seed = book.NextSeed;
+                book.Open(floor);
+                floor.Attach(new Journal(this, floor, payload));
+                Require(floor.DaySeed == seed);
+                expected += 1L + floor.Generation;
+                if (i < count)
+                {
+                    Require(floor.Finished);
+                    var result = book.Close(floor);
+                    Require(result.Opening == r.ReadInt64() && result.Sales == r.ReadInt64() &&
+                        result.Expenses == r.ReadInt64() && result.Closing == r.ReadInt64());
+                    journals.Add(payload);
+                    expected += i == count - 1 && Phase == BusinessPhase.Posted ? 1 : 2;
+                }
+                if (i == days - 1 && Phase != BusinessPhase.Preparing)
+                {
+                    Floor = floor;
+                    active = payload;
+                }
+            }
+            Require(expected == Generation && balance == Balance && r.BaseStream.Position == bytes.Length);
+        }
+    }
+}

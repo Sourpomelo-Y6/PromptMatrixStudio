@@ -48,6 +48,7 @@ namespace PromptMatrixGame.Rules
     internal sealed class DailyResult
     {
         public int Day { get; }
+        public int Seats { get; }
         public uint Seed { get; }
         public long Opening { get; }
         public long Sales { get; }
@@ -72,6 +73,7 @@ namespace PromptMatrixGame.Rules
             }
 
             Day = day;
+            Seats = floor.SeatCount;
             Seed = floor.DaySeed;
             Opening = opening;
             Expenses = expenses;
@@ -113,14 +115,13 @@ namespace PromptMatrixGame.Rules
             posted = null;
         }
 
-
-
-        public DailyResult Close(ManualFloor floor)
+        public DailyResult Close(ManualFloor floor, Action<DailyResult> persist = null)
         {
             if (floor == null || floor != current)
                 throw new InvalidOperationException("対象の営業日が異なります。");
             if (posted != null) return posted;
             var result = new DailyResult(floor, NextDay, Balance, BasicCost);
+            persist?.Invoke(result);
             history.Add(result);
             posted = result;
             return result;

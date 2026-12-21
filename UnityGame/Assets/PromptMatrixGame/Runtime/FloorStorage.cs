@@ -9,7 +9,7 @@ namespace PromptMatrixGame.Rules
 {
     internal sealed partial class ManualFloor
     {
-        private FloorStorage storage;
+        private IFloorStorage storage;
         private byte[] journal = Array.Empty<byte>();
         public int Generation { get; private set; }
         public bool ReloadRequired { get; private set; }
@@ -234,7 +234,7 @@ namespace PromptMatrixGame.Rules
             }
         }
 
-        internal void Attach(FloorStorage store, bool restoreSeats = false)
+        internal void Attach(IFloorStorage store, bool restoreSeats = false)
         {
             if (storage != null || Revision != 0) throw new InvalidOperationException();
             var bytes = store.Load();
@@ -264,22 +264,34 @@ namespace PromptMatrixGame.Rules
         }
     }
 
-    internal sealed class FloorStorage
+    internal interface IFloorStorage
     {
-        private const int Limit = 4 * 1024 * 1024;
+        string Fingerprint { get; }
+        string Notice { get; }
+        bool Uncertain { get; }
+        byte[] Load();
+        void Write(byte[] payload);
+    }
+
+    internal sealed class FloorStorage : IFloorStorage
+    {
+        private readonly int limit;
         private byte[] expected, expectedMirror, expectedStamp;
-        internal string Fingerprint { get; }
+        public string Fingerprint { get; }
         internal string PathName { get; }
         internal string Mirror => PathName + ".bak";
-        internal string Notice { get; private set; }
-        internal bool Uncertain { get; private set; }
+        public string Notice { get; private set; }
+        public bool Uncertain { get; private set; }
 
-        internal FloorStorage(string root, string fingerprint)
+        internal FloorStorage(string root, string fingerprint, Guid? business = null)
         {
             if (fingerprint == null || fingerprint.Length != 64 || !fingerprint.All(Uri.IsHexDigit))
                 throw new ArgumentException(nameof(fingerprint));
             Fingerprint = fingerprint;
-            PathName = Path.Combine(root, fingerprint + ".floor5");
+            limit = (business.HasValue ? 32 : 4) * 1024 * 1024;
+            PathName = business.HasValue
+                ? Path.Combine(root, fingerprint, business.Value.ToString("N") + ".business")
+                : Path.Combine(root, fingerprint + ".floor5");
         }
 
         internal static bool FileError(Exception e) => e is IOException || e is UnauthorizedAccessException ||
@@ -291,12 +303,12 @@ namespace PromptMatrixGame.Rules
             return new FileStream(PathName + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         }
 
-        private static byte[] Read(string path)
+        private byte[] Read(string path)
         {
             try
             {
                 using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-                if (f.Length > Limit) throw new InvalidDataException("店舗保存のサイズ上限を超えています。");
+                if (f.Length > limit) throw new InvalidDataException("店舗保存のサイズ上限を超えています。");
                 using var buffer = new MemoryStream();
                 f.CopyTo(buffer);
                 return buffer.ToArray();
@@ -317,7 +329,7 @@ namespace PromptMatrixGame.Rules
             return Pack(data).SequenceEqual(file) ? data : null;
         }
 
-        internal byte[] Load()
+        public byte[] Load()
         {
             using var gate = Lock();
             expectedStamp = ReadStamp(gate);
@@ -344,7 +356,7 @@ namespace PromptMatrixGame.Rules
 
         private static bool Same(byte[] a, byte[] b) => a == b || (a != null && b != null && a.SequenceEqual(b));
 
-        private static void Replace(string path, byte[] before, byte[] bytes)
+        private void Replace(string path, byte[] before, byte[] bytes)
         {
             var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
@@ -354,6 +366,7 @@ namespace PromptMatrixGame.Rules
                     f.Write(bytes, 0, bytes.Length);
                     f.Flush(true);
                 }
+                if (!Same(Read(temp), bytes)) throw new IOException("一時保存を確認できません。");
                 for (int attempt = 0; ; attempt++)
                 {
                     try
@@ -398,10 +411,10 @@ namespace PromptMatrixGame.Rules
             expectedStamp = value;
         }
 
-        internal void Write(byte[] payload)
+        public void Write(byte[] payload)
         {
             var bytes = Pack(payload);
-            if (bytes.Length > Limit) throw new InvalidDataException("店舗保存のサイズ上限を超えています。");
+            if (bytes.Length > limit) throw new InvalidDataException("店舗保存のサイズ上限を超えています。");
             using var gate = Lock();
             var priorStamp = ReadStamp(gate);
             if (!Same(priorStamp, expectedStamp) || !Same(Read(PathName), expected) || !Same(Read(Mirror), expectedMirror))
