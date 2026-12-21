@@ -10,6 +10,8 @@ namespace PromptMatrixGame.Rules
     {
         public const int SatisfactionThreshold = 70;
         public int ThroughDay { get; }
+        public int Recommendations { get; }
+        public int AcceptedRecommendations { get; }
         public IReadOnlyDictionary<string, Totals> Employees { get; }
         public IReadOnlyDictionary<string, Totals> Guests { get; }
         public IReadOnlyDictionary<(string Employee, string Guest), Totals> Pairs { get; }
@@ -55,6 +57,8 @@ namespace PromptMatrixGame.Rules
                 new ReadOnlyDictionary<TKey, Totals>(entries.GroupBy(e => key(e.Visit))
                     .ToDictionary(g => g.Key, g => new Totals(g)));
 
+            Recommendations = entries.Count(e => e.Visit.RecommendedEmployee != null);
+            AcceptedRecommendations = entries.Count(e => e.Visit.RecommendedEmployee == e.Visit.Employee);
             Employees = Index(v => v.Employee);
             Guests = Index(v => v.Guest);
             Pairs = Index(v => (v.Employee, v.Guest));

@@ -15,6 +15,7 @@ namespace PromptMatrixGame.Rules
         public int Arrival { get; }
         public VisitStatus Status { get; internal set; }
         public int Seat { get; internal set; }
+        public SeatAdvice Advice { get; internal set; }
         public string Employee { get; internal set; }
         public int? SeatedAt { get; internal set; }
         public string Reservation { get; internal set; }
@@ -34,6 +35,7 @@ namespace PromptMatrixGame.Rules
         {
             Status = next.Status;
             Seat = next.Seat;
+            Advice = next.Advice;
             Employee = next.Employee;
             SeatedAt = next.SeatedAt;
             Session = next.Session;
@@ -124,7 +126,9 @@ namespace PromptMatrixGame.Rules
             if (storage != null) return Commit(new Command(Operation.Seat, id, seat, employee, initial));
             try
             {
+                var advice = Recommend(id, initial);
                 Assign(v, seat, employee, initial);
+                v.Advice = advice;
                 return Changed();
             }
             catch (Exception e) when (e is IOException || e is InvalidDataException ||
@@ -135,11 +139,16 @@ namespace PromptMatrixGame.Rules
             }
         }
 
-        private void Assign(FloorVisit v, int seat, string employee, string initial)
+        private NormalPlaySessionV3 StartSession(FloorVisit v, string employee, string initial)
         {
             // Stable per arrival, independent of the order of manual seat selection.
             uint random = unchecked(seed + (uint)(v.Number - 1) * 0x9E3779B9u);
-            v.Session = start(employee, v.Guest, initial, random);
+            return start(employee, v.Guest, initial, random);
+        }
+
+        private void Assign(FloorVisit v, int seat, string employee, string initial)
+        {
+            v.Session = StartSession(v, employee, initial);
             v.Seat = seat;
             v.SeatedAt = Time;
             v.Employee = employee;

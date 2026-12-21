@@ -16,7 +16,8 @@ namespace PromptMatrixGame.Rules
         private readonly List<byte[]> journals = new List<byte[]>();
         private readonly List<OpeningConditions> mornings = new List<OpeningConditions>();
         private byte[] active;
-        public bool UsesProgression { get; private set; }
+        public int RuleVersion { get; private set; }
+        public bool UsesProgression => RuleVersion != 0;
         public OpeningConditions Opening => UsesProgression ? mornings[mornings.Count - 1] : null;
         private OpeningConditions NextMorning() => new OpeningConditions(new ServiceRecords(History, History.Count));
         public Guid Id { get; }
@@ -47,7 +48,7 @@ namespace PromptMatrixGame.Rules
             if (create)
             {
                 if (bytes != null) throw new IOException("既存の経営を上書きできません。");
-                UsesProgression = true;
+                RuleVersion = OpeningConditions.RuleVersion;
                 Save(BusinessPhase.Preparing);
             }
             else
@@ -82,7 +83,7 @@ namespace PromptMatrixGame.Rules
             Require(floor.WaitingCapacity == costs.Capacity && floor.WaitingPatience == 4);
             Require(floor.SeatCount == seats && floor.DaySeed == book.NextSeed && floor.Revision == 0 &&
                 !floor.Finished && !floor.ReloadRequired);
-            if (UsesProgression) floor.SetOpening(Opening);
+            if (UsesProgression) floor.SetOpening(Opening, RuleVersion);
             return floor;
         }
 
@@ -158,7 +159,7 @@ namespace PromptMatrixGame.Rules
             Require(r.ReadBytes(checked((int)stream.Length)).SequenceEqual(stream.ToArray()));
         }
 
-        private static void WriteVisits(BinaryWriter w, DailyResult result)
+        private void WriteVisits(BinaryWriter w, DailyResult result)
         {
             w.Write(result.Visits.Count);
             foreach (var v in result.Visits)
@@ -169,6 +170,12 @@ namespace PromptMatrixGame.Rules
                 w.Write(v.Employee ?? "");
                 w.Write(v.Paid ?? -1);
                 w.Write(v.Satisfaction ?? -1);
+                if (RuleVersion == OpeningConditions.RuleVersion)
+                {
+                    w.Write(v.RecommendedEmployee ?? "");
+                    w.Write((byte)v.Reason);
+                    w.Write(v.SkilledInteraction ?? "");
+                }
                 w.Write(v.Actions.Count);
                 foreach (var action in v.Actions)
                 {
@@ -208,7 +215,7 @@ namespace PromptMatrixGame.Rules
             if (UsesProgression)
             {
                 w.Write(purchased ?? 0);
-                w.Write(OpeningConditions.RuleVersion);
+                w.Write(RuleVersion);
                 w.Write(OpeningConditions.StartDay);
             }
             else if (purchased.HasValue) w.Write(purchased.Value);
@@ -236,8 +243,7 @@ namespace PromptMatrixGame.Rules
         {
             using var r = new BinaryReader(new MemoryStream(bytes));
             int version = r.ReadInt32();
-            UsesProgression = version == 3;
-            Require((version == 1 || version == 2 || UsesProgression) && r.ReadString() == file.Fingerprint &&
+            Require((version == 1 || version == 2 || version == 3) && r.ReadString() == file.Fingerprint &&
                 new Guid(r.ReadBytes(16)) == Id);
             Generation = r.ReadInt64();
             Phase = (BusinessPhase)r.ReadByte();
@@ -247,10 +253,12 @@ namespace PromptMatrixGame.Rules
                 count <= bytes.Length / 12 && (Phase != BusinessPhase.Posted || count > 0));
             long expected = 1;
             int days = count + (Phase == BusinessPhase.Serving ? 1 : 0);
-            if (UsesProgression)
+            if (version == 3)
             {
                 int purchase = r.ReadInt32();
-                Require(purchase >= 0 && purchase <= days && r.ReadInt32() == OpeningConditions.RuleVersion &&
+                RuleVersion = r.ReadInt32();
+                Require(purchase >= 0 && purchase <= days &&
+                    (RuleVersion == OpeningConditions.RecordsOnly || RuleVersion == OpeningConditions.RuleVersion) &&
                     r.ReadInt32() == OpeningConditions.StartDay);
                 if (purchase > 0) PurchaseDay = purchase;
             }

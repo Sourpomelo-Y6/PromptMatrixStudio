@@ -10,16 +10,18 @@ namespace PromptMatrixGame.Rules
         // Null for legacy businesses and standalone floors. Detached replay copies this immutable reference.
         internal OpeningConditions Opening { get; private set; }
 
-        internal void SetOpening(OpeningConditions opening)
+        internal void SetOpening(OpeningConditions opening, int ruleVersion)
         {
             if (Revision != 0 || Opening != null) throw new InvalidOperationException();
             Opening = opening;
+            if (ruleVersion == OpeningConditions.RuleVersion) IsSkilled = opening.Skilled;
         }
     }
 
     internal sealed class OpeningConditions
     {
-        public const int RuleVersion = 1;
+        public const int RecordsOnly = 1;
+        public const int RuleVersion = 2;
         public const int StartDay = 1;
         private const int SkilledAt = 3;
         private const int RegularAt = 3;

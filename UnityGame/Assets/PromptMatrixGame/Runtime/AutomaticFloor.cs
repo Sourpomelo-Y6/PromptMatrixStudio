@@ -6,6 +6,24 @@ namespace PromptMatrixGame.Rules
 {
     internal enum ServiceMode : byte { Manual, SemiAutomatic, Automatic }
 
+    internal enum RecommendationReason : byte { None, OnlyAvailable, Affinity, Skill, EmployeeId }
+
+    internal sealed class SeatAdvice
+    {
+        public string Employee { get; }
+        public string Initial { get; }
+        public string SkilledInteraction { get; }
+        public RecommendationReason Reason { get; }
+
+        internal SeatAdvice(string employee, string initial, string skill, RecommendationReason reason)
+        {
+            Employee = employee;
+            Initial = initial;
+            SkilledInteraction = skill;
+            Reason = reason;
+        }
+    }
+
     internal sealed partial class ManualFloor
     {
         private readonly string[] interactionOrder;
@@ -67,12 +85,59 @@ namespace PromptMatrixGame.Rules
             return Advance(Revision);
         }
 
+        private Func<string, string, bool> IsSkilled { get; set; }
+        public bool GrowthEnabled => IsSkilled != null;
+
+        // Session construction checks the initial action without drawing a reaction or loading art.
+        public SeatAdvice Recommend(Guid id, string initial = null)
+        {
+            if (!GrowthEnabled || !HasRoom || ReloadRequired) return null;
+            var visit = Find(id);
+            if (visit?.Status != VisitStatus.Waiting || Remaining(visit) <= 0) return null;
+            if (initial != null && interactionOrder.Length > 0 && !interactionOrder.Contains(initial)) return null;
+            var choices = initial == null ? interactionOrder : new[] { initial };
+            var candidates = new System.Collections.Generic.List<(string Employee, string First, string Skill, bool Match)>();
+            foreach (var employee in employees)
+            {
+                if (Occupied.Any(v => v.Employee == employee)) continue;
+                string first = null, skill = null;
+                foreach (var interaction in choices)
+                {
+                    bool trained = IsSkilled(employee, interaction);
+                    if (first != null && (!trained || (skill != null && string.CompareOrdinal(skill, interaction) <= 0)))
+                        continue;
+                    try { StartSession(visit, employee, interaction); }
+                    catch (InvalidDataException) { continue; }
+                    first ??= interaction;
+                    if (trained) skill = interaction;
+                }
+                if (first != null) candidates.Add((employee, first, skill, matches(employee, visit.Guest)));
+            }
+            if (candidates.Count == 0) return null;
+            var ranked = candidates.OrderByDescending(c => c.Match).ThenByDescending(c => c.Skill != null)
+                .ThenBy(c => c.Employee, StringComparer.Ordinal).ToArray();
+            var best = ranked[0];
+            var reason = ranked.Length == 1 ? RecommendationReason.OnlyAvailable :
+                best.Match != ranked[1].Match ? RecommendationReason.Affinity :
+                best.Skill != null && ranked[1].Skill == null ? RecommendationReason.Skill :
+                RecommendationReason.EmployeeId;
+            return new SeatAdvice(best.Employee, best.First, best.Skill, reason);
+        }
+
         private bool AssignWaiting()
         {
             while (HasRoom)
             {
                 var v = Queue.First();
                 int seat = Enumerable.Range(1, SeatCount).First(i => Occupied.All(x => x.Seat != i));
+                if (GrowthEnabled)
+                {
+                    var advice = Recommend(v.Id);
+                    if (advice == null) break; // No valid assignment yet. Keep the original deadline.
+                    Assign(v, seat, advice.Employee, advice.Initial);
+                    v.Advice = advice;
+                    continue;
+                }
                 var available = employees.Where(e => Occupied.All(x => x.Employee != e))
                     .OrderByDescending(e => matches(e, v.Guest)).ThenBy(e => e, StringComparer.Ordinal);
                 foreach (string employee in available)

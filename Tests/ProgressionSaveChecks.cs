@@ -16,7 +16,7 @@ public static class ProgressionSaveChecks
         checks++;
     }
 
-    private static ManualFloor Factory(uint seed, int seats, int capacity) =>
+    internal static ManualFloor Factory(uint seed, int seats, int capacity) =>
         new ManualFloor(new[] { "staff" }, new[] { "guest" },
             (s, g, i, n) => new NormalPlaySessionV3(new[] { "A" }, i, true, n,
                 (a, b, c) => true, (a, b, c, d) => new NormalPlayAsset("mock", "mock.png", "台詞", "描写")),
