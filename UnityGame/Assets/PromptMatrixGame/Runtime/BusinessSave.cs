@@ -255,7 +255,7 @@ namespace PromptMatrixGame.Rules
             int? purchased = buy ? book.NextDay : PurchaseDay;
             var next = UsesProgression && phase == BusinessPhase.Preparing ? NextMorning() : null;
             var nextBlock = RuleVersion == PlannedRule && next != null ? BlockFor(next.Day) : block;
-            var pending = next == null ? null : nextBlock?.Plan(next, roster);
+            var pending = next == null ? null : nextBlock?.Plan(next, roster, History);
             w.Write(RuleVersion == PlannedRule ? 4 : UsesProgression ? 3 : purchased.HasValue ? 2 : 1);
             w.Write(file.Fingerprint);
             w.Write(Id.ToByteArray());
@@ -300,7 +300,7 @@ namespace PromptMatrixGame.Rules
             if (RuleVersion == PlannedRule)
             {
                 block = BlockFor(morning.Day);
-                var plan = block.Plan(morning, roster);
+                var plan = block.Plan(morning, roster, History);
                 Verify(r, w => WritePlan(w, plan));
                 plans.Add(plan);
             }

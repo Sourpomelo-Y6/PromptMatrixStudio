@@ -57,9 +57,12 @@ public static class ArrivalSaveChecks
     private static BusinessSave Play(bool reload)
     {
         var b=Load(Guid.NewGuid(),true,42u);
+        var block=new ArrivalBlock(42u);
         for(int day=1;day<=11;day++)
         {
             Check(b.CurrentPlan.Day==day && b.Plans.Count==day,"day");
+            if(day==11) block=block.Next();
+            Check(Plan(b.CurrentPlan)==Plan(block.Plan(b.Opening,guests,b.History)), "weighted forecast");
             var forecast=Plan(b.CurrentPlan);
             if(day==1) Check(b.Quote(true).Total==850 && b.PurchaseDay==null,"quote only");
             if(reload) b=Resume(b);
@@ -106,11 +109,12 @@ public static class ArrivalSaveChecks
         Check(r.ReadInt32()==1 && r.ReadByte()==0 && r.ReadInt32()==8,"normal");
         for(int i=0;i<7;i++) { r.ReadInt32(); r.ReadString(); }
         int future=(int)r.BaseStream.Position;
-        Check(r.ReadInt32()==16 && r.ReadString()=="guest2","future");
+        Check(r.ReadInt32()==16 && r.ReadString()==b.CurrentPlan.Guests[7],"future");
         foreach(int offset in new[]{rule,block+13,plan,plan+4,plan+5,future,future+10})
         {
             var bad=(byte[])bytes.Clone();
-            bad[offset]^=1;
+            if (offset == future+10) bad[offset] = (byte)(bad[offset] == '1' ? '2' : '1');
+            else bad[offset]^=1;
             store.Write(bad);
             try { Load(b.Id); throw new Exception("accepted "+offset); }
             catch(InvalidDataException) { Check(store.Load().SequenceEqual(bad),"unchanged"); }
