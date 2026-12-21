@@ -46,6 +46,90 @@ namespace PromptMatrixGame
             Refresh();
             Check(preview.HasPackage, "manifest " + manifest.text + " " + session.Message);
             Click("EnterNormalFromPreview");
+            if (stage.StartsWith("g10-", StringComparison.Ordinal))
+            {
+                bool Shows(string value) => multiRoot.GetComponentsInChildren<Text>().Any(t => t.text.Contains(value));
+                Click("Business");
+                void Complete()
+                {
+                    Click("Run");
+                    for (int i = 0; i < 50 && multi.Running; i++) { nextTick = 0; UpdateMulti(); }
+                    Check(page == FloorPage.Summary && business.History.Count == day, "posted");
+                    Check(business.History.Last().Sales == multi.Sales, "sales");
+                }
+                if (stage == "g10-start")
+                {
+                    Click("NewBusiness");
+                    Click("Progress");
+                    Check(Shows("経験 0") && Shows("0 / 3"), "initial");
+                    Shot("01-initial");
+                    Click("Back");
+                    Click("ModeAutomatic");
+                    for (int d = 1; d <= 4; d++)
+                    {
+                        Click("Open");
+                        Complete();
+                        Click("Progress");
+                        Check(Shows("経験 ") && Shows("翌日から反映"), "result");
+                        Shot("02-result-" + d);
+                        Click("Back");
+                        Click("NextDay");
+                    }
+                    Click("Exit");
+                }
+                else
+                {
+                    Click("Resume0");
+                    Check(day == 5 && business.Phase == BusinessPhase.Preparing, "resume morning");
+                    Click("Progress");
+                    Shot("03-morning");
+                    Check(Shows("希望　") && Shows("得意"), "regular and skill");
+                    Click("StaffDetail0");
+                    Shot("04-skill");
+                    Click("Back");
+                    Click("Back");
+                    Click("ModeSemiAutomatic");
+                    Click("Open");
+                    Click("Step");
+                    Click("Assign");
+                    Check(Shows("おすすめ") && Shows("希望の担当で案内可能"), "recommendation");
+                    Shot("05-assign");
+                    Click("Guest2");
+                    Check(standalone.Employees[employeeIndex].character_id == multi.Opening.Preferred(selected.Guest), "guest change");
+                    Click("Guest1");
+                    int other = (employeeIndex + 1) % standalone.Employees.Length;
+                    Click("Employee"+other);
+                    Check(Shows("おすすめ") && employeeIndex == other, "manual");
+                    Shot("06-override");
+                    Click("CommitSeat");
+                    Click("Cycle");
+                    Complete();
+                    Shot("07-summary");
+                    Click("Progress");
+                    Check(Shows("希望どおりの案内　0 / 8 件"), "daily matches");
+                    Shot("08-growth");
+                    Click("Receipts");
+                    Check(Shows("手動で変更"), "override detail");
+                    Shot("09-receipts");
+                    Click("Back");
+                    Click("Back");
+                    long generation = business.Generation;
+                    Click("History");
+                    Click("Older");
+                    Click("Day1");
+                    Click("Progress");
+                    Check(Shows("第1日　閲覧中") && Shows("常連 0 人") && Find("NextDay") == null, "past only");
+                    Shot("10-history");
+                    Click("Receipts");
+                    Check(Shows("第1日　閲覧中"), "past receipts");
+                    Click("Back");
+                    Click("Back");
+                    Click("Back");
+                    Check(page == FloorPage.Summary && generation == business.Generation, "read only");
+                }
+                File.WriteAllText(Path.Combine(root, stage + ".txt"), $"{Screen.width}x{Screen.height} checks={checks}");
+                return;
+            }
             if (stage.StartsWith("f9-", StringComparison.Ordinal))
             {
                 Canvas.ForceUpdateCanvases();

@@ -90,6 +90,7 @@ namespace PromptMatrixGame
                 case FloorPage.Prepare:
                 case FloorPage.Buy: Preparation(); break;
                 case FloorPage.Summary: Summary(); break;
+                case FloorPage.Progress: DrawProgress(); break;
                 case FloorPage.History: BusinessHistory(); break;
                 case FloorPage.Receipts: BusinessReceipts(); break;
             }
@@ -179,7 +180,7 @@ namespace PromptMatrixGame
             Footer(slot, "Receipts", "伝票を見る", () =>
             {
                 receiptSource = page;
-                if (page == FloorPage.Summary) chosenDay = business.History.Count - 1;
+                if (page == FloorPage.Summary || (page == FloorPage.Progress && !PastProgress)) chosenDay = business.History.Count - 1;
                 page = FloorPage.Receipts;
             });
         }
@@ -264,7 +265,13 @@ namespace PromptMatrixGame
                     VisitStatus.Full => "満員", VisitStatus.Timeout => "待ち切れ", _ => "閉店退店"
                 };
                 Note(row, $"客{i+1:00}　{standalone.Guests.First(g => g.character_id == v.Guest).name}", .02f, 0, .36f, 1, 23);
-                Note(row, status, .39f, 0, .3f, 1, 23, true);
+                if (v.Employee != null && business.RuleVersion >= OpeningConditions.Regulars)
+                {
+                    string detail = v.Fallback == PreferenceFallback.None ? ReasonText(v.Reason) : FallbackText(v.Fallback);
+                    Note(row, $"{StaffLabel(v.Employee)}　{(v.Satisfaction.HasValue ? v.Satisfaction + "点" : status)}\n{detail}",
+                        .36f, 0, .37f, 1, 20, true);
+                }
+                else Note(row, status, .39f, 0, .3f, 1, 23, true);
                 Note(row, v.Paid.HasValue ? $"{v.Paid:N0} 円" : "—", .7f, 0, .28f, 1, 24, true, Pine);
             }
             Footer(0, "Back", "戻る", () => page = receiptSource);

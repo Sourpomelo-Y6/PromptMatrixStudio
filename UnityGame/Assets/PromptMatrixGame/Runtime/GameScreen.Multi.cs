@@ -10,7 +10,7 @@ namespace PromptMatrixGame
 {
     public sealed partial class GameScreen
     {
-        private enum FloorPage { Setup, Shop, Assign, Detail, Switch, End, Ledger, Businesses, Prepare, Buy, Summary, History, Receipts, Retry }
+        private enum FloorPage { Setup, Shop, Assign, Detail, Switch, End, Ledger, Businesses, Prepare, Buy, Summary, History, Receipts, Retry, Progress }
         private ManualFloor multi;
         private FloorPage page;
         private RectTransform multiRoot;
@@ -176,18 +176,21 @@ namespace PromptMatrixGame
             {
                 FloorPage.Businesses => "継続経営", FloorPage.Prepare => "開店準備", FloorPage.Buy => "購入確認",
                 FloorPage.Summary => "閉店収支", FloorPage.History => "営業履歴", FloorPage.Receipts => "来店別伝票",
-                FloorPage.Retry => "確定待ち",
+                FloorPage.Retry => "確定待ち", FloorPage.Progress => "成長・常連",
                 FloorPage.Setup => "営業準備", FloorPage.Assign => "配席", FloorPage.Ledger => "営業結果",
                 FloorPage.Shop => "店内", FloorPage.Switch => "交流の切り替え", FloorPage.End => "終了確認",
                 _ => selected.Intervening ? $"席{selected.Seat}　手動介入" : $"席{selected.Seat}　接客詳細"
             };
             Note(multiRoot, heading, .012f, .008f, .22f, .068f, 36, true, Paper);
-            bool browsing = page == FloorPage.History || page == FloorPage.Receipts;
+            bool browsing = page == FloorPage.History || page == FloorPage.Receipts || PastProgress;
+            bool showProgress = business?.RuleVersion >= OpeningConditions.Regulars &&
+                (page == FloorPage.Prepare || page == FloorPage.Summary || page == FloorPage.History);
+            if (showProgress) ProgressKey();
             string context = browsing ? $"第{chosenDay+1}日　閲覧中" : page == FloorPage.Businesses ?
                 "経営一覧" : $"第{day}日　{ModeName(multi?.Mode ?? openingMode)}";
             Note(multiRoot, context, .24f, .01f, .18f, .064f, 26, true, Brass);
             if (business != null && (int)page >= (int)FloorPage.Prepare)
-                Note(multiRoot, $"経営 {business.Id.ToString("N").Substring(0, 8)}　　{(browsing || page == FloorPage.Summary ? "期末" : "期首")}資金 {(browsing ? business.History[chosenDay].Closing : business.Balance):N0} 円", .515f, .01f, .47f, .064f, 25, true, Paper);
+                Note(multiRoot, $"経営 {business.Id.ToString("N").Substring(0, 8)}　　{(browsing || page == FloorPage.Summary || (page == FloorPage.Progress && progressSource == FloorPage.Summary) ? "期末" : "期首")}資金 {(browsing ? business.History[chosenDay].Closing : business.Balance):N0} 円", showProgress ? .59f : .515f, .01f, showProgress ? .4f : .47f, .064f, 25, true, Paper);
             else if (multi != null)
             {
                 Note(multiRoot, $"営業時計　{multi.Time} / {multi.ClosingTime}", .424f, .01f, .216f, .064f, 27, true, Paper);
@@ -259,6 +262,15 @@ namespace PromptMatrixGame
             seatNumber = number > 0 ? number : FreeSeats().First();
             employeeIndex = Array.FindIndex(standalone.Employees, e => Available(e.character_id));
             typeIndex = 0;
+            if (multi.RegularsEnabled)
+            {
+                var pick = multi.Recommend(guest.Id);
+                if (pick != null)
+                {
+                    employeeIndex = Array.FindIndex(standalone.Employees, e => e.character_id == pick.Employee);
+                    typeIndex = Array.FindIndex(standalone.Interactions, t => t.interaction_type_id == pick.Initial);
+                }
+            }
             page = FloorPage.Assign;
         }
 
@@ -375,8 +387,25 @@ namespace PromptMatrixGame
             int j = 0;
             foreach (var v in multi.Queue)
                 Key(left, "Guest" + v.Number, GuestName(v) + $"\n残り {multi.Remaining(v)} 回", .055f, .17f + j++*.17f,
-                    .89f, .16f, () => selected = v, true, selected == v);
-            Note(left, "配席だけでは時計も\n体力も進みません。", .04f, .69f, .92f, .23f, 22);
+                    .89f, .16f, () =>
+                      {
+                          selected = v;
+                          if (!multi.RegularsEnabled) return;
+                          var pick = multi.Recommend(v.Id, standalone.Interactions[typeIndex].interaction_type_id);
+                          if (pick != null) employeeIndex = Array.FindIndex(standalone.Employees, e => e.character_id == pick.Employee);
+                      }, true, selected == v);
+            var type = standalone.Interactions[typeIndex];
+            var advice = multi.RegularsEnabled ? multi.Recommend(selected.Id, type.interaction_type_id) : null;
+            if (multi.RegularsEnabled)
+            {
+                var preferred = multi.Opening.Preferred(selected.Guest);
+                string hint = preferred == null ? "希望なし" : "常連　" + StaffLabel(preferred) + "を希望";
+                string detail = advice == null ? "この交流は対応不可" :
+                    advice.Fallback != PreferenceFallback.None ? FallbackText(advice.Fallback) :
+                    advice.Reason == RecommendationReason.RegularPreference ? "希望の担当で案内可能" : ReasonText(advice.Reason);
+                Note(left, hint + "\n" + detail, .04f, .69f, .92f, .23f, 23, true, Pine);
+            }
+            else Note(left, "配席だけでは時計も\n体力も進みません。", .04f, .69f, .92f, .23f, 22);
             Note(center, "担当", .04f, .04f, .92f, .12f, 32, true, Pine);
             var staff = standalone.Employees;
             var guest = standalone.Guests.First(g => g.character_id == selected.Guest);
@@ -388,6 +417,8 @@ namespace PromptMatrixGame
                 var used = multi.Occupied.FirstOrDefault(v => v.Employee == e.character_id);
                 string match = used != null ? $"席{used.Seat}で接客中" :
                     e.feature_ids.Intersect(guest.preferred_feature_ids).Any() ? "相性一致" : "担当可能";
+                if (advice?.Employee == e.character_id) match = "おすすめ";
+                else if (used == null && multi.RegularsEnabled && multi.Opening.Skilled(e.character_id, type.interaction_type_id)) match = "得意";
                 Key(center, "Employee" + index, e.name + "　" + match, .045f, .18f + .167f*(i-offset), .91f, .147f,
                     () => employeeIndex = index, used == null, index == employeeIndex);
             }
@@ -400,16 +431,15 @@ namespace PromptMatrixGame
                 () => seatNumber = free[(Array.IndexOf(free,seatNumber)+1)%free.Length], free.Length > 1, true);
             FitArtwork(Area(right, "Table", .15f, .36f, .7f, .225f), Resources.Load<Texture2D>("Store/Table"));
             Note(right, "最初の交流", .03f, .60f, .94f, .1f, 24, true);
-            var type = standalone.Interactions[typeIndex];
             Key(right, "NextType", type.name + "  ▶", .045f, .72f, .91f, .215f,
                 () => typeIndex = (typeIndex+1)%standalone.Interactions.Length);
             BackShop();
-            Key(multiRoot, "CommitSeat", $"席{seatNumber} に配席", .58f, .901f, .395f, .085f, () =>
+            Key(multiRoot, "CommitSeat", multi.RegularsEnabled ? $"席{seatNumber}　{staff[employeeIndex].name}で案内" : $"席{seatNumber} に配席", .58f, .901f, .395f, .085f, () =>
             {
                 if (multi.Seat(multi.Revision, selected.Id, seatNumber, staff[employeeIndex].character_id, type.interaction_type_id))
                     page = FloorPage.Shop;
                 else ResultOf(false);
-            }, Available(staff[employeeIndex].character_id));
+            }, Available(staff[employeeIndex].character_id) && (!multi.RegularsEnabled || advice != null));
         }
 
         private void BackShop()
