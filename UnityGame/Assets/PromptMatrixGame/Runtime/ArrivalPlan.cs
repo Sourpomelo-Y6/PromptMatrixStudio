@@ -154,6 +154,7 @@ namespace PromptMatrixGame.Rules
         public ArrivalKind Kind { get; }
         public IReadOnlyList<int> Times { get; }
         public IReadOnlyList<string> Guests { get; }
+        public IReadOnlyList<string> PreferredEmployees { get; }
         public string Outlook { get; }
         public string RegularBand { get; }
         public bool PreferenceOverlap { get; }
@@ -187,11 +188,13 @@ namespace PromptMatrixGame.Rules
             var guests = new string[times.Length];
             selection?.Fill(ids, guests);
             var last = new Dictionary<string, int>(StringComparer.Ordinal);
+            var preferences = new string[times.Length];
             int regulars = 0;
             for (int i = 0; i < times.Length; i++)
             {
                 if (selection == null) guests[i] = ids[i % ids.Length];
                 string employee = preferred(guests[i]);
+                preferences[i] = employee;
                 if (employee == null) continue;
                 regulars++;
                 if (last.TryGetValue(employee, out int time) && times[i] - time < 4)
@@ -199,6 +202,7 @@ namespace PromptMatrixGame.Rules
                 last[employee] = times[i];
             }
             Guests = Array.AsReadOnly(guests);
+            PreferredEmployees = Array.AsReadOnly(preferences);
             RegularBand = regulars == 0 ? "0件" : regulars <= 2 ? "1～2件" :
                 regulars <= 4 ? "3～4件" : "5件以上";
         }
