@@ -6,7 +6,8 @@ namespace PromptMatrixGame.Rules
 {
     internal enum ServiceMode : byte { Manual, SemiAutomatic, Automatic }
 
-    internal enum RecommendationReason : byte { None, OnlyAvailable, Affinity, Skill, EmployeeId }
+    internal enum RecommendationReason : byte { None, OnlyAvailable, Affinity, Skill, EmployeeId, RegularPreference }
+    internal enum PreferenceFallback : byte { None, Busy, Absent, NoInteraction, ManualChoice }
 
     internal sealed class SeatAdvice
     {
@@ -15,12 +16,18 @@ namespace PromptMatrixGame.Rules
         public string SkilledInteraction { get; }
         public RecommendationReason Reason { get; }
 
-        internal SeatAdvice(string employee, string initial, string skill, RecommendationReason reason)
+        public string PreferredEmployee { get; }
+        public PreferenceFallback Fallback { get; }
+
+        internal SeatAdvice(string employee, string initial, string skill, RecommendationReason reason,
+            string preferred, PreferenceFallback fallback)
         {
             Employee = employee;
             Initial = initial;
             SkilledInteraction = skill;
             Reason = reason;
+            PreferredEmployee = preferred;
+            Fallback = fallback;
         }
     }
 
@@ -86,6 +93,8 @@ namespace PromptMatrixGame.Rules
         }
 
         private Func<string, string, bool> IsSkilled { get; set; }
+        private Func<string, string> Preferred { get; set; }
+        public bool RegularsEnabled => Preferred != null;
         public bool GrowthEnabled => IsSkilled != null;
 
         // Session construction checks the initial action without drawing a reaction or loading art.
@@ -114,14 +123,21 @@ namespace PromptMatrixGame.Rules
                 if (first != null) candidates.Add((employee, first, skill, matches(employee, visit.Guest)));
             }
             if (candidates.Count == 0) return null;
-            var ranked = candidates.OrderByDescending(c => c.Match).ThenByDescending(c => c.Skill != null)
+            var preferred = Preferred?.Invoke(visit.Guest);
+            var ranked = candidates.OrderByDescending(c => c.Employee == preferred)
+                .ThenByDescending(c => c.Match).ThenByDescending(c => c.Skill != null)
                 .ThenBy(c => c.Employee, StringComparer.Ordinal).ToArray();
             var best = ranked[0];
-            var reason = ranked.Length == 1 ? RecommendationReason.OnlyAvailable :
+            var reason = best.Employee == preferred ? RecommendationReason.RegularPreference :
+                ranked.Length == 1 ? RecommendationReason.OnlyAvailable :
                 best.Match != ranked[1].Match ? RecommendationReason.Affinity :
                 best.Skill != null && ranked[1].Skill == null ? RecommendationReason.Skill :
                 RecommendationReason.EmployeeId;
-            return new SeatAdvice(best.Employee, best.First, best.Skill, reason);
+            var fallback = preferred == null || best.Employee == preferred ? PreferenceFallback.None :
+                !employees.Contains(preferred) ? PreferenceFallback.Absent :
+                Occupied.Any(v => v.Employee == preferred) ? PreferenceFallback.Busy :
+                PreferenceFallback.NoInteraction;
+            return new SeatAdvice(best.Employee, best.First, best.Skill, reason, preferred, fallback);
         }
 
         private bool AssignWaiting()

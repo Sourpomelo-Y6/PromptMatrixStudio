@@ -14,14 +14,17 @@ namespace PromptMatrixGame.Rules
         {
             if (Revision != 0 || Opening != null) throw new InvalidOperationException();
             Opening = opening;
-            if (ruleVersion == OpeningConditions.RuleVersion) IsSkilled = opening.Skilled;
+            if (ruleVersion >= OpeningConditions.Growth) IsSkilled = opening.Skilled;
+            if (ruleVersion >= OpeningConditions.Regulars) Preferred = opening.Preferred;
         }
     }
 
     internal sealed class OpeningConditions
     {
         public const int RecordsOnly = 1;
-        public const int RuleVersion = 2;
+        public const int Growth = 2;
+        public const int Regulars = 3;
+        public const int RuleVersion = Regulars;
         public const int StartDay = 1;
         private const int SkilledAt = 3;
         private const int RegularAt = 3;

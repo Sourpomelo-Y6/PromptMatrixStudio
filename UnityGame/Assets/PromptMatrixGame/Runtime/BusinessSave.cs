@@ -170,11 +170,16 @@ namespace PromptMatrixGame.Rules
                 w.Write(v.Employee ?? "");
                 w.Write(v.Paid ?? -1);
                 w.Write(v.Satisfaction ?? -1);
-                if (RuleVersion == OpeningConditions.RuleVersion)
+                if (RuleVersion >= OpeningConditions.Growth)
                 {
                     w.Write(v.RecommendedEmployee ?? "");
                     w.Write((byte)v.Reason);
                     w.Write(v.SkilledInteraction ?? "");
+                }
+                if (RuleVersion >= OpeningConditions.Regulars)
+                {
+                    w.Write(v.PreferredEmployee ?? "");
+                    w.Write((byte)v.Fallback);
                 }
                 w.Write(v.Actions.Count);
                 foreach (var action in v.Actions)
@@ -258,7 +263,7 @@ namespace PromptMatrixGame.Rules
                 int purchase = r.ReadInt32();
                 RuleVersion = r.ReadInt32();
                 Require(purchase >= 0 && purchase <= days &&
-                    (RuleVersion == OpeningConditions.RecordsOnly || RuleVersion == OpeningConditions.RuleVersion) &&
+                    RuleVersion >= OpeningConditions.RecordsOnly && RuleVersion <= OpeningConditions.RuleVersion &&
                     r.ReadInt32() == OpeningConditions.StartDay);
                 if (purchase > 0) PurchaseDay = purchase;
             }

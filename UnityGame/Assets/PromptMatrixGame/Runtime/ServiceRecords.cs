@@ -10,6 +10,9 @@ namespace PromptMatrixGame.Rules
     {
         public const int SatisfactionThreshold = 70;
         public int ThroughDay { get; }
+        public int PreferenceRequests { get; }
+        public int PreferencesMet { get; }
+        public IReadOnlyDictionary<PreferenceFallback, int> Substitutions { get; }
         public int Recommendations { get; }
         public int AcceptedRecommendations { get; }
         public IReadOnlyDictionary<string, Totals> Employees { get; }
@@ -57,6 +60,11 @@ namespace PromptMatrixGame.Rules
                 new ReadOnlyDictionary<TKey, Totals>(entries.GroupBy(e => key(e.Visit))
                     .ToDictionary(g => g.Key, g => new Totals(g)));
 
+            PreferenceRequests = entries.Count(e => e.Visit.PreferredEmployee != null);
+            PreferencesMet = entries.Count(e => e.Visit.PreferredEmployee == e.Visit.Employee);
+            Substitutions = new ReadOnlyDictionary<PreferenceFallback, int>(entries
+                .Where(e => e.Visit.Fallback != PreferenceFallback.None)
+                .GroupBy(e => e.Visit.Fallback).ToDictionary(g => g.Key, g => g.Count()));
             Recommendations = entries.Count(e => e.Visit.RecommendedEmployee != null);
             AcceptedRecommendations = entries.Count(e => e.Visit.RecommendedEmployee == e.Visit.Employee);
             Employees = Index(v => v.Employee);

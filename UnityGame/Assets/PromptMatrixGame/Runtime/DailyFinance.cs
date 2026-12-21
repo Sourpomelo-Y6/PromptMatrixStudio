@@ -22,6 +22,8 @@ namespace PromptMatrixGame.Rules
 
         public string Employee { get; }
         public string RecommendedEmployee { get; }
+        public string PreferredEmployee { get; }
+        public PreferenceFallback Fallback { get; }
         public RecommendationReason Reason { get; }
         public string SkilledInteraction { get; }
         public int? Satisfaction { get; }
@@ -45,6 +47,10 @@ namespace PromptMatrixGame.Rules
                         throw new InvalidOperationException("精算内容が一致しません。");
                     Employee = visit.Employee;
                     RecommendedEmployee = visit.Advice?.Employee;
+                    PreferredEmployee = visit.Advice?.PreferredEmployee;
+                    Fallback = PreferredEmployee != null && PreferredEmployee == RecommendedEmployee &&
+                        Employee != PreferredEmployee ? PreferenceFallback.ManualChoice :
+                        visit.Advice?.Fallback ?? PreferenceFallback.None;
                     Reason = visit.Advice?.Reason ?? RecommendationReason.None;
                     SkilledInteraction = visit.Advice?.SkilledInteraction;
                     if (string.IsNullOrWhiteSpace(Employee))

@@ -24,9 +24,11 @@ public static class GrowthChecks
             seed, seats, capacity: capacity, schedule: schedule ?? new[] { 0, 11 },
             interactions: Types, affinity: (s, g) => affinity && s == "A");
 
-    private static BusinessSave Load(Guid id, bool create = false) =>
-        new BusinessSave(root, StudioStorage.ResolveDataFile, new string('b', 64), id,
+    internal static BusinessSave ReadGrowth(string directory, Guid id, bool create = false) =>
+        new BusinessSave(directory, StudioStorage.ResolveDataFile, new string('b', 64), id,
             (seed, seats, capacity) => Make(seed, seats, capacity, seed <= 3 ? "AXBX" : ""), create);
+
+    private static BusinessSave Load(Guid id, bool create = false) => ReadGrowth(root, id, create);
 
     private static void ManualDay(ManualFloor f, string employee)
     {
@@ -133,7 +135,8 @@ public static class GrowthChecks
             f.Advance(f.Revision), "automatic day 4");
         b = Load(b.Id);
         Check(b.Floor.Occupied.Single().Employee == "B" &&
-            b.Floor.Occupied.Single().Advice.Reason == RecommendationReason.Skill, "mid-service restore");
+            b.Floor.Occupied.Single().Advice.Reason == RecommendationReason.RegularPreference &&
+            b.Opening.Preferred("guest") == "B", "mid-service restore");
         while (!b.Floor.Finished) Check(b.Floor.Advance(b.Floor.Revision), "finish");
         b.Close(b.Generation);
         Check(Load(b.Id).History[3].Visits.All(v => v.Employee == "B" && v.RecommendedEmployee == "B"), "replay");

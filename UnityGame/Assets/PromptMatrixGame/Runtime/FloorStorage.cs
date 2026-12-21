@@ -191,7 +191,7 @@ namespace PromptMatrixGame.Rules
             if (Mode != ServiceMode.Manual)
             {
                 w.Write((byte)Mode);
-                w.Write(GrowthEnabled ? 2 : 1); // automatic policy version
+                w.Write(RegularsEnabled ? 3 : GrowthEnabled ? 2 : 1); // automatic policy version
                 foreach (var v in Occupied) w.Write(v.Intervening);
             }
             return stream.ToArray();
