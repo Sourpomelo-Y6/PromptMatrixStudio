@@ -20,6 +20,12 @@ namespace PromptMatrixGame.Rules
         public VisitStatus Status { get; }
         public int? Paid { get; }
 
+        public string Employee { get; }
+        public int? Satisfaction { get; }
+        // GroupBy preserves first appearance, including a return to an earlier interaction.
+        public IReadOnlyList<(string Id, int Count)> Actions { get; } = Array.Empty<(string, int)>();
+        public string MainInteraction { get; }
+
         internal DailyVisit(FloorVisit visit)
         {
             Id = visit.Id;
@@ -34,6 +40,17 @@ namespace PromptMatrixGame.Rules
                         cancelled != (visit.State.End == NormalPlayEndV2.Cancelled) ||
                         (cancelled ? visit.Paid != 0 : visit.Score == null || visit.Paid != visit.Score.Fee))
                         throw new InvalidOperationException("精算内容が一致しません。");
+                    Employee = visit.Employee;
+                    if (string.IsNullOrWhiteSpace(Employee))
+                        throw new InvalidOperationException("担当が記録されていません。");
+                    if (!cancelled)
+                    {
+                        Satisfaction = visit.Score.Total;
+                        Actions = visit.History.Where(e => e.Kind == EntryKindV3.Action)
+                            .GroupBy(e => e.From, StringComparer.Ordinal)
+                            .Select(g => (g.Key, g.Count())).ToList().AsReadOnly();
+                        MainInteraction = Actions.OrderByDescending(a => a.Count).FirstOrDefault().Id;
+                    }
                     Paid = visit.Paid;
                     break;
                 case VisitStatus.Full:
