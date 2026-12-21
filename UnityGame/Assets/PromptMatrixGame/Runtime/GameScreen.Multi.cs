@@ -10,7 +10,7 @@ namespace PromptMatrixGame
 {
     public sealed partial class GameScreen
     {
-        private enum FloorPage { Setup, Shop, Assign, Detail, Switch, End, Ledger }
+        private enum FloorPage { Setup, Shop, Assign, Detail, Switch, End, Ledger, Businesses, Prepare, Buy, Summary, History, Receipts, Retry }
         private ManualFloor multi;
         private FloorPage page;
         private RectTransform multiRoot;
@@ -35,7 +35,7 @@ namespace PromptMatrixGame
         private string ChoiceName(FloorVisit v) => v.Switching ? "切替　" + standalone.ById(v.Reservation).name :
             standalone.ById(v.Session.InteractionId).actions.First(a => a.id == v.Reservation).name;
 
-        private void EnterMulti()
+        private void EnterMulti(bool management)
         {
             foreach (Transform child in transformCanvas)
                 if (child.gameObject.activeSelf) { covered.Add(child.gameObject); child.gameObject.SetActive(false); }
@@ -43,6 +43,12 @@ namespace PromptMatrixGame
             seats = 2;
             openingMode = ServiceMode.SemiAutomatic;
             multiMessage = null;
+            if (management)
+            {
+                page = FloorPage.Businesses;
+                DrawMulti();
+                return;
+            }
             try { LoadDay(); }
             catch (Exception ex) when (PackageReader.IsDataError(ex)) { multiMessage = ex.Message; }
             DrawMulti();
@@ -92,6 +98,7 @@ namespace PromptMatrixGame
         private void LeaveMulti()
         {
             multi?.Pause();
+            business = null;
             multi = null;
             multiRoot.gameObject.SetActive(false);
             Destroy(multiRoot.gameObject);
@@ -160,15 +167,28 @@ namespace PromptMatrixGame
             cafe.color = new Color(.83f, .81f, .75f);
             Fill(Area(multiRoot, "Line", 0, .086f, 1, .005f), Brass);
             Fill(Area(multiRoot, "Line", 0, .884f, 1, .005f), Brass);
+            if (business != null && page == FloorPage.Ledger && multi.Finished)
+            {
+                try { business.Close(business.Generation); page = FloorPage.Summary; }
+                catch (Exception e) when (PackageReader.IsDataError(e)) { page = FloorPage.Retry; multiMessage = e.Message; }
+            }
             string heading = page switch
             {
+                FloorPage.Businesses => "継続経営", FloorPage.Prepare => "開店準備", FloorPage.Buy => "購入確認",
+                FloorPage.Summary => "閉店収支", FloorPage.History => "営業履歴", FloorPage.Receipts => "来店別伝票",
+                FloorPage.Retry => "確定待ち",
                 FloorPage.Setup => "営業準備", FloorPage.Assign => "配席", FloorPage.Ledger => "営業結果",
                 FloorPage.Shop => "店内", FloorPage.Switch => "交流の切り替え", FloorPage.End => "終了確認",
                 _ => selected.Intervening ? $"席{selected.Seat}　手動介入" : $"席{selected.Seat}　接客詳細"
             };
             Note(multiRoot, heading, .012f, .008f, .22f, .068f, 36, true, Paper);
-            Note(multiRoot, $"第{day}日　{ModeName(multi?.Mode ?? openingMode)}", .24f, .01f, .18f, .064f, 26, true, Brass);
-            if (multi != null)
+            bool browsing = page == FloorPage.History || page == FloorPage.Receipts;
+            string context = browsing ? $"第{chosenDay+1}日　閲覧中" : page == FloorPage.Businesses ?
+                "経営一覧" : $"第{day}日　{ModeName(multi?.Mode ?? openingMode)}";
+            Note(multiRoot, context, .24f, .01f, .18f, .064f, 26, true, Brass);
+            if (business != null && (int)page >= (int)FloorPage.Prepare)
+                Note(multiRoot, $"経営 {business.Id.ToString("N").Substring(0, 8)}　　{(browsing || page == FloorPage.Summary ? "期末" : "期首")}資金 {(browsing ? business.History[chosenDay].Closing : business.Balance):N0} 円", .515f, .01f, .47f, .064f, 25, true, Paper);
+            else if (multi != null)
             {
                 Note(multiRoot, $"営業時計　{multi.Time} / {multi.ClosingTime}", .424f, .01f, .216f, .064f, 27, true, Paper);
                 var state = Area(multiRoot, "State", .655f, .016f, .14f, .054f);
@@ -183,9 +203,12 @@ namespace PromptMatrixGame
                 case FloorPage.Shop: Shop(); break;
                 case FloorPage.Assign: Assignment(); break;
                 case FloorPage.Ledger: Ledger(); break;
-                default: Detail(); break;
+                default:
+                    if ((int)page >= (int)FloorPage.Businesses) DrawBusiness();
+                    else Detail();
+                    break;
             }
-            string alert = multi?.Error ?? multi?.RecoveryNotice ?? multiMessage;
+            string alert = multi?.Error ?? multiMessage ?? business?.Notice ?? multi?.RecoveryNotice;
             if (!string.IsNullOrEmpty(alert))
             {
                 var banner = Area(multiRoot, "Hint", .025f, .826f, .95f, .054f);
@@ -291,12 +314,12 @@ namespace PromptMatrixGame
                     () => ShowVisit(v), true, IsManual(v));
             }
             var q = Sheet("Queue", .68f, .12f, .295f, .693f);
-            Note(q, $"待機列　{multi.Queue.Count()} / 2", .03f, .025f, .94f, .11f, 31, true, Pine);
+            Note(q, $"待機列　{multi.Queue.Count()} / {multi.WaitingCapacity}", .03f, .025f, .94f, .11f, 31, true, Pine);
             int j = 0;
             foreach (var v in multi.Queue)
             {
-                float y = .16f + .145f*j++;
-                var row = Area(q, "Guest", .05f, y, .9f, .125f);
+                float y = .135f + .095f*j++;
+                var row = Area(q, "Guest", .05f, y, .9f, .089f);
                 Fill(row, multi.Remaining(v) == 1 ? Honey : Faded);
                 Note(row, $"{GuestName(v)}　残り {multi.Remaining(v)}", .03f, .04f, .94f, .92f, 23, true);
             }
@@ -314,9 +337,14 @@ namespace PromptMatrixGame
                 !multi.Running && multi.Occupied.All(v => v.Phase == PlayPhaseV3.Ready && v.Reservation == null));
             Key(q, "Ledger", $"営業履歴　{multi.Completed} 件", .05f, .79f, .90f, .15f, () => { multi.Pause(); page = FloorPage.Ledger; });
             Key(multiRoot, "Exit", "中断して戻る", .025f, .901f, .19f, .085f, LeaveMulti);
+            if (business != null && multi.Error == null && multiMessage == null && business.Notice == null)
+            {
+                Fill(Area(multiRoot, "Forecast", .025f, .822f, .95f, .06f), Pine);
+                Note(multiRoot, $"期首 {business.Balance:N0} 円　　確定売上 {multi.Sales:N0} 円　　支出 {business.CurrentCosts.Total:N0} 円　　見込残高 {business.Balance + multi.Sales - business.CurrentCosts.Total:N0} 円", .1f, .825f, .8f, .055f, 23, true, Paper);
+            }
             if (multi.ReloadRequired)
             {
-                Key(multiRoot, "Reload", "保存を読み直す", .55f, .901f, .425f, .085f, LoadDay);
+                Key(multiRoot, "Reload", "保存を読み直す", .55f, .901f, .425f, .085f, () => { if (business == null) LoadDay(); else ResumeBusiness(business.Id); });
                 return;
             }
             if (multi.Running)
@@ -346,8 +374,8 @@ namespace PromptMatrixGame
             Note(left, "待機客", .03f, .04f, .94f, .12f, 32, true, Pine);
             int j = 0;
             foreach (var v in multi.Queue)
-                Key(left, "Guest" + v.Number, GuestName(v) + $"\n残り {multi.Remaining(v)} 回", .055f, .20f + j++*.225f,
-                    .89f, .195f, () => selected = v, true, selected == v);
+                Key(left, "Guest" + v.Number, GuestName(v) + $"\n残り {multi.Remaining(v)} 回", .055f, .17f + j++*.17f,
+                    .89f, .16f, () => selected = v, true, selected == v);
             Note(left, "配席だけでは時計も\n体力も進みません。", .04f, .69f, .92f, .23f, 22);
             Note(center, "担当", .04f, .04f, .92f, .12f, 32, true, Pine);
             var staff = standalone.Employees;

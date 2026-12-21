@@ -46,6 +46,88 @@ namespace PromptMatrixGame
             Refresh();
             Check(preview.HasPackage, "manifest " + manifest.text + " " + session.Message);
             Click("EnterNormalFromPreview");
+            if (stage.StartsWith("f9-", StringComparison.Ordinal))
+            {
+                Canvas.ForceUpdateCanvases();
+                Capture(Path.Combine(root, "00-menu.png"), Screen.width, Screen.height);
+                Click("Business");
+                void Finish()
+                {
+                    Click("Run");
+                    for (int i = 0; i < 40 && multi.Running; i++) { nextTick = 0; UpdateMulti(); }
+                    Check(page == FloorPage.Summary && multi.Finished && business.History.Count == day, "close");
+                    var d = business.History.Last();
+                    Check(d.Sales == multi.Sales && business.Balance == d.Opening + d.Sales - d.Expenses, "balance");
+                }
+                if (stage == "f9-start")
+                {
+                    Click("NewBusiness");
+                    Click("Seats4");
+                    Click("ModeAutomatic");
+                    Click("Open");
+                    Finish();
+                    Click("NextDay");
+                    Check(day == 2 && business.Balance == business.History[0].Closing, "carry");
+                    Shot("01-open");
+                    Click("Buy");
+                    Click("CancelBuy");
+                    Click("Buy");
+                    Shot("02-confirm");
+                    Click("ConfirmBuy");
+                    Check(multi.WaitingCapacity == 3 && business.PurchaseDay == 2, "purchase");
+                    Click("Exit");
+                }
+                else
+                {
+                    Click("Resume0");
+                    Check(day == 2 && multi.WaitingCapacity == 3 && multi.Mode == ServiceMode.Automatic, "restart");
+                    Click("Step");
+                    Shot("03-shop");
+                    Finish();
+                    Check(business.History.Last().Expenses == 850, "cost");
+                    Shot("04-close");
+                    Click("NextDay");
+                    Check(Find("Buy") == null && business.CurrentCosts.Total == 350, "owned");
+                    Shot("05-owned");
+                    Click("Open");
+                    Finish();
+                    Click("History");
+                    Click("Day2");
+                    Check(chosenDay == 1 && business.Balance == 1000 + business.History.Sum(d => d.Net), "history");
+                    Shot("06-history");
+                    Click("Receipts");
+                    Check(business.History[chosenDay].Visits.Sum(v => v.Paid ?? 0) == 4700, "receipts");
+                    Shot("07-receipts");
+                    Click("Back");
+                    Click("Back");
+                    Click("Exit");
+                    Click("Business");
+                    Click("Resume0");
+                    Check(page == FloorPage.Summary && business.History.Count == 3, "restore posted");
+                    Click("NextDay");
+                    Click("History");
+                    Click("Back");
+                    Check(page == FloorPage.Prepare && day == 4, "prepare return");
+                    Check(business.History.Select(x => x.Closing).SequenceEqual(new long[] { 5220, 9070, 13280 }), "three day totals");
+                    Click("ModeManual");
+                    Click("Open");
+                    for (int i = 0; i < 20; i++) Click("Step");
+                    var quiet = business.History.Last();
+                    Check(page == FloorPage.Summary && quiet.Sales == 0 && quiet.Net == -350 &&
+                        quiet.Count(VisitStatus.Timeout) + quiet.Count(VisitStatus.Closing) + quiet.Count(VisitStatus.Full) == 8, "no seats assigned");
+                    Shot("08-departures");
+                    Click("History");
+                    Click("Older");
+                    Click("Day1");
+                    Check(chosenDay == 0 && !Find("Older").IsInteractable(), "first day");
+                    Click("Newer");
+                    Check(chosenDay == 3 && !Find("Newer").IsInteractable(), "fourth day");
+                }
+                File.WriteAllText(Path.Combine(root, stage + ".txt"),
+                    $"{Screen.width}x{Screen.height} checks={checks} " + (business == null ? "saved" :
+                    string.Join(" ", business.History.Select(d => $"{d.Day}/{d.Sales}/{d.Expenses}/{d.Closing}"))));
+                return;
+            }
             Click("OpenMulti");
             string record = Path.Combine(root, "checkpoint.txt");
             string Snapshot() => $"{multi.Time}|{multi.Generation}|{multi.Sales}|" +

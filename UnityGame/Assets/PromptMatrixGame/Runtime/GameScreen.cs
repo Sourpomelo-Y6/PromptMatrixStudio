@@ -64,6 +64,7 @@ namespace PromptMatrixGame
             if (!string.IsNullOrEmpty(report) || !string.IsNullOrEmpty(saveVerification))
             {
                 serviceSaveRoot = Argument(args, "--service-save-root");
+                testBusinessRoot = serviceSaveRoot;
                 if (!Debug.isDebugBuild || string.IsNullOrWhiteSpace(serviceSaveRoot))
                 {
                     Debug.LogError("Development build and a temporary service save root are required.");
@@ -74,7 +75,7 @@ namespace PromptMatrixGame
             else serviceSaveRoot = Path.Combine(Application.persistentDataPath, "Debug", "SingleSeatService");
             if (!string.IsNullOrEmpty(saveVerification))
             {
-                if (saveVerification.StartsWith("f8-", StringComparison.Ordinal))
+                if (saveVerification.StartsWith("f9-", StringComparison.Ordinal) || saveVerification.StartsWith("f8-", StringComparison.Ordinal))
                 {
                     yield return null;
                     try { VerifyMulti(saveVerification); Application.Quit(0); }
@@ -492,7 +493,10 @@ namespace PromptMatrixGame
             if (CanOfferService)
                 Card(.52f, "1席営業", "客は店内で迎えます。\n配席から精算まで自動保存します。", "1席営業へ", EnterService, true);
             if (session.IsRuleV3 && CanOfferService)
-                Sign(Area(modePanel, "OpenMulti", .52f, .81f, .45f, .155f), "複数席営業へ　2～4席", Pine, EnterMulti, false);
+            {
+                Sign(Area(modePanel, "OpenMulti", .52f, .81f, .215f, .155f), "複数席営業", Pine, () => EnterMulti(false), false);
+                Sign(Area(modePanel, "Business", .75f, .81f, .22f, .155f), "継続経営", Pine, () => EnterMulti(true), false);
+            }
             Caption(Area(modePanel, "Notice", .03f, .80f, session.IsRuleV3 ? .45f : .94f, .17f),
                 serviceLoadError ?? (session.CanStart ? session.Message : session.SelectionStatus), 20, Paper);
         }

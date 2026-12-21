@@ -155,7 +155,7 @@ namespace PromptMatrixGame
         internal Character[] Guests => Independent ? Customers.Where(c => c.partner_role == "customer").ToArray() : Customers;
 
         internal ManualFloor OpenManualFloor(uint seed, string saveRoot = null, int seats = 2,
-            ServiceMode mode = ServiceMode.SemiAutomatic)
+            ServiceMode mode = ServiceMode.SemiAutomatic, int capacity = 2)
         {
             if (!Independent || !IsNormalPlay || !IsRuleV3)
                 throw new InvalidOperationException("ルール版3の通常交流が必要です。");
@@ -166,7 +166,7 @@ namespace PromptMatrixGame
             var preferences = guests.ToDictionary(g => g.character_id, g => g.preferred_feature_ids);
             var floor = new ManualFloor(staff.Keys, guests.Select(g => g.character_id),
                 (employee, guest, initial, random) => NormalPlayPackage.StartV3(data, root, employee,
-                    guest, initial, random, null, null, false), seed, seats,
+                    guest, initial, random, null, null, false), seed, seats, capacity: capacity,
                 interactions: Interactions.Select(i => i.interaction_type_id).ToArray(),
                 affinity: (employee, guest) => staff[employee].feature_ids.Intersect(preferences[guest]).Any());
             if (saveRoot != null)
