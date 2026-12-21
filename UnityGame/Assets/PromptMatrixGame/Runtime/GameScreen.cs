@@ -75,7 +75,7 @@ namespace PromptMatrixGame
             else serviceSaveRoot = Path.Combine(Application.persistentDataPath, "Debug", "SingleSeatService");
             if (!string.IsNullOrEmpty(saveVerification))
             {
-                if (saveVerification.StartsWith("g10-", StringComparison.Ordinal) || saveVerification.StartsWith("f9-", StringComparison.Ordinal) || saveVerification.StartsWith("f8-", StringComparison.Ordinal))
+                if (saveVerification.StartsWith("g11-", StringComparison.Ordinal) || saveVerification.StartsWith("g10-", StringComparison.Ordinal) || saveVerification.StartsWith("f9-", StringComparison.Ordinal) || saveVerification.StartsWith("f8-", StringComparison.Ordinal))
                 {
                     yield return null;
                     try { VerifyMulti(saveVerification); Application.Quit(0); }

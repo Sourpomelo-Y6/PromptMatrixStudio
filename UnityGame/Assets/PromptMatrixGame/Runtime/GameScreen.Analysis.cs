@@ -1,0 +1,185 @@
+using System;
+using System.Linq;
+using PromptMatrixGame.Rules;
+using UnityEngine;
+
+namespace PromptMatrixGame
+{
+    public sealed partial class GameScreen
+    {
+        private bool verifyLegacyBusiness;
+        private FloorPage analysisSource;
+        private int analysisWindow, analysisTab, analysisOffset, analysisDay;
+        private ArrivalKind? analysisFilter;
+        private static readonly string[] KindNames = { "通常", "閑散", "前半集中", "後半集中", "繁忙" };
+
+        private void Forecast(RectTransform panel, ArrivalPlan plan, DailyResult yesterday)
+        {
+            var recent = business.Plans.Take(business.History.Count).Skip(Math.Max(0,business.History.Count-7)).ToArray();
+            int peaks = recent.Count(p => p.Kind != ArrivalKind.Normal && p.Kind != ArrivalKind.Quiet);
+            var strip = Area(panel,"Outlook",.04f,.176f,.92f,.124f);
+            Fill(strip,Teal);
+            Note(strip,plan.Outlook,.02f,0,.96f,1,29,true,Paper);
+            Note(panel,$"常連 {plan.RegularBand}　{(plan.PreferenceOverlap ? "希望が重なる可能性" : "希望の重なりなし")}",
+                .03f,.306f,.94f,.104f,23,true,Pine);
+            string prior = yesterday == null ? "初回営業" :
+                $"前日売上 {yesterday.Sales:N0}円　満員 {yesterday.Count(VisitStatus.Full)}　待ち切れ {yesterday.Count(VisitStatus.Timeout)}";
+            Note(panel,prior,.03f,.411f,.94f,.098f,21);
+            Note(panel,(recent.Length==0 ? "履歴なし" : $"直近{recent.Length}日　集中・繁忙 {peaks}日") + $"　基本費 {DailyLedger.BasicCost}円",
+                .03f,.512f,.94f,.098f,21,true);
+        }
+
+        private void ForecastResult(RectTransform panel, DailyResult d)
+        {
+            var plan = business.CurrentPlan;
+            var done = d.Visits.Where(v=>v.Status==VisitStatus.Completed && v.PreferredEmployee!=null).ToArray();
+            string match = done.Length==0 ? "—" : $"{done.Count(v=>v.Employee==v.PreferredEmployee)}/{done.Length}";
+            Note(panel,$"予測 {plan.Outlook}　実績 {d.Visits.Count}人",.025f,.495f,.95f,.10f,23,true,Pine);
+            Note(panel,Counts(d).Replace("　満員","\n満員"),.02f,.6f,.96f,.168f,21,true);
+            int[] missed = Enumerable.Range(0,d.Visits.Count).Where(i=>d.Visits[i].Employee==null).ToArray();
+            string reason = $"待合 {d.Costs.Capacity}人　退店なし";
+            if (missed.Length>0)
+            {
+                int i=missed[0];
+                reason = $"時計{plan.Times[i]}来店　" + (d.Visits[i].Status switch
+                {
+                    VisitStatus.Full => $"待合{d.Costs.Capacity}人で満員",
+                    VisitStatus.Timeout => "猶予4回切れ",
+                    _ => "閉店退店"
+                }) + (missed.Length>1 ? $"　ほか{missed.Length-1}人" : "");
+            }
+            Note(panel,reason + "　希望一致 " + match,.02f,.787f,.96f,.124f,21,true,Pine);
+        }
+
+        private void ReportRow(RectTransform panel, float top, float height, bool heading, int index, params string[] values)
+        {
+            var row=Area(panel,"ReportRow",.022f,top,.956f,height);
+            if(heading || index%2==0) Fill(row,heading ? Teal : Faded);
+            float width=1f/values.Length;
+            for(int i=0;i<values.Length;i++)
+                Note(row,values[i],i*width+.002f,0,width-.004f,1,heading ? 21 : 23,true,heading ? Paper : Ink);
+        }
+
+        private void PlannedReceipts(DailyResult d)
+        {
+            var plan=business.Plans[d.Day-1];
+            var panel=Sheet("ReceiptsPanel",.027f,.11f,.946f,.708f);
+            Note(panel,$"第{d.Day}日　{KindNames[(int)plan.Kind]}　{d.Seats}席　待合{d.Costs.Capacity}人　売上 {d.Sales:N0} 円",.02f,.006f,.96f,.09f,28,true,Pine);
+            ReportRow(panel,.10f,.075f,true,0,"来店時計","お客様","希望担当","実担当","結果","配席・退店理由","料金（円）");
+            float step=Math.Min(.10f,.80f/Math.Max(1,d.Visits.Count));
+            for(int i=0;i<d.Visits.Count;i++)
+            {
+                var v=d.Visits[i];
+                string reason=v.Employee!=null ? (v.Fallback==PreferenceFallback.None ? ReasonText(v.Reason) : FallbackText(v.Fallback))
+                    : v.Status==VisitStatus.Full ? "待合満員" : v.Status==VisitStatus.Timeout ? "待ち切れ" : "閉店";
+                string preferred=plan.PreferredEmployees[i];
+                ReportRow(panel,.18f+i*step,step-.003f,false,i,plan.Times[i].ToString(),
+                    standalone.Guests.First(g=>g.character_id==v.Guest).name,preferred==null?"—":StaffLabel(preferred),
+                    v.Employee==null?"—":StaffLabel(v.Employee),v.Satisfaction.HasValue?$"{v.Satisfaction}点":v.Status==VisitStatus.Cancelled?"取消":"退店",
+                    reason,v.Paid?.ToString("N0")??"—");
+            }
+            Footer(0,"Back","戻る",()=>page=receiptSource);
+        }
+
+        private void BeginAnalysis()
+        {
+            analysisSource=page;
+            analysisDay=chosenDay;
+            analysisTab=analysisOffset=0;
+            analysisFilter=null;
+            analysisWindow=7;
+            page=FloorPage.Analysis;
+        }
+
+        private void DrawAnalysis()
+        {
+            var report=new BusinessAnalysis(business,analysisWindow,analysisFilter);
+            var p=report.Current;
+            var prev=report.Previous;
+            var panel=Sheet("Period",.026f,.108f,.948f,.71f);
+            for(int i=0;i<2;i++)
+            {
+                int n=i==0?7:30;
+                Key(panel,"Window"+n,$"直近{n}日",.022f+i*.132f,.024f,.123f,.094f,
+                    ()=>{analysisWindow=n;analysisOffset=0;},true,analysisWindow==n);
+            }
+            Key(panel,"Filter",analysisFilter.HasValue?KindNames[(int)analysisFilter.Value]+" ▸":"全日 ▸",.29f,.024f,.169f,.094f,
+                ()=>{analysisOffset=0;analysisFilter=!analysisFilter.HasValue?ArrivalKind.Normal:
+                    analysisFilter==ArrivalKind.Busy?(ArrivalKind?)null:(ArrivalKind)((int)analysisFilter.Value+1);});
+            string previous=prev==null ? "前期間 —" : $"前期 {prev.FirstDay}～{prev.LastDay}日中{prev.Days.Count}日";
+            Note(panel,$"第{p.FirstDay}～{p.LastDay}日中{p.Days.Count}日　{previous}",.465f,.022f,.522f,.097f,23,true,Pine);
+            string[] tabs={"店舗","担当","客","日別伝票"};
+            for(int i=0;i<tabs.Length;i++)
+            {
+                int t=i;
+                Key(panel,"Tab"+i,tabs[i],.022f+.241f*i,.14f,.232f,.094f,()=>{analysisTab=t;analysisOffset=0;},true,analysisTab==t);
+            }
+            string Rate(double? value)=>value?.ToString("0.0%")??"—";
+            string Amount(double? value)=>value?.ToString("N0")??"—";
+            void Row(int i,params string[] cells)=>ReportRow(panel,.26f+i*.115f,.109f,i==0,i,cells);
+            int count=0;
+            if(analysisTab==0)
+            {
+                Row(0,"期間","来店","完了","売上（円）","費用（円）","純収支（円）");
+                void Money(int i,string label,PeriodSummary s)=>Row(i,label,s.Visits.Count.ToString(),s.Completed.ToString(),
+                    s.Sales.ToString("N0"),s.Expenses.ToString("N0"),s.Net.ToString("N0"));
+                Money(1,"当期",p);
+                if(prev!=null) Money(2,"前期",prev);
+                else Row(2,"前期","—","—","—","—","—");
+                Row(3,$"純収支差 {report.NetChange?.ToString("+#,0;-#,0;0")??"—"}","客単価 "+Amount(p.AveragePayment),
+                    $"希望一致 {p.Met}/{p.Requests}　{Rate(p.MatchRate)}");
+                Row(4,$"満員 {p.Full}",$"待ち切れ {p.Timeout}",$"閉店退店 {p.Closing}",$"取消 {p.Cancelled}","退店率 "+Rate(p.DepartureRate));
+                Row(5,$"基本費 {p.BasicCosts:N0}円",$"購入 {p.Purchases:N0}円",$"維持 {p.Maintenance:N0}円",$"未配席の希望 {p.UnseatedRequests}件");
+            }
+            else
+            {
+                if(analysisTab==1)
+                {
+                    Row(0,"担当","完了","売上（円）","平均評価","希望一致","一致率","未配席希望");
+                    count=p.Employees.Count;
+                    int i=1;
+                    foreach(var pair in p.Employees.OrderBy(x=>x.Key,StringComparer.Ordinal).Skip(analysisOffset).Take(5))
+                    {
+                        var e=pair.Value;
+                        Row(i++,StaffLabel(pair.Key),e.Completed.ToString(),e.Sales.ToString("N0"),e.AverageScore?.ToString("0.0")??"—",
+                            $"{e.Met}/{e.Requests}",Rate(e.MatchRate),e.UnseatedRequests.ToString());
+                    }
+                }
+                else if(analysisTab==2)
+                {
+                    Row(0,"お客様","延べ来店","最終来店","支払額（円）","満足日数");
+                    count=p.Guests.Count;
+                    int i=1;
+                    foreach(var pair in p.Guests.OrderBy(x=>x.Key,StringComparer.Ordinal).Skip(analysisOffset).Take(5))
+                    {
+                        var g=pair.Value;
+                        Row(i++,standalone.Guests.First(x=>x.character_id==pair.Key).name,g.Visits.Count.ToString(),
+                            $"第{g.LastDay}日",g.Paid.ToString("N0"),g.SatisfiedDays+"日");
+                    }
+                }
+                else
+                {
+                    Row(0,"営業日","型","来店","完了","売上（円）","純収支（円）");
+                    count=p.Days.Count;
+                    int i=1;
+                    foreach(var d in p.Days.Reverse().Skip(analysisOffset).Take(5))
+                    {
+                        Row(i,"",KindNames[(int)business.Plans[d.Day-1].Kind],d.Visits.Count.ToString(),
+                            d.Count(VisitStatus.Completed).ToString(),d.Sales.ToString("N0"),d.Net.ToString("N0"));
+                        Key(panel,"Detail"+d.Day,$"第{d.Day}日",.025f,.26f+i*.115f,.153f,.109f,
+                            ()=>{chosenDay=d.Day-1;receiptSource=page;page=FloorPage.Receipts;});
+                        i++;
+                    }
+                }
+                if(count==0) Note(panel,"該当する記録はありません",.1f,.5f,.8f,.18f,28,true,Pine);
+            }
+            Footer(0,"Back","戻る",()=>{chosenDay=analysisDay;page=analysisSource;});
+            if(count>5)
+            {
+                Footer(1,"PrevRows","前の5件",()=>analysisOffset-=5,analysisOffset>0);
+                Footer(2,"NextRows","次の5件",()=>analysisOffset+=5,analysisOffset+5<count);
+                Note(multiRoot,$"{analysisOffset+1}～{Math.Min(count,analysisOffset+5)} / {count}件",.76f,.907f,.2f,.07f,24,true,Paper);
+            }
+        }
+    }
+}

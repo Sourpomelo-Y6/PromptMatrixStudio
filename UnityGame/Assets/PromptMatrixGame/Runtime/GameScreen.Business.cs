@@ -24,8 +24,12 @@ namespace PromptMatrixGame
         private string BusinessRoot => testBusinessRoot ?? StudioStorage.DataDirectory;
         private void ResumeBusiness(Guid id, bool create = false)
         {
+            uint? arrivalSeed = null;
+            if (create && !verifyLegacyBusiness)
+                arrivalSeed = testBusinessRoot == null ? BitConverter.ToUInt32(id.ToByteArray(), 0) : 42u;
             var saved = new BusinessSave(BusinessRoot, StudioStorage.ResolveDataFile, standalone.ManifestFingerprint,
-                id, (seed, count, capacity) => standalone.OpenManualFloor(seed, null, count, ServiceMode.Manual, capacity), create);
+                id, (seed, count, capacity) => standalone.OpenManualFloor(seed, null, count, ServiceMode.Manual, capacity), create,
+                standalone.Guests.Select(g => g.character_id), arrivalSeed);
             business = saved;
             selected = null;
             multi = saved.Floor;
@@ -87,6 +91,7 @@ namespace PromptMatrixGame
             }
             switch (page)
             {
+                case FloorPage.Analysis: DrawAnalysis(); break;
                 case FloorPage.Prepare:
                 case FloorPage.Buy: Preparation(); break;
                 case FloorPage.Summary: Summary(); break;
@@ -129,7 +134,8 @@ namespace PromptMatrixGame
             var cost = business.Quote(!owned);
             long funds = business.Balance;
             var previous = business.History.LastOrDefault();
-            var left = AccountPanel(false, confirm ? "購入後の資金" : "本日の営業");
+            var plan = business.CurrentPlan;
+            var left = AccountPanel(false, confirm ? "購入後の資金" : plan == null ? "本日の営業" : "来店予測");
             if (confirm)
             {
                 Line(left, 0, "期首資金", $"{funds:N0} 円");
@@ -140,9 +146,13 @@ namespace PromptMatrixGame
             }
             else
             {
-                Line(left, 0, "前日売上", previous == null ? "—" : $"{previous.Sales:N0} 円");
-                Line(left, 1, "前日満員退店", previous == null ? "—" : previous.Count(VisitStatus.Full) + " 人");
-                Line(left, 2, "基本運営費", $"{DailyLedger.BasicCost} 円");
+                if (plan != null) Forecast(left, plan, previous);
+                else
+                {
+                    Line(left, 0, "前日売上", previous == null ? "—" : $"{previous.Sales:N0} 円");
+                    Line(left, 1, "前日満員退店", previous == null ? "—" : previous.Count(VisitStatus.Full) + " 人");
+                    Line(left, 2, "基本運営費", $"{DailyLedger.BasicCost} 円");
+                }
                 for (int i = 0; i < 3; i++)
                 {
                     int n = i + 2;
@@ -197,8 +207,12 @@ namespace PromptMatrixGame
             var right = AccountPanel(true, "翌日への繰越");
             Line(right, 0, "純収支", $"{d.Net:+#,0;-#,0;0} 円", true);
             Line(right, 1, "期末資金", $"{d.Closing:N0} 円", true);
-            Line(right, 2, "待合定員", d.Costs.Capacity + " 人");
-            Note(right, Counts(d).Replace("　満員", "\n満員"), .035f, .655f, .93f, .258f, 24, true);
+            if (business.CurrentPlan != null) ForecastResult(right, d);
+            else
+            {
+                Line(right, 2, "待合定員", d.Costs.Capacity + " 人");
+                Note(right, Counts(d).Replace("　満員", "\n満員"), .035f, .655f, .93f, .258f, 24, true);
+            }
             if (d.Closing < 0 && multiMessage == null) multiMessage = "残高がマイナスです。翌日も営業できます。";
             Footer(0, "Exit", "営業を終える", LeaveMulti);
             ReceiptsKey(1);
@@ -252,6 +266,7 @@ namespace PromptMatrixGame
         private void BusinessReceipts()
         {
             var d = business.History[chosenDay];
+            if (business.CurrentPlan != null) { PlannedReceipts(d); return; }
             var panel = Sheet("ReceiptsPanel", .1f, .12f, .8f, .69f);
             Note(panel, $"第{d.Day}日　　{d.Seats} 席　　売上 {d.Sales:N0} 円", .04f, .015f, .92f, .12f, 32, true, Pine);
             for (int i = 0; i < d.Visits.Count; i++)

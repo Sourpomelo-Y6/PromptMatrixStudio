@@ -10,7 +10,7 @@ namespace PromptMatrixGame
 {
     public sealed partial class GameScreen
     {
-        private enum FloorPage { Setup, Shop, Assign, Detail, Switch, End, Ledger, Businesses, Prepare, Buy, Summary, History, Receipts, Retry, Progress }
+        private enum FloorPage { Setup, Shop, Assign, Detail, Switch, End, Ledger, Businesses, Prepare, Buy, Summary, History, Receipts, Retry, Progress, Analysis }
         private ManualFloor multi;
         private FloorPage page;
         private RectTransform multiRoot;
@@ -176,7 +176,7 @@ namespace PromptMatrixGame
             {
                 FloorPage.Businesses => "継続経営", FloorPage.Prepare => "開店準備", FloorPage.Buy => "購入確認",
                 FloorPage.Summary => "閉店収支", FloorPage.History => "営業履歴", FloorPage.Receipts => "来店別伝票",
-                FloorPage.Retry => "確定待ち", FloorPage.Progress => "成長・常連",
+                FloorPage.Analysis => "期間分析", FloorPage.Retry => "確定待ち", FloorPage.Progress => "成長・常連",
                 FloorPage.Setup => "営業準備", FloorPage.Assign => "配席", FloorPage.Ledger => "営業結果",
                 FloorPage.Shop => "店内", FloorPage.Switch => "交流の切り替え", FloorPage.End => "終了確認",
                 _ => selected.Intervening ? $"席{selected.Seat}　手動介入" : $"席{selected.Seat}　接客詳細"
@@ -186,11 +186,18 @@ namespace PromptMatrixGame
             bool showProgress = business?.RuleVersion >= OpeningConditions.Regulars &&
                 (page == FloorPage.Prepare || page == FloorPage.Summary || page == FloorPage.History);
             if (showProgress) ProgressKey();
-            string context = browsing ? $"第{chosenDay+1}日　閲覧中" : page == FloorPage.Businesses ?
+            bool analyze = showProgress && business.CurrentPlan != null && business.History.Count > 0;
+            if (analyze) Key(multiRoot, "Analyze", "期間分析", .595f, .009f, .137f, .068f, BeginAnalysis);
+            string context = page == FloorPage.Analysis ? $"第{business.History.Count}日まで" : browsing ? $"第{chosenDay+1}日　閲覧中" : page == FloorPage.Businesses ?
                 "経営一覧" : $"第{day}日　{ModeName(multi?.Mode ?? openingMode)}";
             Note(multiRoot, context, .24f, .01f, .18f, .064f, 26, true, Brass);
             if (business != null && (int)page >= (int)FloorPage.Prepare)
-                Note(multiRoot, $"経営 {business.Id.ToString("N").Substring(0, 8)}　　{(browsing || page == FloorPage.Summary || (page == FloorPage.Progress && progressSource == FloorPage.Summary) ? "期末" : "期首")}資金 {(browsing ? business.History[chosenDay].Closing : business.Balance):N0} 円", showProgress ? .59f : .515f, .01f, showProgress ? .4f : .47f, .064f, 25, true, Paper);
+            {
+                if (analyze || page == FloorPage.Analysis)
+                    Note(multiRoot, $"{(page == FloorPage.Prepare ? "期首" : "期末")}資金 {(browsing ? business.History[chosenDay].Closing : business.Balance):N0} 円",
+                        .738f, .01f, .25f, .064f, 25, true, Paper);
+                else Note(multiRoot, $"経営 {business.Id.ToString("N").Substring(0, 8)}　　{(browsing || page == FloorPage.Summary || (page == FloorPage.Progress && progressSource == FloorPage.Summary) ? "期末" : "期首")}資金 {(browsing ? business.History[chosenDay].Closing : business.Balance):N0} 円", showProgress ? .59f : .515f, .01f, showProgress ? .4f : .47f, .064f, 25, true, Paper);
+            }
             else if (multi != null)
             {
                 Note(multiRoot, $"営業時計　{multi.Time} / {multi.ClosingTime}", .424f, .01f, .216f, .064f, 27, true, Paper);

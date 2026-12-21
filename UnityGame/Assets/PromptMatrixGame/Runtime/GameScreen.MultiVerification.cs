@@ -46,6 +46,107 @@ namespace PromptMatrixGame
             Refresh();
             Check(preview.HasPackage, "manifest " + manifest.text + " " + session.Message);
             Click("EnterNormalFromPreview");
+            verifyLegacyBusiness = stage.StartsWith("g10-", StringComparison.Ordinal) || stage.StartsWith("f9-", StringComparison.Ordinal);
+            if (stage.StartsWith("g11-", StringComparison.Ordinal))
+            {
+                bool Has(string value) => multiRoot.GetComponentsInChildren<Text>().Any(t=>t.text.Contains(value));
+                Click("Business");
+                if (stage=="g11-start")
+                {
+                    Click("NewBusiness");
+                    Check(business.RuleVersion==4 && Has("来店予測"),"format");
+                    Click("Seats4");
+                    Click("ModeAutomatic");
+                    Shot("01-opening");
+                    var initial=business.CurrentPlan;
+                    Click("Buy");
+                    Click("CancelBuy");
+                    Check(initial==business.CurrentPlan && seats==4 && openingMode==ServiceMode.Automatic,"cancel");
+                    Click("Open");
+                    Click("Run");
+                    for(int i=0;i<50 && multi.Running;i++){ nextTick=0; UpdateMulti(); }
+                    Check(page==FloorPage.Summary && Has("実績 8人"),"first result");
+                    Click("NextDay");
+                    Click("Buy");
+                    Click("ConfirmBuy");
+                    for(int n=2;n<=14;n++)
+                    {
+                        if(n==14)
+                        {
+                            page=FloorPage.Prepare;
+                            DrawMulti();
+                            Check(Has("終日多め"),"busy morning");
+                            Shot("01b-busy");
+                            Click("Open");
+                        }
+                        else if(n>2) StartBusiness(false);
+                        for(int i=0;i<60 && !multi.Finished;i++) Check(multi.Advance(multi.Revision),"auto");
+                        Check(multi.Finished,"finish");
+                        business.Close(business.Generation);
+                        if(n==14)
+                        {
+                            page=FloorPage.Summary;
+                            DrawMulti();
+                            Check(Has("猶予4回切れ") && Has("実績 10人"),"busy result");
+                            Shot("01c-result");
+                        }
+                        business.PrepareNext(business.Generation);
+                        day++;
+                        multi=null;
+                    }
+                    page=FloorPage.Prepare;
+                    DrawMulti();
+                    Check(day==15 && business.PurchaseDay==2,"morning");
+                    File.WriteAllText(Path.Combine(root,"morning.txt"),string.Join(",",business.CurrentPlan.Guests)+business.CurrentPlan.Outlook);
+                    Check(business.History.Count==14 && business.Balance==49950,"first process");
+                }
+                else
+                {
+                    Click("Resume0");
+                    Check(day==15 && File.ReadAllText(Path.Combine(root,"morning.txt"))==
+                        string.Join(",",business.CurrentPlan.Guests)+business.CurrentPlan.Outlook,"resume");
+                    Click("ModeAutomatic");
+                    Shot("02-forecast");
+                    Click("Open");
+                    Click("Run");
+                    for(int i=0;i<60 && multi.Running;i++){nextTick=0;UpdateMulti();}
+                    Check(page==FloorPage.Summary && Has("希望一致") && Has(business.CurrentPlan.Outlook),"summary");
+                    Shot("03-summary");
+                    long gen=business.Generation;
+                    Click("Analyze");
+                    Check(Has("前期 2～8日") && Has("第9～15日"),"window");
+                    Check(Has("26,320") && Has("22,860") && Has("+3,460") && Has("21/51"),"comparison");
+                    Shot("04-store");
+                    Click("Tab1"); Shot("05-staff");
+                    Click("Tab2"); Shot("06-guests");
+                    Click("Window30"); Click("Tab0");
+                    Check(Has("前期間 —"),"short");
+                    Shot("07-month");
+                    for(int i=0;i<5;i++) Click("Filter");
+                    Check(analysisFilter==ArrivalKind.Busy,"filter");
+                    Shot("08-busy");
+                    Click("Tab3");
+                    Shot("09-days");
+                    int busy=business.Plans.Last(p=>p.Kind==ArrivalKind.Busy).Day;
+                    Click("Detail"+busy);
+                    Check(Has("繁忙") && business.History[busy-1].Visits.Count==10,"receipts");
+                    Shot("10-receipts");
+                    Click("Back");
+                    Check(analysisTab==3 && analysisFilter==ArrivalKind.Busy,"return");
+                    Click("Filter");Click("NextRows");Click("Detail10");Click("Back");
+                    Check(analysisOffset==5,"offset");
+                    Click("Back");
+                    Click("History");Click("Older");Click("Day10");
+                    Click("Analyze");Click("Back");
+                    Check(chosenDay==9 && page==FloorPage.History,"day");
+                    Click("Back");
+                    Check(page==FloorPage.Summary && gen==business.Generation,"read-only");
+                    Click("NextDay");Click("Analyze");Click("Back");
+                    Check(page==FloorPage.Prepare,"prepare");
+                }
+                File.WriteAllText(Path.Combine(root,stage+".txt"),$"{Screen.width}x{Screen.height} checks={checks} days={business?.History.Count} balance={business?.Balance}");
+                return;
+            }
             if (stage.StartsWith("g10-", StringComparison.Ordinal))
             {
                 bool Shows(string value) => multiRoot.GetComponentsInChildren<Text>().Any(t => t.text.Contains(value));
