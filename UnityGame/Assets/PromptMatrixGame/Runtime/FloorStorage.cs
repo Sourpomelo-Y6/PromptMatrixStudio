@@ -236,7 +236,7 @@ namespace PromptMatrixGame.Rules
 
         internal void Attach(IFloorStorage store, bool restoreSeats = false)
         {
-            if (storage != null || Revision != 0) throw new InvalidOperationException();
+            if (Schedule != null || storage != null || Revision != 0) throw new InvalidOperationException();
             var bytes = store.Load();
             if (bytes != null)
             {

@@ -10,10 +10,10 @@ function New-TestSource($file,$needle,$replacement) {
     Set-Content "$run/$file.cs" $source.Replace($needle,$replacement)
 }
 New-TestSource AutomaticFloor 'if (Occupied.Any(v => v.Employee == employee))' 'if (!ShiftStudy.Active(employee,Time) || Occupied.Any(v => v.Employee == employee))'
-New-TestSource DailyFinance 'Satisfaction = visit.Score.Total;' 'Satisfaction = ShiftStudy.Adjust(Employee,visit.Score.Total);'
+New-TestSource DailyFinance 'RawSatisfaction = visit.Score.Total;' 'RawSatisfaction = ShiftStudy.Adjust(Employee,visit.Score.Total);'
 Add-Type -CompilerOptions '/define:DEBUG' -Path "$repo/PromptMatrixStudio/Common/StudioStorage.cs",
     "$runtime/NormalPlaySession.cs","$runtime/NormalPlaySessionV2.cs","$runtime/NormalPlaySessionV3.cs",
-    "$runtime/ManualFloor.cs","$run/AutomaticFloor.cs","$runtime/FloorStorage.cs",
+    "$runtime/WorkSchedule.cs","$runtime/ManualFloor.cs","$run/AutomaticFloor.cs","$runtime/FloorStorage.cs",
     "$run/DailyFinance.cs","$runtime/ServiceRecords.cs","$runtime/OpeningConditions.cs",
     "$runtime/ArrivalPlan.cs","$PSScriptRoot/ShiftStudy.cs"
 [ShiftStudy]::Run($run.FullName)

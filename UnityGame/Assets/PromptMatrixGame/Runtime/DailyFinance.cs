@@ -26,12 +26,14 @@ namespace PromptMatrixGame.Rules
         public PreferenceFallback Fallback { get; }
         public RecommendationReason Reason { get; }
         public string SkilledInteraction { get; }
+        public int? RawSatisfaction { get; }
+        public int ExtensionSteps { get; }
         public int? Satisfaction { get; }
         // GroupBy preserves first appearance, including a return to an earlier interaction.
         public IReadOnlyList<(string Id, int Count)> Actions { get; } = Array.Empty<(string, int)>();
         public string MainInteraction { get; }
 
-        internal DailyVisit(FloorVisit visit)
+        internal DailyVisit(FloorVisit visit, WorkSchedule schedule = null)
         {
             Id = visit.Id;
             Guest = visit.Guest;
@@ -46,6 +48,7 @@ namespace PromptMatrixGame.Rules
                         (cancelled ? visit.Paid != 0 : visit.Score == null || visit.Paid != visit.Score.Fee))
                         throw new InvalidOperationException("精算内容が一致しません。");
                     Employee = visit.Employee;
+                    ExtensionSteps = visit.ExtensionSteps;
                     RecommendedEmployee = visit.Advice?.Employee;
                     PreferredEmployee = visit.Advice?.PreferredEmployee;
                     Fallback = PreferredEmployee != null && PreferredEmployee == RecommendedEmployee &&
@@ -57,7 +60,9 @@ namespace PromptMatrixGame.Rules
                         throw new InvalidOperationException("担当が記録されていません。");
                     if (!cancelled)
                     {
-                        Satisfaction = visit.Score.Total;
+                        RawSatisfaction = visit.Score.Total;
+                        Satisfaction = schedule == null ? RawSatisfaction.Value :
+                            schedule.Shifts[Employee].AdjustSatisfaction(RawSatisfaction.Value);
                         Actions = visit.History.Where(e => e.Kind == EntryKindV3.Action)
                             .GroupBy(e => e.From, StringComparer.Ordinal)
                             .Select(g => (g.Key, g.Count())).ToList().AsReadOnly();
@@ -107,6 +112,8 @@ namespace PromptMatrixGame.Rules
         public long Net => Sales - Expenses;
         public long Closing { get; }
         public IReadOnlyList<DailyVisit> Visits { get; }
+        public WorkSchedule Schedule { get; }
+        public IReadOnlyDictionary<string, int> NextFatigue { get; }
         public int Count(VisitStatus status) => Visits.Count(v => v.Status == status);
 
         internal DailyResult(ManualFloor floor, int day, long opening, DailyCosts costs)
@@ -120,9 +127,15 @@ namespace PromptMatrixGame.Rules
             {
                 if (visit.Id == Guid.Empty || !ids.Add(visit.Id))
                     throw new InvalidOperationException("来店IDが空または重複しています。");
-                entries.Add(new DailyVisit(visit));
+                entries.Add(new DailyVisit(visit, floor.Schedule));
             }
 
+            Schedule = floor.Schedule;
+            if (Schedule != null)
+                NextFatigue = new System.Collections.ObjectModel.ReadOnlyDictionary<string, int>(
+                    Schedule.Shifts.ToDictionary(p => p.Key, p => p.Value.NextFatigue(
+                        entries.Count(v => v.Employee == p.Key && v.Status == VisitStatus.Completed),
+                        entries.Where(v => v.Employee == p.Key).Sum(v => v.ExtensionSteps)), StringComparer.Ordinal));
             Day = day;
             Seats = floor.SeatCount;
             Seed = floor.DaySeed;

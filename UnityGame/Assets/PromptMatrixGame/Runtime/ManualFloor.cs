@@ -17,6 +17,7 @@ namespace PromptMatrixGame.Rules
         public int Seat { get; internal set; }
         public SeatAdvice Advice { get; internal set; }
         public string Employee { get; internal set; }
+        public int ExtensionSteps { get; internal set; }
         public int? SeatedAt { get; internal set; }
         public string Reservation { get; internal set; }
         public bool Intervening { get; internal set; }
@@ -38,6 +39,7 @@ namespace PromptMatrixGame.Rules
             Advice = next.Advice;
             Employee = next.Employee;
             SeatedAt = next.SeatedAt;
+            ExtensionSteps = next.ExtensionSteps;
             Session = next.Session;
             Reservation = next.Reservation;
             Intervening = next.Intervening;
@@ -76,7 +78,24 @@ namespace PromptMatrixGame.Rules
         public long Revision { get; private set; }
         public int Sales => visits.Sum(v => v.Paid ?? 0);
         public int Completed => visits.Count(v => v.Status == VisitStatus.Completed);
-        public bool CanSeat => Mode != ServiceMode.Automatic && HasRoom;
+        public WorkSchedule Schedule { get; private set; }
+
+        internal void SetSchedule(WorkSchedule schedule)
+        {
+            if (schedule == null) throw new ArgumentNullException(nameof(schedule));
+            if (Revision != 0 || Schedule != null || storage != null || !GrowthEnabled ||
+                ClosingTime != EmployeeShift.Closing || interactionOrder.Length == 0 ||
+                schedule.RequiresRecovery || !employees.SetEquals(schedule.Shifts.Keys))
+                throw new InvalidOperationException("営業条件と勤務表が一致しません。");
+            Schedule = schedule;
+        }
+
+        private bool OnDuty(string employee) => Schedule == null ||
+            Schedule.Shifts[employee].StatusAt(Time) == ShiftStatus.Available;
+
+        // Without an eligible pairing, waiting must not block the clock or semi-automatic play.
+        public bool CanSeat => Mode != ServiceMode.Automatic && HasRoom &&
+            (Schedule == null || Queue.Any(v => Recommend(v.Id) != null));
         private bool HasRoom => !Closed && Queue.Any() && Occupied.All(v => v.Phase == PlayPhaseV3.Ready) &&
             Occupied.Count() < Math.Min(SeatCount, employees.Count);
         public string Error { get; private set; }
@@ -121,7 +140,8 @@ namespace PromptMatrixGame.Rules
         {
             var v = Find(id);
             if (!Current(revision) || !CanSeat || v?.Status != VisitStatus.Waiting ||
-                seat < 1 || seat > SeatCount || !employees.Contains(employee) || string.IsNullOrWhiteSpace(initial) ||
+                seat < 1 || seat > SeatCount || !employees.Contains(employee) || !OnDuty(employee) ||
+                (Schedule != null && !interactionOrder.Contains(initial)) || string.IsNullOrWhiteSpace(initial) ||
                 Occupied.Any(x => x.Seat == seat || x.Employee == employee)) return false;
             if (storage != null) return Commit(new Command(Operation.Seat, id, seat, employee, initial));
             try
@@ -221,6 +241,9 @@ namespace PromptMatrixGame.Rules
                         Error = $"席{v.Seat}：{play.AssetError ?? "予約を実行できません。"}";
                         return false;
                     }
+                    if (Schedule != null && Time >= EmployeeShift.Changeover &&
+                        Schedule.Shifts[v.Employee].Kind == ShiftKind.Early)
+                        v.ExtensionSteps++;
                     v.Reservation = null;
                     v.Switching = false;
                     if (Manual(v)) continue;

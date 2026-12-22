@@ -7,7 +7,7 @@ namespace PromptMatrixGame.Rules
     internal enum ServiceMode : byte { Manual, SemiAutomatic, Automatic }
 
     internal enum RecommendationReason : byte { None, OnlyAvailable, Affinity, Skill, EmployeeId, RegularPreference }
-    internal enum PreferenceFallback : byte { None, Busy, Absent, NoInteraction, ManualChoice }
+    internal enum PreferenceFallback : byte { None, Busy, Absent, NoInteraction, ManualChoice, BeforeShift, ShiftEnded, DayOff, NeedsRest }
 
     internal sealed class SeatAdvice
     {
@@ -108,6 +108,7 @@ namespace PromptMatrixGame.Rules
             var candidates = new System.Collections.Generic.List<(string Employee, string First, string Skill, bool Match)>();
             foreach (var employee in employees)
             {
+                if (!OnDuty(employee)) continue;
                 if (Occupied.Any(v => v.Employee == employee)) continue;
                 string first = null, skill = null;
                 foreach (var interaction in choices)
@@ -135,6 +136,14 @@ namespace PromptMatrixGame.Rules
                 RecommendationReason.EmployeeId;
             var fallback = preferred == null || best.Employee == preferred ? PreferenceFallback.None :
                 !employees.Contains(preferred) ? PreferenceFallback.Absent :
+                !OnDuty(preferred) ? Schedule.Shifts[preferred].StatusAt(Time) switch
+                {
+                    ShiftStatus.BeforeShift => PreferenceFallback.BeforeShift,
+                    ShiftStatus.Ended => PreferenceFallback.ShiftEnded,
+                    ShiftStatus.Off => PreferenceFallback.DayOff,
+                    ShiftStatus.NeedsRest => PreferenceFallback.NeedsRest,
+                    _ => throw new InvalidOperationException()
+                } :
                 Occupied.Any(v => v.Employee == preferred) ? PreferenceFallback.Busy :
                 PreferenceFallback.NoInteraction;
             return new SeatAdvice(best.Employee, best.First, best.Skill, reason, preferred, fallback);
