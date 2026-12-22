@@ -10,6 +10,8 @@ namespace PromptMatrixGame.Rules
     {
         public PeriodSummary Current { get; }
         public PeriodSummary Previous { get; }
+        public long? PersonnelChange => Current.Personnel - Previous?.Personnel;
+        public double? PersonnelRateChange => Current.PersonnelRate - Previous?.PersonnelRate;
         public long? NetChange => Current.Net - Previous?.Net;
         public long? SalesChange => Current.Sales - Previous?.Sales;
         public int? VisitChange => Current.Visits.Count - Previous?.Visits.Count;
@@ -45,7 +47,17 @@ namespace PromptMatrixGame.Rules
         public long BasicCosts => DailyLedger.BasicCost * Days.Count;
         public long Purchases { get; }
         public long Maintenance { get; }
-        public long Personnel { get; }
+        public long Retainers { get; }
+        public long Wages { get; }
+        public long Hiring { get; }
+        public long Personnel => Retainers + Wages + Hiring;
+        public double? PersonnelRate => Sales == 0 || !Days.Any(d => d.Schedule != null) ?
+            (double?)null : (double)Personnel / Sales;
+        public int RecoveryDays => Days.Count(d => d.RecoveredBeforeOpening);
+        public int WaitedForSeat { get; }
+        public int WaitedForStaff { get; }
+        public int WaitedForInteraction { get; }
+        public int OffShiftRequests { get; }
         public long Expenses => BasicCosts + Purchases + Maintenance + Personnel;
         public long Net => Sales - Expenses;
         public int Completed { get; }
@@ -89,7 +101,13 @@ namespace PromptMatrixGame.Rules
             Sales = days.Sum(d => d.Sales);
             Purchases = days.Sum(d => d.Costs.Purchase);
             Maintenance = days.Sum(d => d.Costs.Maintenance);
-            Personnel = days.Sum(d => d.Costs.Personnel);
+            Retainers = days.Sum(d => d.Costs.Retainers);
+            Wages = days.Sum(d => d.Costs.Wages);
+            Hiring = days.Sum(d => d.Costs.Hiring);
+            int Waited(WaitReason reason) => visits.Count(v => (v.Receipt.WaitReasons & reason) != 0);
+            WaitedForSeat = Waited(WaitReason.NoSeat);
+            WaitedForStaff = Waited(WaitReason.NoStaff);
+            WaitedForInteraction = Waited(WaitReason.NoInteraction);
             var completed = visits.Where(v => v.Receipt.Status == VisitStatus.Completed).ToArray();
             Completed = completed.Length;
             Cancelled = visits.Count(v => v.Receipt.Status == VisitStatus.Cancelled);
@@ -104,10 +122,29 @@ namespace PromptMatrixGame.Rules
             var served = completed.ToLookup(v => v.Receipt.Employee, StringComparer.Ordinal);
             var requested = requests.ToLookup(v => v.Receipt.PreferredEmployee, StringComparer.Ordinal);
             var missed = unseated.ToLookup(v => v.MorningPreference, StringComparer.Ordinal);
-            var ids = served.Select(g => g.Key).Concat(requested.Select(g => g.Key))
+            // Use the calendar history for streaks, including days outside the filter/window.
+            int Streak(string id)
+            {
+                int count = 0;
+                for (int i = end - 1; i >= 0; i--)
+                {
+                    var d = history[i];
+                    if (d.Schedule == null || !d.Schedule.Shifts.TryGetValue(id, out var shift) ||
+                        shift.Kind == ShiftKind.Off) break;
+                    count++;
+                    if (d.RecoveredBeforeOpening) break;
+                }
+                return count;
+            }
+            var shifts = days.Where(d => d.Schedule != null)
+                .SelectMany(d => d.Schedule.Shifts.Select(p => new ShiftRecord(d, p.Key, p.Value)))
+                .ToLookup(row => row.Employee, StringComparer.Ordinal);
+            var ids = shifts.Select(g => g.Key).Concat(served.Select(g => g.Key)).Concat(requested.Select(g => g.Key))
                 .Concat(missed.Select(g => g.Key)).Distinct(StringComparer.Ordinal);
             Employees = new ReadOnlyDictionary<string, EmployeeSummary>(ids.ToDictionary(id => id,
-                id => new EmployeeSummary(id, served[id], requested[id], missed[id].Count()), StringComparer.Ordinal));
+                id => new EmployeeSummary(id, served[id], requested[id], missed[id].Count(), shifts[id], Streak(id)),
+                StringComparer.Ordinal));
+            OffShiftRequests = Employees.Values.Sum(e => e.OffShiftRequests);
             Guests = new ReadOnlyDictionary<string, GuestSummary>(visits.GroupBy(v => v.Receipt.Guest,
                 StringComparer.Ordinal).ToDictionary(g => g.Key, g => new GuestSummary(g), StringComparer.Ordinal));
         }
@@ -135,6 +172,29 @@ namespace PromptMatrixGame.Rules
         }
     }
 
+    internal sealed class ShiftRecord
+    {
+        public string Employee { get; }
+        public int Day { get; }
+        public EmployeeShift Shift { get; }
+        public int NextFatigue { get; }
+        public int ExtensionSteps { get; }
+        public int Completed { get; }
+        public bool Recovered { get; }
+        public long Wage => DailyCosts.Pay(Shift.Kind);
+
+        internal ShiftRecord(DailyResult day, string id, EmployeeShift shift)
+        {
+            Employee = id;
+            Day = day.Day;
+            Shift = shift;
+            NextFatigue = day.NextFatigue[id];
+            ExtensionSteps = day.Visits.Where(v => v.Employee == id).Sum(v => v.ExtensionSteps);
+            Completed = day.Visits.Count(v => v.Employee == id && v.Status == VisitStatus.Completed);
+            Recovered = day.RecoveredBeforeOpening;
+        }
+    }
+
     internal sealed class EmployeeSummary
     {
         public int Completed { get; }
@@ -146,9 +206,22 @@ namespace PromptMatrixGame.Rules
         public int UnseatedRequests { get; }
         public double? MatchRate => PeriodSummary.Ratio(Met, Requests);
 
+        public IReadOnlyList<ShiftRecord> Shifts { get; }
+        public int DaysOff => Shifts.Count(s => s.Shift.Kind == ShiftKind.Off);
+        public int WorkDays => Shifts.Count - DaysOff;
+        public long Wages => Shifts.Sum(s => s.Wage);
+        public int ExtensionSteps => Shifts.Sum(s => s.ExtensionSteps);
+        public int OffShiftRequests { get; }
+        public int ConsecutiveDays { get; }
+
         internal EmployeeSummary(string id, IEnumerable<VisitDetail> served,
-            IEnumerable<VisitDetail> requested, int unseated)
+            IEnumerable<VisitDetail> requested, int unseated, IEnumerable<ShiftRecord> shifts, int streak)
         {
+            ConsecutiveDays = streak;
+            Shifts = shifts.ToList().AsReadOnly();
+            OffShiftRequests = requested.Count(v => v.Receipt.Fallback == PreferenceFallback.BeforeShift ||
+                v.Receipt.Fallback == PreferenceFallback.ShiftEnded || v.Receipt.Fallback == PreferenceFallback.DayOff ||
+                v.Receipt.Fallback == PreferenceFallback.NeedsRest);
             Completed = served.Count();
             Sales = served.Sum(v => (long)v.Receipt.Paid.Value);
             Rated = served.Count(v => v.Receipt.Satisfaction.HasValue);

@@ -44,6 +44,7 @@ namespace PromptMatrixGame.Rules
         public RecommendationReason Reason { get; }
         public string SkilledInteraction { get; }
         public int? RawSatisfaction { get; }
+        public WaitReason WaitReasons { get; }
         public int ExtensionSteps { get; }
         public int? Satisfaction { get; }
         // GroupBy preserves first appearance, including a return to an earlier interaction.
@@ -55,6 +56,7 @@ namespace PromptMatrixGame.Rules
             Id = visit.Id;
             Guest = visit.Guest;
             Status = visit.Status;
+            WaitReasons = visit.WaitReasons;
             switch (Status)
             {
                 case VisitStatus.Completed:

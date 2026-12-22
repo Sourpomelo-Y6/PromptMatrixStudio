@@ -5,6 +5,9 @@ using System.Linq;
 
 namespace PromptMatrixGame.Rules
 {
+    [Flags]
+    internal enum WaitReason : byte { None = 0, NoSeat = 1, NoStaff = 2, NoInteraction = 4 }
+
     internal enum VisitStatus { Waiting, Seated, Full, Timeout, Closing, Completed, Cancelled }
 
     internal sealed class FloorVisit
@@ -17,6 +20,7 @@ namespace PromptMatrixGame.Rules
         public int Seat { get; internal set; }
         public SeatAdvice Advice { get; internal set; }
         public string Employee { get; internal set; }
+        public WaitReason WaitReasons { get; internal set; }
         public int ExtensionSteps { get; internal set; }
         public int? SeatedAt { get; internal set; }
         public string Reservation { get; internal set; }
@@ -39,6 +43,7 @@ namespace PromptMatrixGame.Rules
             Advice = next.Advice;
             Employee = next.Employee;
             SeatedAt = next.SeatedAt;
+            WaitReasons = next.WaitReasons;
             ExtensionSteps = next.ExtensionSteps;
             Session = next.Session;
             Reservation = next.Reservation;
@@ -215,12 +220,27 @@ namespace PromptMatrixGame.Rules
         private bool ReadyToAdvance(bool defer) => !Finished && (!CanSeat || defer) &&
             Occupied.All(v => v.Phase == PlayPhaseV3.Ready && (!Manual(v) || v.Reservation != null));
 
+        // Observe the queue after assignment, before new arrivals. A manual delay is not a shortage.
+        private void ObserveWaiting()
+        {
+            if (Schedule == null || !Queue.Any()) return;
+            var busy = new HashSet<string>(Occupied.Select(v => v.Employee), StringComparer.Ordinal);
+            var reason = busy.Count >= SeatCount ? WaitReason.NoSeat :
+                !employees.Any(id => OnDuty(id) && !busy.Contains(id)) ? WaitReason.NoStaff : WaitReason.None;
+            foreach (var visit in Queue)
+            {
+                if (reason != WaitReason.None) visit.WaitReasons |= reason;
+                else if (Recommend(visit.Id) == null) visit.WaitReasons |= WaitReason.NoInteraction;
+            }
+        }
+
         // Only invoked on a detached floor. Failed assignments, draws and payments are discarded together.
         private bool Step()
         {
             try
             {
                 if (!StepAutomatic()) return false;
+                ObserveWaiting();
                 if (!Closed)
                 {
                     while (visits.Count < arrivals.Length && arrivals[visits.Count] == Time)
