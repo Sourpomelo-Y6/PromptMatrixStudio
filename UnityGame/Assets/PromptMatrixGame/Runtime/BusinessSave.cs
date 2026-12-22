@@ -8,7 +8,7 @@ namespace PromptMatrixGame.Rules
     internal enum BusinessPhase : byte { Preparing, Serving, Posted }
 
     // The current floor journal and all posted days share a single commit point.
-    internal sealed class BusinessSave
+    internal sealed partial class BusinessSave
     {
         private readonly FloorStorage file;
         private readonly Func<uint, int, int, ManualFloor> factory;

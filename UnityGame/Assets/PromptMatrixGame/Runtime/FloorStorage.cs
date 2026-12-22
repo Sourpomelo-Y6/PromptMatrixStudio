@@ -354,7 +354,9 @@ namespace PromptMatrixGame.Rules
             return payload;
         }
 
-        private static bool Same(byte[] a, byte[] b) => a == b || (a != null && b != null && a.SequenceEqual(b));
+        // Compare the complete buffers without an IEnumerable<byte> iterator per file pass.
+        private static bool Same(byte[] a, byte[] b) =>
+            a == b || (a != null && b != null && a.AsSpan().SequenceEqual(b));
 
         private void Replace(string path, byte[] before, byte[] bytes)
         {

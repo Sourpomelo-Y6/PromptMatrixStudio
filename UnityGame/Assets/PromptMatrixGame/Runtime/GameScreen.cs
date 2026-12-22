@@ -75,6 +75,29 @@ namespace PromptMatrixGame
             else serviceSaveRoot = Path.Combine(Application.persistentDataPath, "Debug", "SingleSeatService");
             if (!string.IsNullOrEmpty(saveVerification))
             {
+#if DEVELOPMENT_BUILD || UNITY_EDITOR
+                if (saveVerification=="h11-year")
+                {
+                    try
+                    {
+                        var root = PackageReader.Resolve(serviceSaveRoot);
+                        var results = Path.GetDirectoryName(root);
+                        if (Path.GetFileName(results) != "TestResults" || !Path.GetFileName(root).StartsWith("11HP-", StringComparison.Ordinal))
+                            throw new InvalidOperationException("長期検証専用の一時領域を指定してください。");
+                        Rules.BusinessSave.VerifyYears(root, PackageReader.Resolve, false, (sample, window) =>
+                        {
+                            business = sample;
+                            page = FloorPage.Analysis;
+                            analysisWindow = window;
+                            DrawMulti();
+                            Canvas.ForceUpdateCanvases();
+                        });
+                        Application.Quit(0);
+                    }
+                    catch(Exception ex) { Debug.LogException(ex); Application.Quit(1); }
+                    yield break;
+                }
+#endif
                 if (saveVerification.StartsWith("g11-", StringComparison.Ordinal) || saveVerification.StartsWith("g10-", StringComparison.Ordinal) || saveVerification.StartsWith("f9-", StringComparison.Ordinal) || saveVerification.StartsWith("f8-", StringComparison.Ordinal))
                 {
                     yield return null;
