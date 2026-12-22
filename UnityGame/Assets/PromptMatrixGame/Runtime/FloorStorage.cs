@@ -164,6 +164,7 @@ namespace PromptMatrixGame.Rules
                 if (v.Session == null) continue;
                 w.Write(v.Employee);
                 w.Write(v.SeatedAt.Value);
+                if (Schedule != null) w.Write(v.ExtensionSteps);
                 w.Write((int)v.Phase.Value);
                 w.Write(v.Session.InteractionId);
                 w.Write(v.State.Matches);
@@ -236,7 +237,8 @@ namespace PromptMatrixGame.Rules
 
         internal void Attach(IFloorStorage store, bool restoreSeats = false)
         {
-            if (Schedule != null || storage != null || Revision != 0) throw new InvalidOperationException();
+            if ((Schedule != null && !(store is IScheduledJournal)) || storage != null || Revision != 0)
+                throw new InvalidOperationException();
             var bytes = store.Load();
             if (bytes != null)
             {
@@ -263,6 +265,9 @@ namespace PromptMatrixGame.Rules
             RecoveryNotice = store.Notice;
         }
     }
+
+    // Only the enclosing business record can reconstruct the schedule before replay.
+    internal interface IScheduledJournal : IFloorStorage { }
 
     internal interface IFloorStorage
     {

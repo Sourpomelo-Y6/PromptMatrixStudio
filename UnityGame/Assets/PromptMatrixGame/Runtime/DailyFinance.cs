@@ -139,6 +139,7 @@ namespace PromptMatrixGame.Rules
     {
         public IReadOnlyDictionary<string, int> HiredOn { get; }
         public bool Deferred { get; }
+        public bool RecoveredBeforeOpening { get; }
         public int Day { get; }
         public int Seats { get; }
         public uint Seed { get; }
@@ -154,7 +155,7 @@ namespace PromptMatrixGame.Rules
         public int Count(VisitStatus status) => Visits.Count(v => v.Status == status);
 
         internal DailyResult(ManualFloor floor, int day, long opening, DailyCosts costs,
-            IReadOnlyDictionary<string, int> hiredOn = null, bool deferred = false)
+            IReadOnlyDictionary<string, int> hiredOn = null, bool deferred = false, bool recovered = false)
         {
             if (!floor.Finished || floor.ReloadRequired || !floor.AllArrived)
                 throw new InvalidOperationException("営業と精算を完了してください。");
@@ -170,6 +171,7 @@ namespace PromptMatrixGame.Rules
 
             HiredOn = hiredOn;
             Deferred = deferred;
+            RecoveredBeforeOpening = recovered;
             Schedule = floor.Schedule;
             if (Schedule != null)
                 NextFatigue = new System.Collections.ObjectModel.ReadOnlyDictionary<string, int>(
@@ -202,6 +204,8 @@ namespace PromptMatrixGame.Rules
         private readonly HashSet<string> eligible;
         public long HirePrice { get; }
         private bool deferred;
+        private bool recovered;
+        internal bool Deferred => deferred;
         public IReadOnlyDictionary<string, int> HiredOn { get; private set; }
         public IEnumerable<string> Candidates => eligible == null ? Enumerable.Empty<string>() :
             eligible.Where(id => !HiredOn.ContainsKey(id)).OrderBy(id => id, StringComparer.Ordinal);
@@ -286,6 +290,8 @@ namespace PromptMatrixGame.Rules
                     id => HiredOn.TryGetValue(id, out int day) ? day : NextDay, StringComparer.Ordinal);
                 HiredOn = new System.Collections.ObjectModel.ReadOnlyDictionary<string, int>(roster);
             }
+            recovered = eligible != null && posted != null && next.Hiring == 0 &&
+                posted.NextFatigue.Values.All(x => x == EmployeeShift.Limit);
             deferred = defer;
             costs = next;
             current = floor;
@@ -297,7 +303,7 @@ namespace PromptMatrixGame.Rules
             if (floor == null || floor != current)
                 throw new InvalidOperationException("対象の営業日が異なります。");
             if (posted != null) return posted;
-            var result = new DailyResult(floor, NextDay, Balance, costs, HiredOn, deferred);
+            var result = new DailyResult(floor, NextDay, Balance, costs, HiredOn, deferred, recovered);
             persist?.Invoke(result);
             history.Add(result);
             posted = result;

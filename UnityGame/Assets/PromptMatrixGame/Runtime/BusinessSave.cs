@@ -12,11 +12,27 @@ namespace PromptMatrixGame.Rules
     {
         private readonly FloorStorage file;
         private readonly Func<uint, int, int, ManualFloor> factory;
-        private readonly DailyLedger book = new DailyLedger();
+        private DailyLedger book = new DailyLedger();
         private readonly List<byte[]> journals = new List<byte[]>();
         private readonly List<OpeningConditions> mornings = new List<OpeningConditions>();
         private byte[] active;
         private const int PlannedRule = 4;
+        private const int StaffingRule = 5;
+        private string[] eligible;
+        private string[] starters;
+        public bool UsesStaffing => RuleVersion == StaffingRule;
+        public WorkSchedule Draft { get; private set; }
+        public bool DraftPurchase { get; private set; }
+        public bool DraftDeferred { get; private set; }
+        public int DraftSeats { get; private set; }
+        private long draftWrites;
+        public bool NeedsRecovery => UsesStaffing && Phase == BusinessPhase.Preparing &&
+            History.Count != 0 && History[History.Count - 1].NextFatigue.Values.All(x => x == EmployeeShift.Limit);
+        public IEnumerable<int> RecoveryDays => History.Where(d => d.RecoveredBeforeOpening).Select(d => d.Day);
+        public IReadOnlyDictionary<string, int> HiredOn => book.HiredOn;
+        public IEnumerable<string> Candidates => book.Candidates;
+        public DailyCosts Quote(WorkSchedule schedule, bool buy = false) => book.Quote(schedule, buy);
+        public bool CanDefer(WorkSchedule schedule) => book.CanDefer(schedule);
         private readonly string[] roster;
         private uint arrivalSeed;
         private ArrivalBlock block;
@@ -33,7 +49,7 @@ namespace PromptMatrixGame.Rules
         public ManualFloor Floor { get; private set; }
         public long Balance => book.Balance;
         public int? PurchaseDay { get; private set; }
-        public DailyCosts Quote(bool buy) => book.Quote(buy);
+        public DailyCosts Quote(bool buy) => UsesStaffing && Draft != null ? Quote(Draft, buy) : book.Quote(buy);
         public DailyCosts CurrentCosts => Floor == null ? Quote(false) : book.CurrentCosts;
         public IReadOnlyList<DailyResult> History => book.History;
         public string Notice => file.Notice;
@@ -43,13 +59,16 @@ namespace PromptMatrixGame.Rules
         // Pass StudioStorage.DataDirectory and StudioStorage.ResolveDataFile at the host boundary.
         internal BusinessSave(string directory, Func<string, string> resolve, string fingerprint,
             Guid id, Func<uint, int, int, ManualFloor> factory, bool create,
-            IEnumerable<string> arrivalRoster = null, uint? newArrivalSeed = null)
+            IEnumerable<string> arrivalRoster = null, uint? newArrivalSeed = null,
+            IEnumerable<string> initialEmployees = null)
         {
             if (id == Guid.Empty) throw new ArgumentException(nameof(id));
             Id = id;
             roster = arrivalRoster?.ToArray();
             if (newArrivalSeed.HasValue && (!create || roster == null))
                 throw new ArgumentException(nameof(newArrivalSeed));
+            if (initialEmployees != null && !newArrivalSeed.HasValue)
+                throw new ArgumentException(nameof(initialEmployees));
             this.factory = factory ?? throw new ArgumentNullException(nameof(factory));
             file = new FloorStorage(resolve(Path.Combine(directory, "Businesses")), fingerprint, id);
             if (resolve(file.PathName) != file.PathName || resolve(file.Mirror) != file.Mirror ||
@@ -59,9 +78,16 @@ namespace PromptMatrixGame.Rules
             if (create)
             {
                 if (bytes != null) throw new IOException("既存の経営を上書きできません。");
-                // Opt in only for the planned-day path. The existing Unity entry stays on format 3.
+                // Staffing is opt-in. Older callers keep their original rules.
                 RuleVersion = newArrivalSeed.HasValue ? PlannedRule : OpeningConditions.RuleVersion;
                 arrivalSeed = newArrivalSeed.GetValueOrDefault();
+                if (initialEmployees != null)
+                {
+                    RuleVersion = StaffingRule;
+                    eligible = factory(2, 4, 2).PlayableEmployees();
+                    starters = initialEmployees.OrderBy(id => id, StringComparer.Ordinal).ToArray();
+                    book = new DailyLedger(eligible, starters);
+                }
                 Save(BusinessPhase.Preparing);
             }
             else
@@ -87,35 +113,53 @@ namespace PromptMatrixGame.Rules
                 throw new IOException("経営記録を再読込してください。");
         }
 
-        private ManualFloor NewFloor(int seats, bool buy)
+        private ManualFloor NewFloor(int seats, bool buy, WorkSchedule schedule = null, bool defer = false)
         {
             Require(seats >= 2 && seats <= 4);
-            var costs = Quote(buy);
-            Require(costs.Shortfall(Balance) == 0);
+            Require(UsesStaffing == (schedule != null));
+            var costs = UsesStaffing ? Quote(schedule, buy) : Quote(buy);
+            Require(defer ? UsesStaffing && !buy && CanDefer(schedule) : costs.Shortfall(Balance) == 0);
             var floor = factory(book.NextSeed, seats, costs.Capacity);
             Require(floor.WaitingCapacity == costs.Capacity && floor.WaitingPatience == 4);
             Require(floor.SeatCount == seats && floor.DaySeed == book.NextSeed && floor.Revision == 0 &&
                 !floor.Finished && !floor.ReloadRequired);
-            if (RuleVersion == PlannedRule)
+            if (RuleVersion >= PlannedRule)
             {
                 Require(CurrentPlan.Day == book.NextDay);
-                floor = floor.WithPlan(CurrentPlan, roster);
+                floor = floor.WithPlan(CurrentPlan, roster, schedule?.Shifts.Keys);
             }
             if (UsesProgression) floor.SetOpening(Opening, RuleVersion);
+            if (UsesStaffing) floor.SetSchedule(schedule);
             return floor;
         }
 
-        public void Open(long generation, int seats, bool buy = false)
+        public void Open(long generation, int seats, bool buy = false, WorkSchedule schedule = null, bool defer = false)
         {
             Check(generation);
             Require(Phase == BusinessPhase.Preparing);
-            if (buy && (PurchaseDay.HasValue || Quote(true).Shortfall(Balance) != 0))
+            if (buy && (PurchaseDay.HasValue || !UsesStaffing && Quote(true).Shortfall(Balance) != 0))
                 throw new InvalidOperationException("購入済み、または待合の購入資金が不足しています。");
-            var floor = NewFloor(seats, buy);
+            var floor = NewFloor(seats, buy, schedule, defer);
             floor.Attach(new Journal(this, floor, null));
-            Save(BusinessPhase.Serving, seats, buy: buy);
-            book.Open(floor, buy);
+            Save(BusinessPhase.Serving, seats, buy: buy, openingSchedule: schedule, defer: defer);
+            book.Open(floor, buy, defer);
             Floor = floor;
+        }
+
+        // Drafts can be unaffordable. Only Open commits the roster and checks funding.
+        public void SaveDraft(long generation, int seats, WorkSchedule schedule, bool buy = false, bool defer = false)
+        {
+            Check(generation);
+            Require(UsesStaffing && Phase == BusinessPhase.Preparing && seats >= 2 && seats <= 4);
+            Quote(schedule, buy);
+            Require(!defer || (!buy && CanDefer(schedule)));
+            Save(BusinessPhase.Preparing, seats, draft: schedule, draftBuy: buy, defer: defer);
+        }
+
+        public void OpenDraft(long generation)
+        {
+            Require(Draft != null);
+            Open(generation, DraftSeats, DraftPurchase, Draft, DraftDeferred);
         }
 
         public DailyResult Close(long generation)
@@ -140,7 +184,7 @@ namespace PromptMatrixGame.Rules
             active = null;
         }
 
-        private sealed class Journal : IFloorStorage
+        private sealed class Journal : IScheduledJournal
         {
             private readonly BusinessSave owner;
             private readonly ManualFloor floor;
@@ -188,6 +232,11 @@ namespace PromptMatrixGame.Rules
                 w.Write(v.Employee ?? "");
                 w.Write(v.Paid ?? -1);
                 w.Write(v.Satisfaction ?? -1);
+                if (UsesStaffing)
+                {
+                    w.Write(v.RawSatisfaction ?? -1);
+                    w.Write(v.ExtensionSteps);
+                }
                 if (RuleVersion >= OpeningConditions.Growth)
                 {
                     w.Write(v.RecommendedEmployee ?? "");
@@ -232,12 +281,95 @@ namespace PromptMatrixGame.Rules
             foreach (var kind in value.Days) w.Write((byte)kind);
         }
 
-        private void WriteDay(BinaryWriter w, int day, int seats, byte[] bytes, DailyResult result)
+        private void WriteRoster(BinaryWriter w)
+        {
+            w.Write(book.HirePrice);
+            w.Write(eligible.Length);
+            foreach (var id in eligible) w.Write(id);
+            foreach (var id in eligible) w.Write(starters.Contains(id));
+        }
+
+        private void ReadRoster(BinaryReader r)
+        {
+            eligible = factory(2, 4, 2).PlayableEmployees();
+            Require(r.ReadInt64() == DailyLedger.DefaultHirePrice && r.ReadInt32() == eligible.Length);
+            foreach (var id in eligible) Verify(r, w => w.Write(id));
+            var selected = new List<string>();
+            foreach (var id in eligible)
+            {
+                byte flag = r.ReadByte();
+                Require(flag <= 1);
+                if (flag == 1) selected.Add(id);
+            }
+            starters = selected.ToArray();
+            book = new DailyLedger(eligible, starters);
+        }
+
+        // The package fixes the order and length. 255 denotes a candidate not yet hired.
+        private void WriteStaff(BinaryWriter w, WorkSchedule schedule, bool defer,
+            IReadOnlyDictionary<string, int> hired, int day, DailyCosts costs)
+        {
+            w.Write(defer);
+            foreach (var id in eligible)
+            {
+                if (!schedule.Shifts.TryGetValue(id, out var shift))
+                {
+                    w.Write(byte.MaxValue);
+                    continue;
+                }
+                w.Write((byte)shift.Kind);
+                w.Write((byte)shift.Fatigue);
+                w.Write(hired.TryGetValue(id, out int since) ? since : day);
+            }
+            w.Write(costs.Purchase);
+            w.Write(costs.Maintenance);
+            w.Write(costs.Retainers);
+            w.Write(costs.Wages);
+            w.Write(costs.Hiring);
+            w.Write(costs.Total);
+        }
+
+        private WorkSchedule ReadStaff(BinaryReader r, bool buy, out bool defer)
+        {
+            long start = r.BaseStream.Position;
+            bool deferred = r.ReadBoolean();
+            var entries = new Dictionary<string, EmployeeShift>(StringComparer.Ordinal);
+            foreach (var id in eligible)
+            {
+                byte kind = r.ReadByte();
+                if (kind == byte.MaxValue) continue;
+                entries.Add(id, new EmployeeShift((ShiftKind)kind, r.ReadByte()));
+                r.ReadInt32(); // Hire day is checked against the reconstructed roster below.
+            }
+            var schedule = new WorkSchedule(entries);
+            var costs = Quote(schedule, buy);
+            r.BaseStream.Position = start;
+            Verify(r, w => WriteStaff(w, schedule, deferred, HiredOn, book.NextDay, costs));
+            defer = deferred;
+            return schedule;
+        }
+
+        private void WriteFatigue(BinaryWriter w, DailyResult result)
+        {
+            w.Write(result.RecoveredBeforeOpening);
+            foreach (var id in eligible)
+                if (result.NextFatigue.TryGetValue(id, out int fatigue)) w.Write((byte)fatigue);
+        }
+
+        private void WriteDay(BinaryWriter w, int day, int seats, byte[] bytes, DailyResult result,
+            WorkSchedule openingSchedule = null, bool defer = false, bool buy = false)
         {
             w.Write(day);
             w.Write(seats);
             if (UsesProgression) mornings[day - 1].Write(w);
-            if (RuleVersion == PlannedRule) WritePlan(w, plans[day - 1]);
+            if (RuleVersion >= PlannedRule) WritePlan(w, plans[day - 1]);
+            if (UsesStaffing)
+            {
+                var schedule = result?.Schedule ?? openingSchedule ?? Floor.Schedule;
+                var costs = result?.Costs ?? (openingSchedule != null ? Quote(schedule, buy) : book.CurrentCosts);
+                WriteStaff(w, schedule, result?.Deferred ?? (openingSchedule != null ? defer : book.Deferred),
+                    result?.HiredOn ?? HiredOn, day, costs);
+            }
             w.Write(bytes?.Length ?? 0);
             if (bytes != null) w.Write(bytes);
             if (result == null) return;
@@ -245,18 +377,22 @@ namespace PromptMatrixGame.Rules
             w.Write(result.Sales);
             w.Write(result.Expenses);
             w.Write(result.Closing);
+            if (UsesStaffing) WriteFatigue(w, result);
             if (UsesProgression) WriteVisits(w, result);
         }
 
-        private void Save(BusinessPhase phase, int seats = 0, byte[] bytes = null, DailyResult result = null, bool buy = false)
+        private void Save(BusinessPhase phase, int seats = 0, byte[] bytes = null, DailyResult result = null, bool buy = false,
+            WorkSchedule openingSchedule = null, bool defer = false,
+            WorkSchedule draft = null, bool draftBuy = false)
         {
             using var stream = new MemoryStream();
             using var w = new BinaryWriter(stream);
             int? purchased = buy ? book.NextDay : PurchaseDay;
-            var next = UsesProgression && phase == BusinessPhase.Preparing ? NextMorning() : null;
-            var nextBlock = RuleVersion == PlannedRule && next != null ? BlockFor(next.Day) : block;
-            var pending = next == null ? null : nextBlock?.Plan(next, roster, History);
-            w.Write(RuleVersion == PlannedRule ? 4 : UsesProgression ? 3 : purchased.HasValue ? 2 : 1);
+            var next = UsesProgression && phase == BusinessPhase.Preparing ?
+                (draft == null ? NextMorning() : Opening) : null;
+            var nextBlock = RuleVersion >= PlannedRule && next != null && draft == null ? BlockFor(next.Day) : block;
+            var pending = draft != null ? CurrentPlan : nextBlock != null && next != null ? nextBlock.Plan(next, roster, History) : null;
+            w.Write(RuleVersion >= PlannedRule ? RuleVersion : UsesProgression ? 3 : purchased.HasValue ? 2 : 1);
             w.Write(file.Fingerprint);
             w.Write(Id.ToByteArray());
             w.Write(checked(Generation + 1));
@@ -268,20 +404,44 @@ namespace PromptMatrixGame.Rules
                 w.Write(purchased ?? 0);
                 w.Write(RuleVersion);
                 w.Write(OpeningConditions.StartDay);
-                if (RuleVersion == PlannedRule)
+                if (RuleVersion >= PlannedRule)
                 {
                     w.Write(arrivalSeed);
                     WriteBlock(w, nextBlock);
+                    if (UsesStaffing)
+                    {
+                        WriteRoster(w);
+                        w.Write(checked(draftWrites + (draft != null ? 1 : 0)));
+                    }
                 }
             }
             else if (purchased.HasValue) w.Write(purchased.Value);
             for (int i = 0; i < History.Count; i++)
                 WriteDay(w, i + 1, History[i].Seats, journals[i], History[i]);
             if (phase != BusinessPhase.Preparing)
-                WriteDay(w, book.NextDay, seats, bytes, result);
+                WriteDay(w, book.NextDay, seats, bytes, result, openingSchedule, defer, buy);
             next?.Write(w);
             if (pending != null) WritePlan(w, pending);
+            if (UsesStaffing && phase == BusinessPhase.Preparing)
+            {
+                w.Write(draft == null ? 0 : seats);
+                if (draft != null)
+                {
+                    w.Write(draftBuy);
+                    WriteStaff(w, draft, defer, HiredOn, book.NextDay, Quote(draft, draftBuy));
+                }
+            }
             file.Write(stream.ToArray());
+            Draft = draft;
+            DraftPurchase = draftBuy;
+            DraftDeferred = draft != null && defer;
+            DraftSeats = draft == null ? 0 : seats;
+            if (draft != null)
+            {
+                draftWrites++;
+                Generation++;
+                return;
+            }
             if (pending != null)
             {
                 block = nextBlock;
@@ -297,7 +457,7 @@ namespace PromptMatrixGame.Rules
         {
             var morning = NextMorning();
             Verify(r, morning.Write);
-            if (RuleVersion == PlannedRule)
+            if (RuleVersion >= PlannedRule)
             {
                 block = BlockFor(morning.Day);
                 var plan = block.Plan(morning, roster, History);
@@ -311,7 +471,7 @@ namespace PromptMatrixGame.Rules
         {
             using var r = new BinaryReader(new MemoryStream(bytes));
             int version = r.ReadInt32();
-            Require((version == 1 || version == 2 || version == 3 || version == 4) && r.ReadString() == file.Fingerprint &&
+            Require((version == 1 || version == 2 || version == 3 || version == 4 || version == StaffingRule) && r.ReadString() == file.Fingerprint &&
                 new Guid(r.ReadBytes(16)) == Id);
             Generation = r.ReadInt64();
             Phase = (BusinessPhase)r.ReadByte();
@@ -327,13 +487,20 @@ namespace PromptMatrixGame.Rules
                 int purchase = r.ReadInt32();
                 RuleVersion = r.ReadInt32();
                 Require(purchase >= 0 && purchase <= days &&
-                    (version == 4 ? RuleVersion == PlannedRule && roster != null :
+                    (version >= PlannedRule ? RuleVersion == version && roster != null :
                         RuleVersion >= OpeningConditions.RecordsOnly && RuleVersion <= OpeningConditions.RuleVersion) &&
                     r.ReadInt32() == OpeningConditions.StartDay);
-                if (version == 4)
+                if (version >= PlannedRule)
                 {
                     arrivalSeed = r.ReadUInt32();
                     savedBlock = r.ReadBytes(sizeof(int) + 10);
+                    if (UsesStaffing)
+                    {
+                        ReadRoster(r);
+                        draftWrites = r.ReadInt64();
+                        Require(draftWrites >= 0 && draftWrites < Generation);
+                        expected = checked(expected + draftWrites);
+                    }
                 }
                 if (purchase > 0) PurchaseDay = purchase;
             }
@@ -348,12 +515,14 @@ namespace PromptMatrixGame.Rules
                 bool buy = PurchaseDay == book.NextDay;
                 int seats = r.ReadInt32();
                 if (UsesProgression) RestoreMorning(r);
-                var floor = NewFloor(seats, buy);
+                bool defer = false;
+                var schedule = UsesStaffing ? ReadStaff(r, buy, out defer) : null;
+                var floor = NewFloor(seats, buy, schedule, defer);
                 int length = r.ReadInt32();
                 Require(length >= 0 && length <= bytes.Length - r.BaseStream.Position);
                 var payload = length == 0 ? null : r.ReadBytes(length);
                 uint seed = book.NextSeed;
-                book.Open(floor, buy);
+                book.Open(floor, buy, defer);
                 floor.Attach(new Journal(this, floor, payload));
                 Require(floor.DaySeed == seed);
                 expected += 1L + floor.Generation;
@@ -363,6 +532,7 @@ namespace PromptMatrixGame.Rules
                     var result = book.Close(floor);
                     Require(result.Opening == r.ReadInt64() && result.Sales == r.ReadInt64() &&
                         result.Expenses == r.ReadInt64() && result.Closing == r.ReadInt64());
+                    if (UsesStaffing) Verify(r, w => WriteFatigue(w, result));
                     if (UsesProgression) Verify(r, w => WriteVisits(w, result));
                     journals.Add(payload);
                     expected += i == count - 1 && Phase == BusinessPhase.Posted ? 1 : 2;
@@ -374,6 +544,20 @@ namespace PromptMatrixGame.Rules
                 }
             }
             if (UsesProgression && Phase == BusinessPhase.Preparing) RestoreMorning(r);
+            if (UsesStaffing && Phase == BusinessPhase.Preparing)
+            {
+                DraftSeats = r.ReadInt32();
+                if (DraftSeats != 0)
+                {
+                    Require(draftWrites > 0 && DraftSeats >= 2 && DraftSeats <= 4);
+                    byte purchase = r.ReadByte();
+                    Require(purchase <= 1);
+                    DraftPurchase = purchase == 1;
+                    Draft = ReadStaff(r, DraftPurchase, out bool deferred);
+                    DraftDeferred = deferred;
+                    Require(!deferred || (!DraftPurchase && CanDefer(Draft)));
+                }
+            }
             if (savedBlock != null)
             {
                 using var blockReader = new BinaryReader(new MemoryStream(savedBlock));

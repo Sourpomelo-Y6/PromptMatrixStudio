@@ -6,11 +6,11 @@ namespace PromptMatrixGame.Rules
 {
     internal sealed partial class ManualFloor
     {
-        internal ManualFloor WithPlan(ArrivalPlan plan, string[] roster)
+        internal ManualFloor WithPlan(ArrivalPlan plan, string[] roster, IEnumerable<string> staff = null)
         {
             if (!guests.SequenceEqual(roster) || ClosingTime != 20 || storage != null)
                 throw new System.IO.InvalidDataException("来店予定と営業条件が一致しません。");
-            return plan.Open(employees, start, seed, SeatCount, capacity, interactionOrder, matches);
+            return plan.Open(staff ?? employees, start, seed, SeatCount, capacity, interactionOrder, matches);
         }
     }
 
