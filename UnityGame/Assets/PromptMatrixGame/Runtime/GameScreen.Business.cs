@@ -29,19 +29,21 @@ namespace PromptMatrixGame
                 arrivalSeed = testBusinessRoot == null ? BitConverter.ToUInt32(id.ToByteArray(), 0) : 42u;
             var saved = new BusinessSave(BusinessRoot, StudioStorage.ResolveDataFile, standalone.ManifestFingerprint,
                 id, (seed, count, capacity) => standalone.OpenManualFloor(seed, null, count, ServiceMode.Manual, capacity), create,
-                standalone.Guests.Select(g => g.character_id), arrivalSeed);
+                standalone.Guests.Select(g => g.character_id), arrivalSeed, create && !verifyLegacyBusiness && !verifyPlanOnly ? founding : null);
             business = saved;
             selected = null;
             multi = saved.Floor;
             day = saved.History.Count + (saved.Phase == BusinessPhase.Posted ? 0 : 1);
-            seats = multi?.SeatCount ?? saved.History.LastOrDefault()?.Seats ?? 4;
+            seats = saved.Draft != null ? saved.DraftSeats : multi?.SeatCount ?? saved.History.LastOrDefault()?.Seats ?? 4;
+            if (saved.UsesStaffing && multi == null) ResetStaffing();
             if (multi != null) openingMode = multi.Mode;
             page = multi == null ? FloorPage.Prepare : multi.Finished ? FloorPage.Ledger : FloorPage.Shop;
         }
 
         private void StartBusiness(bool buy)
         {
-            business.Open(business.Generation, seats, buy);
+            if (business.UsesStaffing) business.Open(business.Generation, seats, buy, pendingShifts, allowDebt);
+            else business.Open(business.Generation, seats, buy);
             multi = business.Floor;
             page = FloorPage.Shop;
             if (openingMode != ServiceMode.Manual) ResultOf(multi.ChangeMode(multi.Revision, openingMode));
@@ -59,7 +61,7 @@ namespace PromptMatrixGame
                 var panel = Sheet("Businesses", .14f, .14f, .72f, .65f);
                 Note(panel, "経営を選択", .07f, .03f, .86f, .13f, 38, true, Pine);
                 Footer(0, "Exit", "戻る", LeaveMulti);
-                Footer(3, "NewBusiness", "新しく始める", () => ResumeBusiness(Guid.NewGuid(), true), true, true);
+                Footer(3, "NewBusiness", "新しく始める", BeginRecruit, true, true);
                 try
                 {
                     var dir = StudioStorage.ResolveDataFile(Path.Combine(BusinessRoot, "Businesses", standalone.ManifestFingerprint));
@@ -68,7 +70,7 @@ namespace PromptMatrixGame
                         .OrderByDescending(File.GetLastWriteTimeUtc).Select(f => Path.GetFileName(f).Split('.')[0])
                         .Where(s => Guid.TryParseExact(s, "N", out _)).Distinct().ToArray();
                     if (slotOffset >= ids.Length) slotOffset = 0;
-                    if (ids.Length == 0) Note(panel, "初期資金 1,000 円で経営を始めます。\n従来の営業記録はそのまま残ります。", .06f, .28f, .88f, .38f, 30);
+                    if (ids.Length == 0) Note(panel, "初期資金 2,500 円で経営を始めます。\n従来の営業記録はそのまま残ります。", .06f, .28f, .88f, .38f, 30);
                     for (int i = slotOffset; i < Math.Min(ids.Length, slotOffset + 4); i++)
                     {
                         string id = ids[i];
@@ -82,6 +84,7 @@ namespace PromptMatrixGame
                 catch (Exception ex) when (PackageReader.IsDataError(ex)) { multiMessage = ex.Message; }
                 return;
             }
+            if (page == FloorPage.Recruit) { DrawRecruit(); return; }
             if (page == FloorPage.Retry || business.ReloadRequired)
             {
                 Note(Sheet("Retry", .18f, .3f, .64f, .3f), "営業記録を読み直して再開してください。", .05f, .2f, .9f, .6f, 29, true);
@@ -91,9 +94,12 @@ namespace PromptMatrixGame
             }
             switch (page)
             {
+                case FloorPage.Personnel: DrawPersonnel(); break;
+                case FloorPage.OnDuty:
+                case FloorPage.StaffResult: DrawStaffResult(); break;
                 case FloorPage.Analysis: DrawAnalysis(); break;
                 case FloorPage.Prepare:
-                case FloorPage.Buy: Preparation(); break;
+                case FloorPage.Buy: if (business.UsesStaffing) DrawStaffing(); else Preparation(); break;
                 case FloorPage.Summary: Summary(); break;
                 case FloorPage.Progress: DrawProgress(); break;
                 case FloorPage.History: BusinessHistory(); break;
@@ -201,9 +207,18 @@ namespace PromptMatrixGame
             var left = AccountPanel(false, "収支明細");
             Line(left, 0, "期首資金", $"{d.Opening:N0} 円");
             Line(left, 1, "売上", $"+{d.Sales:N0} 円");
-            Line(left, 2, "基本運営費", $"−{DailyLedger.BasicCost} 円");
-            Line(left, 3, "維持費", $"−{d.Costs.Maintenance} 円");
-            Line(left, 4, "購入費", $"−{d.Costs.Purchase} 円");
+            if (business.UsesStaffing)
+            {
+                Line(left, 2, "基本費・待合費", $"−{d.Expenses-d.Costs.Personnel:N0} 円");
+                Line(left, 3, "人件費・雇用費", $"−{d.Costs.Personnel:N0} 円");
+                Key(left,"StaffResult","勤務結果と疲労を見る",.045f,.79f,.91f,.134f,()=>{teamOffset=0;page=FloorPage.StaffResult;},true,true);
+            }
+            else
+            {
+                Line(left, 2, "基本運営費", $"−{DailyLedger.BasicCost} 円");
+                Line(left, 3, "維持費", $"−{d.Costs.Maintenance} 円");
+                Line(left, 4, "購入費", $"−{d.Costs.Purchase} 円");
+            }
             var right = AccountPanel(true, "翌日への繰越");
             Line(right, 0, "純収支", $"{d.Net:+#,0;-#,0;0} 円", true);
             Line(right, 1, "期末資金", $"{d.Closing:N0} 円", true);
@@ -213,7 +228,7 @@ namespace PromptMatrixGame
                 Line(right, 2, "待合定員", d.Costs.Capacity + " 人");
                 Note(right, Counts(d).Replace("　満員", "\n満員"), .035f, .655f, .93f, .258f, 24, true);
             }
-            if (d.Closing < 0 && multiMessage == null) multiMessage = "残高がマイナスです。翌日も営業できます。";
+            if (d.Closing < 0 && multiMessage == null) multiMessage = business.UsesStaffing ? "翌朝に後払いの利用条件を確認してください。" : "残高がマイナスです。翌日も営業できます。";
             Footer(0, "Exit", "営業を終える", LeaveMulti);
             ReceiptsKey(1);
             HistoryKey(2);
@@ -225,6 +240,7 @@ namespace PromptMatrixGame
                 multi = null;
                 selected = null;
                 day++;
+                if (business.UsesStaffing) ResetStaffing();
                 page = FloorPage.Prepare;
             }, true, true);
         }

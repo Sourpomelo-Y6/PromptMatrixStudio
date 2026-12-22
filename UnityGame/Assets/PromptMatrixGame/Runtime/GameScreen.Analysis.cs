@@ -75,7 +75,7 @@ namespace PromptMatrixGame
                 string preferred=plan.PreferredEmployees[i];
                 ReportRow(panel,.18f+i*step,step-.003f,false,i,plan.Times[i].ToString(),
                     standalone.Guests.First(g=>g.character_id==v.Guest).name,preferred==null?"—":StaffLabel(preferred),
-                    v.Employee==null?"—":StaffLabel(v.Employee),v.Satisfaction.HasValue?$"{v.Satisfaction}点":v.Status==VisitStatus.Cancelled?"取消":"退店",
+                    v.Employee==null?"—":StaffLabel(v.Employee),v.Satisfaction.HasValue?(v.RawSatisfaction!=v.Satisfaction?$"{v.RawSatisfaction}→{v.Satisfaction}点":$"{v.Satisfaction}点"):v.Status==VisitStatus.Cancelled?"取消":"退店",
                     reason,v.Paid?.ToString("N0")??"—");
             }
             Footer(0,"Back","戻る",()=>page=receiptSource);
@@ -108,17 +108,29 @@ namespace PromptMatrixGame
                     analysisFilter==ArrivalKind.Busy?(ArrivalKind?)null:(ArrivalKind)((int)analysisFilter.Value+1);});
             string previous=prev==null ? "前期間 —" : $"前期 {prev.FirstDay}～{prev.LastDay}日中{prev.Days.Count}日";
             Note(panel,$"第{p.FirstDay}～{p.LastDay}日中{p.Days.Count}日　{previous}",.465f,.022f,.522f,.097f,23,true,Pine);
-            string[] tabs={"店舗","担当","客","日別伝票"};
+            string[] tabs=business.UsesStaffing ? new[]{"店舗","担当","客","日別伝票","人件費","勤務"} : new[]{"店舗","担当","客","日別伝票"};
             for(int i=0;i<tabs.Length;i++)
             {
                 int t=i;
-                Key(panel,"Tab"+i,tabs[i],.022f+.241f*i,.14f,.232f,.094f,()=>{analysisTab=t;analysisOffset=0;},true,analysisTab==t);
+                Key(panel,"Tab"+i,tabs[i],.022f+.964f/tabs.Length*i,.14f,.964f/tabs.Length-.009f,.094f,()=>{analysisTab=t;analysisOffset=0;},true,analysisTab==t);
             }
             string Rate(double? value)=>value?.ToString("0.0%")??"—";
             string Amount(double? value)=>value?.ToString("N0")??"—";
             void Row(int i,params string[] cells)=>ReportRow(panel,.26f+i*.115f,.109f,i==0,i,cells);
             int count=0;
-            if(analysisTab==0)
+            if(analysisTab==4)
+            {
+                Row(0,"期間","在籍費","勤務手当","雇用費","合計","人件費率");
+                void StaffCost(int i,string title,PeriodSummary s)=>Row(i,title,$"{s.Retainers:N0}",$"{s.Wages:N0}",$"{s.Hiring:N0}",$"{s.Personnel:N0}",Rate(s.PersonnelRate));
+                StaffCost(1,"当期",p);
+                if(prev!=null) StaffCost(2,"前期",prev);
+                else Row(2,"前期","—","—","—","—","—");
+                Row(3,"人件費差 "+(report.PersonnelChange?.ToString("+#,0;-#,0;0")??"—")+" 円",
+                    "人件費率差 "+((report.PersonnelRateChange*100)?.ToString("+0.0;-0.0;0.0")??"—")+" pt");
+                Row(4,"待機した来店数（理由の重複あり）",$"空席待ち {p.WaitedForSeat}　担当待ち {p.WaitedForStaff}　交流不可 {p.WaitedForInteraction}");
+                Row(5,$"希望担当の勤務外による代替 {p.OffShiftRequests} 件",$"全員の休業回復 {p.RecoveryDays} 回");
+            }
+            else if(analysisTab==0)
             {
                 Row(0,"期間","来店","完了","売上（円）","費用（円）","純収支（円）");
                 void Money(int i,string label,PeriodSummary s)=>Row(i,label,s.Visits.Count.ToString(),s.Completed.ToString(),
@@ -133,7 +145,18 @@ namespace PromptMatrixGame
             }
             else
             {
-                if(analysisTab==1)
+                if(analysisTab==5)
+                {
+                    Row(0,"担当","勤務","休日","手当（円）","延長","勤務外代替","希望一致");
+                    count=p.Employees.Count;
+                    int i=1;
+                    foreach(var entry in p.Employees.OrderBy(x=>x.Key,StringComparer.Ordinal).Skip(analysisOffset).Take(5))
+                    {
+                        var e=entry.Value;
+                        Row(i++,StaffLabel(entry.Key),e.WorkDays+"日",e.DaysOff+"日",$"{e.Wages:N0}",e.ExtensionSteps+"回",e.OffShiftRequests+"件",$"{e.Met}/{e.Requests}");
+                    }
+                }
+                else if(analysisTab==1)
                 {
                     Row(0,"担当","完了","売上（円）","平均評価","希望一致","一致率","未配席希望");
                     count=p.Employees.Count;

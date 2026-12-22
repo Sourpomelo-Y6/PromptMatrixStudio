@@ -34,6 +34,10 @@ namespace PromptMatrixGame
 
         private static string FallbackText(PreferenceFallback reason) => reason switch
         {
+            PreferenceFallback.DayOff => "希望担当は休日",
+            PreferenceFallback.NeedsRest => "希望担当は要休養",
+            PreferenceFallback.BeforeShift => "希望担当は勤務前",
+            PreferenceFallback.ShiftEnded => "希望担当は勤務終了",
             PreferenceFallback.Busy => "希望担当は接客中",
             PreferenceFallback.Absent => "希望担当は不在",
             PreferenceFallback.NoInteraction => "希望担当は対応不可",

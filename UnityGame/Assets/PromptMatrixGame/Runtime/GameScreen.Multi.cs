@@ -10,7 +10,7 @@ namespace PromptMatrixGame
 {
     public sealed partial class GameScreen
     {
-        private enum FloorPage { Setup, Shop, Assign, Detail, Switch, End, Ledger, Businesses, Prepare, Buy, Summary, History, Receipts, Retry, Progress, Analysis }
+        private enum FloorPage { Setup, Shop, Assign, Detail, Switch, End, Ledger, Businesses, Prepare, Buy, Summary, History, Receipts, Retry, Progress, Analysis, Recruit, Personnel, StaffResult, OnDuty }
         private ManualFloor multi;
         private FloorPage page;
         private RectTransform multiRoot;
@@ -174,6 +174,8 @@ namespace PromptMatrixGame
             }
             string heading = page switch
             {
+                FloorPage.Recruit => "初期メンバー", FloorPage.Personnel => "人員管理",
+                FloorPage.StaffResult => "勤務結果", FloorPage.OnDuty => "勤務状況",
                 FloorPage.Businesses => "継続経営", FloorPage.Prepare => "開店準備", FloorPage.Buy => "購入確認",
                 FloorPage.Summary => "閉店収支", FloorPage.History => "営業履歴", FloorPage.Receipts => "来店別伝票",
                 FloorPage.Analysis => "期間分析", FloorPage.Retry => "確定待ち", FloorPage.Progress => "成長・常連",
@@ -196,7 +198,7 @@ namespace PromptMatrixGame
                 if (analyze || page == FloorPage.Analysis)
                     Note(multiRoot, $"{(page == FloorPage.Prepare ? "期首" : "期末")}資金 {(browsing ? business.History[chosenDay].Closing : business.Balance):N0} 円",
                         .738f, .01f, .25f, .064f, 25, true, Paper);
-                else Note(multiRoot, $"経営 {business.Id.ToString("N").Substring(0, 8)}　　{(browsing || page == FloorPage.Summary || (page == FloorPage.Progress && progressSource == FloorPage.Summary) ? "期末" : "期首")}資金 {(browsing ? business.History[chosenDay].Closing : business.Balance):N0} 円", showProgress ? .59f : .515f, .01f, showProgress ? .4f : .47f, .064f, 25, true, Paper);
+                else Note(multiRoot, $"経営 {business.Id.ToString("N").Substring(0, 8)}　　{(browsing || page == FloorPage.Summary || page == FloorPage.StaffResult || (page == FloorPage.Progress && progressSource == FloorPage.Summary) ? "期末" : "期首")}資金 {(browsing ? business.History[chosenDay].Closing : business.Balance):N0} 円", showProgress ? .59f : .515f, .01f, showProgress ? .4f : .47f, .064f, 25, true, Paper);
             }
             else if (multi != null)
             {
@@ -283,7 +285,9 @@ namespace PromptMatrixGame
 
         private IEnumerable<int> FreeSeats() => Enumerable.Range(1, multi.SeatCount)
             .Where(i => multi.Occupied.All(v => v.Seat != i));
-        private bool Available(string id) => multi.Occupied.All(v => v.Employee != id);
+        private bool Available(string id) => multi.Occupied.All(v => v.Employee != id) &&
+            (multi.Schedule == null || (multi.Schedule.Shifts.TryGetValue(id, out var shift) &&
+                shift.StatusAt(multi.Time) == ShiftStatus.Available));
 
         private string VisitState(FloorVisit v) => v.Phase switch
         {
@@ -303,7 +307,7 @@ namespace PromptMatrixGame
                 Note(p, $"席 {n}", .04f, .045f, .24f, .16f, 32, true, Pine);
                 var badge = Area(p, "Badge", .43f, .052f, .52f, tall ? .10f : .15f);
                 Fill(badge, v == null ? Faded : IsManual(v) ? Honey : Teal);
-                Note(badge, v == null ? "空席" : VisitState(v), 0, 0, 1, 1, 23, true, v != null && !IsManual(v) ? Paper : Ink);
+                Note(badge, v == null ? "空席" : multi.Schedule != null && multi.Schedule.Shifts[v.Employee].StatusAt(multi.Time)==ShiftStatus.Ended ? "延長中" : VisitState(v), 0, 0, 1, 1, 23, true, v != null && !IsManual(v) ? Paper : Ink);
                 if (v == null)
                 {
                     FitArtwork(Area(p,"Table", .17f, .23f, .66f, .45f), Resources.Load<Texture2D>("Store/Table"));
@@ -359,8 +363,10 @@ namespace PromptMatrixGame
             if (business != null && multi.Error == null && multiMessage == null && business.Notice == null)
             {
                 Fill(Area(multiRoot, "Forecast", .025f, .822f, .95f, .06f), Pine);
-                Note(multiRoot, $"期首 {business.Balance:N0} 円　　確定売上 {multi.Sales:N0} 円　　支出 {business.CurrentCosts.Total:N0} 円　　見込残高 {business.Balance + multi.Sales - business.CurrentCosts.Total:N0} 円", .1f, .825f, .8f, .055f, 23, true, Paper);
+                Note(multiRoot, $"期首 {business.Balance:N0} 円　　確定売上 {multi.Sales:N0} 円　　支出 {business.CurrentCosts.Total:N0} 円　　見込残高 {business.Balance + multi.Sales - business.CurrentCosts.Total:N0} 円", multi.Schedule == null ? .1f : .16f, .825f, .8f, .055f, 23, true, Paper);
             }
+            if (multi.Schedule != null)
+                Key(multiRoot,"Duty","勤務状況",.025f,.827f,.13f,.05f,()=>{multi.Pause(); teamOffset=0; page=FloorPage.OnDuty;});
             if (multi.ReloadRequired)
             {
                 Key(multiRoot, "Reload", "保存を読み直す", .55f, .901f, .425f, .085f, () => { if (business == null) LoadDay(); else ResumeBusiness(business.Id); });
@@ -426,8 +432,9 @@ namespace PromptMatrixGame
                     e.feature_ids.Intersect(guest.preferred_feature_ids).Any() ? "相性一致" : "担当可能";
                 if (advice?.Employee == e.character_id) match = "おすすめ";
                 else if (used == null && multi.RegularsEnabled && multi.Opening.Skilled(e.character_id, type.interaction_type_id)) match = "得意";
+                if (multi.Schedule != null && !Available(e.character_id)) match = DutyLabel(e.character_id);
                 Key(center, "Employee" + index, e.name + "　" + match, .045f, .18f + .167f*(i-offset), .91f, .147f,
-                    () => employeeIndex = index, used == null, index == employeeIndex);
+                    () => employeeIndex = index, Available(e.character_id), index == employeeIndex);
             }
             if (staff.Length > 4)
                 Key(center, "NextStaff", "次の担当一覧", .1f, .855f, .8f, .115f,

@@ -47,6 +47,82 @@ namespace PromptMatrixGame
             Check(preview.HasPackage, "manifest " + manifest.text + " " + session.Message);
             Click("EnterNormalFromPreview");
             verifyLegacyBusiness = stage.StartsWith("g10-", StringComparison.Ordinal) || stage.StartsWith("f9-", StringComparison.Ordinal);
+            verifyPlanOnly=stage.StartsWith("g11-",StringComparison.Ordinal);
+            if(stage.StartsWith("h12-",StringComparison.Ordinal))
+            {
+                Click("Business");
+                void FinishShift()
+                {
+                    Click("Run");
+                    for(int i=0;i<60 && multi.Running;i++){nextTick=0;UpdateMulti();}
+                    Check(page==FloorPage.Summary,"closed");
+                }
+                if(stage=="h12-start")
+                {
+                    Click("NewBusiness");
+                    Shot("01-recruit");
+                    Click("Foundstaff4"); Click("Foundstaff5"); Click("Foundstaff5"); Click("Foundstaff4");
+                    Click("CreateTeam");
+                    Check(business.RuleVersion==5 && business.HiredOn.Count==4,"format");
+                    Click("ModeAutomatic");
+                    Shot("02-opening");
+                    Click("Waiting"); Click("Waiting"); Click("Open"); Click("ConfirmOpen");
+                    FinishShift();
+                    Click("NextDay");
+                    Click("Open"); Click("ConfirmOpen");
+                    FinishShift();
+                    Click("NextDay");
+                    Click("Manage"); Click("Candidate");
+                    Shot("03-hire");
+                    Click("Hire"); Click("Back");
+                    Click("Policy2");
+                    Click("Shiftstaff");
+                    Check(NewHires.Length==1 && business.HiredOn.Count==4,"pending");
+                    Click("Exit");
+                }
+                else
+                {
+                    Click("Resume0");
+                    Check(day==3 && business.Draft!=null && NewHires.Length==1,"resumed");
+                    Click("ModeAutomatic");
+                    Shot("04-draft");
+                    Click("Open"); Shot("05-costs"); Click("ConfirmOpen");
+                    Check(business.HiredOn.Count==5 && business.CurrentCosts.Hiring==3000,"hired");
+                    for(int i=0;i<8;i++) Click("Step");
+                    Shot("06-shop"); Click("Duty"); Shot("07-duty"); Click("Back");
+                    FinishShift(); Shot("08-summary"); Click("StaffResult"); Shot("09-result"); Click("Back");
+                    Click("NextDay");
+                    for(int n=4;n<=14;n++)
+                    {
+                        if(n==14)
+                        {
+                            page=FloorPage.Prepare;
+                            DrawMulti();
+                            Click("Policy4"); Shot("10-regulars");
+                            Click("Manage"); Shot("11-profile"); Click("Back");
+                        }
+                        StartBusiness(false);
+                        for(int i=0;!multi.Finished && i<60;i++) Check(multi.Advance(multi.Revision),"auto");
+                        business.Close(business.Generation);
+                        if(n<14)
+                        {
+                            business.PrepareNext(business.Generation);
+                            multi=null; day++; ResetStaffing();
+                        }
+                    }
+                    page=FloorPage.Summary;
+                    DrawMulti();
+                    Click("Analyze"); Click("Tab4"); Shot("12-payroll");
+                    Click("Tab5"); Shot("13-staff"); Click("Window30"); Click("Filter"); Click("Back");
+                    Click("NextDay"); Click("ModeManual"); Click("Open"); Click("ConfirmOpen"); Click("Step");
+                    if(!multi.CanSeat) for(int i=0;i<5 && !multi.CanSeat;i++) Click("Step");
+                    Click("Assign"); Shot("14-manual");
+                    Check(business.History.Count==14 && business.History.Sum(d=>d.Costs.Hiring)==3000,"costs");
+                    Check(business.Balance==2500+business.History.Sum(d=>d.Net),"closing balance");
+                }
+                File.WriteAllText(Path.Combine(root,stage+".txt"),$"{Screen.width}x{Screen.height} checks={checks} days={business?.History.Count} balance={business?.Balance}");
+                return;
+            }
             if (stage.StartsWith("g11-", StringComparison.Ordinal))
             {
                 bool Has(string value) => multiRoot.GetComponentsInChildren<Text>().Any(t=>t.text.Contains(value));
