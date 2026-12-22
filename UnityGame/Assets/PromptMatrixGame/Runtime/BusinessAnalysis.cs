@@ -45,7 +45,8 @@ namespace PromptMatrixGame.Rules
         public long BasicCosts => DailyLedger.BasicCost * Days.Count;
         public long Purchases { get; }
         public long Maintenance { get; }
-        public long Expenses => BasicCosts + Purchases + Maintenance;
+        public long Personnel { get; }
+        public long Expenses => BasicCosts + Purchases + Maintenance + Personnel;
         public long Net => Sales - Expenses;
         public int Completed { get; }
         public int Cancelled { get; }
@@ -88,6 +89,7 @@ namespace PromptMatrixGame.Rules
             Sales = days.Sum(d => d.Sales);
             Purchases = days.Sum(d => d.Costs.Purchase);
             Maintenance = days.Sum(d => d.Costs.Maintenance);
+            Personnel = days.Sum(d => d.Costs.Personnel);
             var completed = visits.Where(v => v.Receipt.Status == VisitStatus.Completed).ToArray();
             Completed = completed.Length;
             Cancelled = visits.Count(v => v.Receipt.Status == VisitStatus.Cancelled);
