@@ -9,7 +9,7 @@ namespace PromptMatrixGame.Rules
     internal sealed partial class BusinessSave
     {
         // Fixture setup only. Capture the real command journal in memory between posted days.
-        private sealed class FixtureJournal : IFloorStorage
+        private sealed class FixtureJournal : IScheduledJournal
         {
             public string Fingerprint { get; }
             public string Notice => null;

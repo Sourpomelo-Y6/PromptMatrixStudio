@@ -1,0 +1,176 @@
+#if DEVELOPMENT_BUILD || UNITY_EDITOR || DEBUG
+using System;
+using System.IO;
+using System.Linq;
+using System.Diagnostics;
+using System.Collections.Generic;
+
+namespace PromptMatrixGame.Rules
+{
+    internal sealed partial class BusinessSave
+    {
+        // Independent of business and visit GUIDs. Include tomorrow's conditions and all posted outcomes.
+        private string StaffingRecord()
+        {
+            var d=History.Last();
+            var p=plans[d.Day-1];
+            using var stream=new MemoryStream();
+            using(var w=new BinaryWriter(stream))
+            {
+                WritePlan(w,p);
+                WriteStaff(w,d.Schedule,d.Deferred,d.HiredOn,d.Day,d.Costs);
+                WriteFatigue(w,d);
+                foreach(var v in d.Visits)
+                {
+                    w.Write((byte)v.Status);
+                    w.Write(v.Employee??"");
+                    w.Write(v.RecommendedEmployee??"");
+                    w.Write(v.PreferredEmployee??"");
+                    w.Write((byte)v.Reason);
+                    w.Write((byte)v.Fallback);
+                    w.Write((byte)v.WaitReasons);
+                    w.Write(v.Paid??-1);
+                    w.Write(v.RawSatisfaction??-1);
+                    w.Write(v.Satisfaction??-1);
+                    w.Write(v.ExtensionSteps);
+                    w.Write(v.Actions.Count);
+                    foreach(var a in v.Actions) { w.Write(a.Id); w.Write(a.Count); }
+                }
+                Opening.Write(w);
+                WritePlan(w,CurrentPlan);
+            }
+            int Count(VisitStatus state)=>d.Count(state);
+            return $"{d.Day},{p.Kind},{d.Visits.Count},{Count(VisitStatus.Completed)},{Count(VisitStatus.Timeout)},"+
+                $"{Count(VisitStatus.Full)},{Count(VisitStatus.Closing)},{d.Sales},{d.Costs.Wages},{d.Costs.Retainers},"+
+                $"{d.Costs.Hiring},{d.Costs.Purchase},{d.Costs.Maintenance},{d.Net},{d.Closing},"+
+                $"{d.Schedule.Shifts.Values.Count(s=>s.Kind==ShiftKind.Off)},{d.NextFatigue.Values.Count(x=>x==100)},"+
+                $"{d.Visits.Sum(v=>v.ExtensionSteps)},{Convert.ToBase64String(stream.ToArray())}";
+        }
+
+        internal static void VerifyStaffingYear(string root,Func<string,string> resolve,bool restart,
+            Action<BusinessSave,int> render=null)
+        {
+            var id=Guid.NewGuid();
+            var staff=new[]{"staff","staff2","staff3","staff4","staff5"};
+            var guests=new[]{"match","other","third","fourth"};
+            var types=new[]{"A","B","C","D"};
+            bool Match(string s,string g)=>g=="match" || s=="staff2";
+            ManualFloor Factory(uint seed,int seats,int cap)=>new ManualFloor(staff,guests,
+                (s,g,i,n)=>new NormalPlaySessionV3(types,i,Match(s,g),n,
+                    (t,a,r)=>t=="A" || t=="B" || (t=="C" && (a==NormalPlayRulesV2.Match || a==NormalPlayRulesV2.Direct)),
+                    (a,b,c,d)=>new NormalPlayAsset($"{a}-{b}-{c}-{d%3+1}","mock.png","台詞","描写")),
+                seed,seats,capacity:cap,interactions:types,affinity:Match);
+            BusinessSave Load(bool create=false)=>new BusinessSave(root,resolve,new string('a',64),id,Factory,
+                create,guests,create?(uint?)42:null,create?staff.Take(4):null);
+            var b=Load(true);
+            using var log=new StreamWriter(resolve(Path.Combine(root,"year.csv"))){AutoFlush=true};
+            using var times=new StreamWriter(resolve(Path.Combine(root,"timings.csv"))){AutoFlush=true};
+            log.WriteLine("Day,Kind,Visits,Done,Timeout,Full,Closing,Sales,Wages,Retainers,Hiring,Purchase,Maintenance,Net,Balance,Off,Caps,Extension,Detail");
+            times.WriteLine("Day,Operation,Bytes,MedianMs,MaxMs");
+            int commits=0;
+            for(int day=1;day<=365;day++)
+            {
+                bool benchmark=day==30 || day==100 || day==365;
+                bool disk=restart || benchmark;
+                bool buy=day==2;
+                var suggestion=b.Suggest(StaffingPolicy.Forecast,4,buy,day==3?new[]{staff[4]}:null);
+                Require(suggestion.Shortfall==0 && b.CurrentPlan.Day==day);
+                var forecast=b.Tomorrow;
+                ManualFloor f;
+                FixtureJournal capture=null;
+                if(disk)
+                {
+                    b.SaveDraft(b.Generation,4,suggestion.Schedule,buy);
+                    b.OpenDraft(b.Generation);
+                    f=b.Floor;
+                }
+                else
+                {
+                    // The same command log is committed in the morning snapshot, like Stage 11-H.
+                    f=b.NewFloor(4,buy,suggestion.Schedule);
+                    capture=new FixtureJournal(b.file.Fingerprint);
+                    f.Attach(capture);
+                    b.book.Open(f,buy);
+                }
+                Require(f.ChangeMode(f.Revision,ServiceMode.Automatic));
+                var steps=new List<double>();
+                for(int step=0;step<60 && !f.Finished;step++)
+                {
+                    var timer=Stopwatch.StartNew();
+                    Require(f.Advance(f.Revision));
+                    steps.Add(timer.Elapsed.TotalMilliseconds);
+                }
+                Require(f.Finished);
+                if(disk)
+                {
+                    b.Close(b.Generation);
+                    b.PrepareNext(b.Generation);
+                    commits+=4+f.Generation;
+                }
+                else
+                {
+                    b.book.Close(f);
+                    b.journals.Add(capture.Bytes);
+                    if(buy) b.PurchaseDay=day;
+                    b.Generation+=2+f.Generation;
+                    b.Save(BusinessPhase.Preparing);
+                }
+                var row=b.StaffingRecord();
+                Require(b.CurrentPlan.Kind==forecast && b.Balance==2500+b.book.TotalNet);
+                void Record(string name,List<double> samples)
+                {
+                    samples.Sort();
+                    double mid=(samples[(samples.Count-1)/2]+samples[samples.Count/2])/2;
+                    times.WriteLine(FormattableString.Invariant($"{day},{name},{new FileInfo(b.PathName).Length},{mid:F3},{samples.Last():F3}"));
+                }
+                if(restart || benchmark)
+                {
+                    var reload=new List<double>();
+                    for(int j=0;j<(benchmark?3:1);j++)
+                    {
+                        var timer=Stopwatch.StartNew();
+                        var copy=Load();
+                        reload.Add(timer.Elapsed.TotalMilliseconds);
+                        Require(copy.Generation==b.Generation && copy.StaffingRecord()==row &&
+                            copy.History.Last().Visits.Select(v=>v.Id).SequenceEqual(b.History.Last().Visits.Select(v=>v.Id)));
+                        if(restart) b=copy;
+                    }
+                    Record("Reload",reload);
+                    Record("AdvanceSave",steps);
+                }
+                if(benchmark)
+                {
+                    var analysis=new List<double>();
+                    var ui=new List<double>();
+                    for(int j=0;j<20;j++)
+                    {
+                        int window=j%2==0?7:30;
+                        var timer=Stopwatch.StartNew();
+                        var period=new BusinessAnalysis(b,window).Current;
+                        analysis.Add(timer.Elapsed.TotalMilliseconds);
+                        Require(period.Net==period.Days.Sum(d=>d.Net) && period.Employees.Values.Sum(e=>e.Wages)==period.Wages);
+                        if(render==null) continue;
+                        timer.Restart();
+                        render(b,window);
+                        ui.Add(timer.Elapsed.TotalMilliseconds);
+                    }
+                    Record("Analysis",analysis);
+                    if(render!=null) Record("SwitchUI",ui);
+                }
+                log.WriteLine(row);
+            }
+            Require(b.PurchaseDay==2 && b.HiredOn["staff5"]==3 && b.History.Sum(d=>d.Costs.Hiring)==3000 &&
+                b.History.Sum(d=>d.Visits.Count)==2737 && b.CurrentPlan.Day==366);
+            File.WriteAllText(resolve(Path.Combine(root,"result.txt")),
+                $"PASS days=365 visits=2737 balance={b.Balance} diskOperations={commits} generation={b.Generation}");
+        }
+    }
+#if STAGE12I_DAILY
+    public static class StaffingYearChecks
+    {
+        public static void Run(string root)=>BusinessSave.VerifyStaffingYear(root,
+            PromptMatrixStudio.Common.StudioStorage.ResolveDataFile,true);
+    }
+#endif
+}
+#endif
