@@ -51,6 +51,61 @@ namespace PromptMatrixGame
             verifyStaffingOnly=stage.StartsWith("h12-",StringComparison.Ordinal);
             verifyEquipmentOnly=stage.StartsWith("h13-",StringComparison.Ordinal);
             verifyPolicyOnly=stage.StartsWith("h14-",StringComparison.Ordinal);
+            if(stage.StartsWith("h15-",StringComparison.Ordinal))
+            {
+                Click("Business");
+                if(stage=="h15-start")
+                {
+                    Click("NewBusiness"); Shot("01-team"); Click("CreateTeam");
+                    Check(business.UsesTraining,"format");
+                    Shot("02-shifts"); Click("Trainstaff"); Click("Training2");
+                    Check(business.PlannedTraining("staff")==TrainingPolicy.Speed,"focus");
+                    Shot("03-focus"); Click("Candidate"); Check(!Find("Training1").interactable,"candidate");
+                    Shot("04-hire"); Click("Back"); Click("Exit");
+                }
+                else
+                {
+                    Click("Resume0"); Click("ModeAutomatic"); Click("Trainstaff");
+                    Check(business.PlannedTraining("staff")==TrainingPolicy.Speed,"restore"); Click("Back");
+                    bool captured=false;
+                    for(int n=1;n<=14;n++)
+                    {
+                        if(n==3)
+                        {
+                            Click("Manage"); Click("Candidate"); Click("Hire"); Click("Training3");
+                            Check(business.PlannedTraining("staff5")==TrainingPolicy.Stamina,"new hire");
+                            Shot("05-planned"); Click("Back");
+                        }
+                        Click("Open"); Click("ConfirmOpen"); Click("Run");
+                        for(int t=0;t<60 && multi.Running;t++){nextTick=0;UpdateMulti();}
+                        Check(page==FloorPage.Summary,"posted");
+                        if(n==3) Check(business.HiredOn.Count==5,"hired");
+                        if(!captured && n>=3 && TodayTraining().Any(r=>r.SpeedGain+r.ServiceGain+r.StaminaGain>0))
+                        {
+                            Shot("06-summary"); Click("GrowthResult"); Shot("07-gains");
+                            Click("GrowthAnalysis"); Check(!Find("GrowthPrevious").interactable,"short");
+                            Click("Back"); Click("Back"); captured=true;
+                        }
+                        if(n<14) Click("NextDay");
+                    }
+                    Check(captured,"gains");
+                    Click("Analyze"); Click("Tab8");
+                    var report=new BusinessAnalysis(business,7);
+                    bool TotalShown(PeriodSummary period)=>multiRoot.GetComponentsInChildren<Text>()
+                        .Any(t=>t.text.Contains("合計 "+period.Training.Total.Experience+" EXP"));
+                    Check(TotalShown(report.Current),"current experience");
+                    Shot("08-people");
+                    Click("GrowthView1"); Shot("09-policies");
+                    Click("GrowthView3"); Shot("10-fatigue");
+                    Click("GrowthPrevious"); Check(TotalShown(report.Previous),"prior experience"); Shot("11-prior");
+                    Click("Window30"); Check(!Find("GrowthPrevious").interactable,"month");
+                    Click("GrowthView0"); Click("GrowthView2"); Click("Filter"); Shot("12-filter");
+                    Click("Back"); Click("NextDay"); Shot("13-team"); Click("Trainstaff");
+                    Shot("14-profile"); Click("ProfileView"); Shot("15-history");
+                }
+                File.WriteAllText(Path.Combine(root,stage+".txt"),$"{Screen.width}x{Screen.height} checks={checks}");
+                return;
+            }
             if(verifyPolicyOnly)
             {
                 Click("Business");
@@ -66,6 +121,7 @@ namespace PromptMatrixGame
                 {
                     Click("NewBusiness"); Click("CreateTeam");
                     Check(business.UsesPolicies && business.Policy==ServicePolicy.Standard,"default");
+                    Check(!business.UsesTraining && Find("Trainstaff")==null,"legacy roster");
                     Shot("01-standard");
                     Click("ModeManual"); Click("Service2");
                     Check(HasText("手動では"),"manual hint"); Shot("02-manual");
@@ -91,6 +147,7 @@ namespace PromptMatrixGame
                     Shot("08-resumed"); FinishPolicyDay(); Shot("09-summary");
                     Click("ComparePolicies");
                     Check(analysisTab==7 && HasText("記録なし") && !Find("ServicePrevious").interactable,"first period");
+                    Check(Find("Tab8")==null,"legacy analysis");
                     Shot("10-first"); Click("Back");
                     for(int n=2;n<=14;n++)
                     {

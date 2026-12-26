@@ -101,6 +101,7 @@ namespace PromptMatrixGame
             {
                 case FloorPage.Store: DrawStore(); break;
                 case FloorPage.Personnel: DrawPersonnel(); break;
+                case FloorPage.GrowthResult: DrawGrowthResult(); break;
                 case FloorPage.OnDuty:
                 case FloorPage.StaffResult: DrawStaffResult(); break;
                 case FloorPage.Analysis: DrawAnalysis(); break;
@@ -217,7 +218,14 @@ namespace PromptMatrixGame
             {
                 Line(left, 2, business.UsesEquipment?"基本費・設備費":"基本費・待合費", $"−{d.Expenses-d.Costs.Personnel:N0} 円");
                 Line(left, 3, "人件費・雇用費", $"−{d.Costs.Personnel:N0} 円");
-                Key(left,"StaffResult","勤務結果と疲労を見る",.045f,.79f,.91f,.134f,()=>{teamOffset=0;page=FloorPage.StaffResult;},true,true);
+                if (business.UsesTraining)
+                {
+                    Key(left,"StaffResult","勤務と疲労",.045f,.79f,.39f,.134f,()=>{teamOffset=0;page=FloorPage.StaffResult;});
+                    int gain=TodayTraining().Count(r=>r.ServiceGain+r.SpeedGain+r.StaminaGain>0);
+                    Key(left,"GrowthResult",gain>0?$"能力アップ {gain}人":"育成結果を見る",.45f,.79f,.505f,.134f,
+                        ()=>{teamOffset=0;page=FloorPage.GrowthResult;},true,true);
+                }
+                else Key(left,"StaffResult","勤務結果と疲労を見る",.045f,.79f,.91f,.134f,()=>{teamOffset=0;page=FloorPage.StaffResult;},true,true);
             }
             else
             {

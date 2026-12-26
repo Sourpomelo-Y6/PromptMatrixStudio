@@ -228,13 +228,23 @@ namespace PromptMatrixGame.Rules
         }
 
         public void SaveDraft(long generation, int seats, WorkSchedule schedule, Equipment buy, bool defer = false,
-            ServicePolicy? policy = null)
+            ServicePolicy? policy = null, string trainingId = null, TrainingPolicy? trainingPolicy = null)
         {
             Check(generation);
             Require(UsesStaffing && Phase == BusinessPhase.Preparing && seats >= 2 && seats <= 4);
             Quote(schedule, buy);
             Require(!defer || (buy == Equipment.None && CanDefer(schedule)));
-            Save(BusinessPhase.Preparing, seats, draft: schedule, draftBuy: buy, defer: defer, selection: policy);
+            // Commit the visible roster and individual training choice together, including pending hires.
+            Dictionary<string, TrainingPolicy> changes = null;
+            if (trainingId != null || trainingPolicy.HasValue)
+            {
+                Require(UsesTraining && trainingId != null && schedule.Shifts.ContainsKey(trainingId) &&
+                    trainingPolicy.HasValue && trainingPolicy.Value <= TrainingPolicy.Stamina);
+                changes = new Dictionary<string, TrainingPolicy>(trainingDraft, StringComparer.Ordinal)
+                    { [trainingId] = trainingPolicy.Value };
+            }
+            Save(BusinessPhase.Preparing, seats, draft: schedule, draftBuy: buy, defer: defer,
+                selection: policy, training: changes);
         }
 
         public void OpenDraft(long generation)

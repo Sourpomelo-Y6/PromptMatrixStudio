@@ -51,6 +51,8 @@ namespace PromptMatrixGame
         {
             var p=Sheet("Founders",.045f,.13f,.91f,.68f);
             Note(p,$"開店メンバーを選択　　{founding.Count} / 4 人",.025f,.018f,.95f,.12f,34,true,Pine);
+            bool training=!verifyStaffingOnly && !verifyEquipmentOnly && !verifyPolicyOnly;
+            var candidates=training?StaffGrowth.Candidates(playable):null;
             Note(p,"初期資金 2,500 円　　初期雇用は無料　　開店後の追加雇用は 1人 3,000 円",.02f,.14f,.96f,.09f,23);
             int i=0;
             foreach(var id in playable.Skip(teamOffset).Take(5))
@@ -58,8 +60,13 @@ namespace PromptMatrixGame
                 var card=Area(p,"Member",.023f+.193f*i++,.27f,.181f,.63f);
                 bool chosen=founding.Contains(id);
                 Fill(card,chosen?new Color32(217,231,206,255):Faded);
-                StaffArt(card,id,.055f,.045f,.89f,.48f);
-                Note(card,StaffLabel(id),.02f,.53f,.96f,.19f,27,true,Pine);
+                StaffArt(card,id,.055f,.045f,.89f,training ? .35f:.48f);
+                if(training)
+                {
+                    Note(card,StaffLabel(id),.02f,.40f,.96f,.14f,27,true,Pine);
+                    Note(card,TalentName(candidates[id])+"　各20",.015f,.55f,.97f,.14f,21,true,Teal);
+                }
+                else Note(card,StaffLabel(id),.02f,.53f,.96f,.19f,27,true,Pine);
                 Key(card,"Found"+id,chosen?"選択中":"加える",.05f,.74f,.9f,.205f,()=>{
                     if(!founding.Remove(id)) founding.Add(id);
                 },chosen || founding.Count<4,chosen);
@@ -217,6 +224,11 @@ namespace PromptMatrixGame
                 string id=pair.Key;
                 var row=Area(right,"Shift",.02f,.231f+.124f*i++,.96f,.115f);
                 Fill(row,s.Fatigue>=60?new Color32(250,218,170,255):Faded);
+                if(business.UsesTraining)
+                {
+                    DrawTrainingShift(row,id,s);
+                    continue;
+                }
                 StaffArt(row,id,.007f,.04f,.105f,.92f);
                 Note(row,StaffLabel(id)+(business.HiredOn.ContainsKey(id)?"":"（新）"),.116f,.04f,.19f,.90f,23,true,Pine);
                 Note(row,$"{HealthLabels[(int)s.Level]}　{(int)s.Fatigue}",.31f,0,.24f,.72f,21,true);
@@ -242,7 +254,7 @@ namespace PromptMatrixGame
                 LeaveMulti();
             });
             HistoryKey(1);
-            Footer(2,"Manage","人員管理・雇用",()=>{profileId=pendingShifts.Shifts.Keys.First();page=FloorPage.Personnel;});
+            Footer(2,"Manage",business.UsesTraining?"育成・人員管理・雇用":"人員管理・雇用",()=>{showAttendance=false;profileId=pendingShifts.Shifts.Keys.First();page=FloorPage.Personnel;});
             Footer(3,"Open","費用を確認",()=>page=FloorPage.Buy,true,true);
         }
 
@@ -258,15 +270,36 @@ namespace PromptMatrixGame
             StaffArt(left,id,.08f,.15f,.84f,.38f);
             Note(left,hired?$"在籍 {day-since+1} 日目":planned?"本日の雇用予定":"雇用候補　3,000 円",.02f,.54f,.96f,.095f,25,true,Pine);
             Note(left,planned?$"{ShiftLabels[(int)shift.Kind]}　疲労 {shift.Fatigue} ／ 100":"開店を確定すると在籍費が発生",.03f,.64f,.94f,.10f,22,true);
-            if(hired)
+            if(business.UsesTraining)
+                Key(left,"ProfileView",showAttendance?"能力と育成を見る":"勤務履歴を見る",.06f,.738f,.88f,.105f,()=>showAttendance=!showAttendance);
+            if(hired && business.UsesTraining && !showAttendance)
+                Note(left,"緑：能力値　　黄：次の上昇までの進み具合",.025f,.86f,.95f,.095f,18,true,Teal);
+            if(hired && !business.UsesTraining)
                 Note(left,$"在籍 {business.HiredOn.Count} 人　候補 {business.Candidates.Count()} 人",.02f,.80f,.96f,.13f,23,true);
-            else Key(left,"Hire",planned?"雇用予約を取り消す":"雇用して再編成",.06f,.795f,.88f,.146f,()=>{
+            else if(!hired) Key(left,"Hire",planned?"雇用予約を取り消す":"雇用して再編成",.06f,business.UsesTraining ? .858f:.795f,.88f,business.UsesTraining ? .113f:.146f,()=>{
                 var hires=NewHires.ToList();
                 if(!hires.Remove(id)) hires.Add(id);
+                if(business.UsesTraining)
+                {
+                    var next=business.Suggest(policy,seats,purchases,hires).Schedule;
+                    business.SaveDraft(business.Generation,seats,next,purchases);
+                }
                 ApplyPolicy(policy,hires.ToArray());
             },true,!planned);
             var right=Sheet("Profile",.39f,.12f,.575f,.686f);
             var analysis=new BusinessAnalysis(business,7).Current;
+            if(business.UsesTraining && !showAttendance) DrawTrainingProfile(right,id,planned,analysis);
+            else DrawAttendance(right,id,analysis);
+            if(!hired && !planned && multiMessage==null)
+                multiMessage="雇用は開店時に確定します。在籍費は休日も1日30円、勤務手当は別途かかります。";
+            Footer(0,"Back","勤務表に戻る",()=>page=FloorPage.Prepare);
+            Footer(1,"PrevMember","前の担当",()=>profileId=ids[index-1],index>0);
+            Footer(2,"NextMember","次の担当",()=>profileId=ids[index+1],index+1<ids.Length);
+            Footer(3,"Candidate","雇用候補へ",()=>{showAttendance=false;profileId=business.Candidates.First();},business.Candidates.Any(),true);
+        }
+
+        private void DrawAttendance(RectTransform right,string id,PeriodSummary analysis)
+        {
             analysis.Employees.TryGetValue(id,out var stats);
             var records=new ServiceRecords(business.History,business.History.Count);
             records.Employees.TryGetValue(id,out var totals);
@@ -285,12 +318,6 @@ namespace PromptMatrixGame
                     .02f,.89f,.96f,.083f,22,true,Pine);
             }
             else Note(right,"勤務実績はまだありません",.03f,.43f,.94f,.17f,26,true);
-            if(!hired && !planned && multiMessage==null)
-                multiMessage="雇用は開店時に確定します。在籍費は休日も1日30円、勤務手当は別途かかります。";
-            Footer(0,"Back","勤務表に戻る",()=>page=FloorPage.Prepare);
-            Footer(1,"PrevMember","前の担当",()=>profileId=ids[index-1],index>0);
-            Footer(2,"NextMember","次の担当",()=>profileId=ids[index+1],index+1<ids.Length);
-            Footer(3,"Candidate","雇用候補へ",()=>profileId=business.Candidates.First(),business.Candidates.Any(),true);
         }
 
         private string DutyLabel(string id)

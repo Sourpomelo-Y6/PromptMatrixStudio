@@ -73,6 +73,10 @@ public static class TrainingSaveChecks
     {
         var b=Load(Guid.NewGuid(),8);
         Check(b.TrainingOf("e").Talent==StaffTalent.Generalist,"candidate");
+        var initial=b.Suggest(StaffingPolicy.Forecast,4).Schedule;
+        Locked(b,()=>b.SaveDraft(b.Generation,4,initial,Equipment.None,trainingId:"a",trainingPolicy:TrainingPolicy.Speed));
+        Check(b.Draft==null && b.PlannedTraining("a")==TrainingPolicy.Balanced,"atomic training draft");
+        Reject<InvalidDataException>(()=>b.SaveDraft(b.Generation,4,initial,Equipment.None,trainingId:"e",trainingPolicy:TrainingPolicy.Speed));
         Locked(b,()=>b.SaveTraining(b.Generation,"a",TrainingPolicy.Speed));
         b.SaveTraining(b.Generation,"a",TrainingPolicy.Speed);
         if(restart) b=Resume(b);

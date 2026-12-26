@@ -10,7 +10,7 @@ namespace PromptMatrixGame
 {
     public sealed partial class GameScreen
     {
-        private enum FloorPage { Setup, Shop, Assign, Detail, Switch, End, Ledger, Businesses, Prepare, Buy, Summary, History, Receipts, Retry, Progress, Analysis, Recruit, Personnel, StaffResult, OnDuty, Store }
+        private enum FloorPage { Setup, Shop, Assign, Detail, Switch, End, Ledger, Businesses, Prepare, Buy, Summary, History, Receipts, Retry, Progress, Analysis, Recruit, Personnel, StaffResult, OnDuty, Store, GrowthResult }
         private ManualFloor multi;
         private FloorPage page;
         private RectTransform multiRoot;
@@ -175,7 +175,7 @@ namespace PromptMatrixGame
             string heading = page switch
             {
                 FloorPage.Recruit => "初期メンバー", FloorPage.Personnel => "人員管理",
-                FloorPage.Store => "店舗管理", FloorPage.StaffResult => "勤務結果", FloorPage.OnDuty => "勤務状況",
+                FloorPage.GrowthResult => "本日の育成", FloorPage.Store => "店舗管理", FloorPage.StaffResult => "勤務結果", FloorPage.OnDuty => "勤務状況",
                 FloorPage.Businesses => "継続経営", FloorPage.Prepare => "開店準備", FloorPage.Buy => "購入確認",
                 FloorPage.Summary => "閉店収支", FloorPage.History => "営業履歴", FloorPage.Receipts => "来店別伝票",
                 FloorPage.Analysis => "期間分析", FloorPage.Retry => "確定待ち", FloorPage.Progress => "成長・常連",
@@ -198,7 +198,7 @@ namespace PromptMatrixGame
                 if (analyze || page == FloorPage.Analysis)
                     Note(multiRoot, $"{(page == FloorPage.Prepare ? "期首" : "期末")}資金 {(browsing ? business.History[chosenDay].Closing : business.Balance):N0} 円",
                         .738f, .01f, .25f, .064f, 25, true, Paper);
-                else Note(multiRoot, $"経営 {business.Id.ToString("N").Substring(0, 8)}　　{(browsing || page == FloorPage.Summary || page == FloorPage.StaffResult || (page == FloorPage.Progress && progressSource == FloorPage.Summary) ? "期末" : "期首")}資金 {(browsing ? business.History[chosenDay].Closing : business.Balance):N0} 円", showProgress ? .59f : .515f, .01f, showProgress ? .4f : .47f, .064f, 25, true, Paper);
+                else Note(multiRoot, $"経営 {business.Id.ToString("N").Substring(0, 8)}　　{(browsing || page == FloorPage.Summary || page == FloorPage.GrowthResult || page == FloorPage.StaffResult || (page == FloorPage.Progress && progressSource == FloorPage.Summary) ? "期末" : "期首")}資金 {(browsing ? business.History[chosenDay].Closing : business.Balance):N0} 円", showProgress ? .59f : .515f, .01f, showProgress ? .4f : .47f, .064f, 25, true, Paper);
             }
             else if (multi != null)
             {

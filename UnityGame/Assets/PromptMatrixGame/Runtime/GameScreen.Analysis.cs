@@ -86,6 +86,7 @@ namespace PromptMatrixGame
 
         private void BeginAnalysis()
         {
+            trainingByPolicy=trainingFatigue=trainingPrevious=false;
             serviceReport=0;
             previousPolicies=false;
             analysisSource=page;
@@ -164,7 +165,7 @@ namespace PromptMatrixGame
             {
                 int n=i==0?7:30;
                 Key(panel,"Window"+n,$"直近{n}日",.022f+i*.132f,.024f,.123f,.094f,
-                    ()=>{analysisWindow=n;analysisOffset=0;previousPolicies=false;},true,analysisWindow==n);
+                    ()=>{analysisWindow=n;analysisOffset=0;previousPolicies=trainingPrevious=false;},true,analysisWindow==n);
             }
             Key(panel,"Filter",analysisFilter.HasValue?KindNames[(int)analysisFilter.Value]+" ▸":"全日 ▸",.29f,.024f,.169f,.094f,
                 ()=>{analysisOffset=0;analysisFilter=!analysisFilter.HasValue?ArrivalKind.Normal:
@@ -174,6 +175,7 @@ namespace PromptMatrixGame
             string[] tabs=business.UsesPolicies ? new[]{"店舗","担当","客","日別伝票","人件費","勤務","設備投資","接客方針"} :
                 business.UsesEquipment ? new[]{"店舗","担当","客","日別伝票","人件費","勤務","設備投資"} :
                 business.UsesStaffing ? new[]{"店舗","担当","客","日別伝票","人件費","勤務"} : new[]{"店舗","担当","客","日別伝票"};
+            if(business.UsesTraining) tabs=tabs.Append("育成").ToArray();
             for(int i=0;i<tabs.Length;i++)
             {
                 int t=i;
@@ -183,7 +185,8 @@ namespace PromptMatrixGame
             string Amount(double? value)=>value?.ToString("N0")??"—";
             void Row(int i,params string[] cells)=>ReportRow(panel,.26f+i*.115f,.109f,i==0,i,cells);
             int count=0;
-            if(analysisTab==7 && business.UsesPolicies) DrawPolicyReport(panel,report);
+            if(analysisTab==8 && business.UsesTraining) count=DrawTrainingReport(panel,report);
+            else if(analysisTab==7 && business.UsesPolicies) DrawPolicyReport(panel,report);
             else if(analysisTab==6 && business.UsesEquipment) DrawInvestment(panel,report);
             else if(analysisTab==4)
             {
