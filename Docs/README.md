@@ -1,5 +1,7 @@
 # SceneMatrixStudio
 
+[PromptMatrixStudio ゲーム完成までの全体計画図（第1～30段階）](GAME_ROADMAP.md)
+
 行動と反応の組ごとに、キャラクターの画像・セリフ・描写文をローカルで事前生成するゲーム素材制作ツール。推奨プロジェクト名は SceneMatrixStudio（シーンマトリクススタジオ）。
 
 - [開発仕様](SPECIFICATION.md) — 初期48セル、生成手順、ゲーム側の読込契約、段階別の完了条件。
