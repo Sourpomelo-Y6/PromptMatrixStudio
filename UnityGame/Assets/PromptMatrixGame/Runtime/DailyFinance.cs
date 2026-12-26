@@ -47,6 +47,11 @@ namespace PromptMatrixGame.Rules
         public string Guest { get; }
         public VisitStatus Status { get; }
         public int? Paid { get; }
+        public int Seat { get; }
+        public int? SeatedAt { get; }
+        public int Arrival { get; }
+        public int QueuePositionAtArrival { get; }
+        public int OpenSeatSteps { get; }
 
         public string Employee { get; }
         public string RecommendedEmployee { get; }
@@ -68,6 +73,11 @@ namespace PromptMatrixGame.Rules
             Guest = visit.Guest;
             Status = visit.Status;
             WaitReasons = visit.WaitReasons;
+            Seat = visit.Seat;
+            SeatedAt = visit.SeatedAt;
+            Arrival = visit.Arrival;
+            QueuePositionAtArrival = visit.QueuePositionAtArrival;
+            OpenSeatSteps = visit.OpenSeatSteps;
             switch (Status)
             {
                 case VisitStatus.Completed:
@@ -199,6 +209,8 @@ namespace PromptMatrixGame.Rules
         public bool RecoveredBeforeOpening { get; }
         public int Day { get; }
         public int Seats { get; }
+        public int OpeningSteps { get; }
+        public int FiveBusySteps { get; }
         public uint Seed { get; }
         public long Opening { get; }
         public long Sales { get; }
@@ -238,6 +250,14 @@ namespace PromptMatrixGame.Rules
                         costs.Has(Equipment.RestRoom)), StringComparer.Ordinal));
             Day = day;
             Seats = floor.SeatCount;
+            OpeningSteps = floor.ClosingTime;
+            // A seated visit advances once per open step, including interaction switches.
+            if (Seats == 5)
+            {
+                for (int t = 0; t < OpeningSteps; t++)
+                    if (entries.Count(v => v.SeatedAt <= t && t < v.SeatedAt + v.OpenSeatSteps) == 5)
+                        FiveBusySteps++;
+            }
             Seed = floor.DaySeed;
             Opening = opening;
             Costs = costs;

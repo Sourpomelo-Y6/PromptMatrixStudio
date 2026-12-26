@@ -23,6 +23,8 @@ namespace PromptMatrixGame.Rules
         public WaitReason WaitReasons { get; internal set; }
         public int ExtensionSteps { get; internal set; }
         public int? SeatedAt { get; internal set; }
+        public int QueuePositionAtArrival { get; internal set; }
+        public int OpenSeatSteps { get; internal set; }
         public string Reservation { get; internal set; }
         public bool Intervening { get; internal set; }
         public bool Switching { get; internal set; }
@@ -43,6 +45,8 @@ namespace PromptMatrixGame.Rules
             Advice = next.Advice;
             Employee = next.Employee;
             SeatedAt = next.SeatedAt;
+            QueuePositionAtArrival = next.QueuePositionAtArrival;
+            OpenSeatSteps = next.OpenSeatSteps;
             WaitReasons = next.WaitReasons;
             ExtensionSteps = next.ExtensionSteps;
             Session = next.Session;
@@ -247,7 +251,9 @@ namespace PromptMatrixGame.Rules
                     while (visits.Count < arrivals.Length && arrivals[visits.Count] == Time)
                     {
                         var arrival = new FloorVisit(visits.Count + 1, guests[visits.Count % guests.Length], Time);
-                        if (Queue.Count() >= capacity) arrival.Status = VisitStatus.Full;
+                        int waiting = Queue.Count();
+                        if (waiting >= capacity) arrival.Status = VisitStatus.Full;
+                        else arrival.QueuePositionAtArrival = waiting + 1;
                         visits.Add(arrival);
                     }
                 }
@@ -262,6 +268,7 @@ namespace PromptMatrixGame.Rules
                         Error = $"席{v.Seat}：{play.AssetError ?? "予約を実行できません。"}";
                         return false;
                     }
+                    if (!Closed) v.OpenSeatSteps++;
                     if (Schedule != null && Time >= EmployeeShift.Changeover &&
                         Schedule.Shifts[v.Employee].Kind == ShiftKind.Early)
                         v.ExtensionSteps++;

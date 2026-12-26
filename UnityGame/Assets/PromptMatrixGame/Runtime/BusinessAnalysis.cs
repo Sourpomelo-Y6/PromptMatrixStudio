@@ -15,14 +15,18 @@ namespace PromptMatrixGame.Rules
         public long? NetChange => Current.Net - Previous?.Net;
         public long? SalesChange => Current.Sales - Previous?.Sales;
         public int? VisitChange => Current.Visits.Count - Previous?.Visits.Count;
+        public long? EquipmentCostChange => Current.EquipmentCost - Previous?.EquipmentCost;
+        public double? OccupancyChange => Current.Activity.Occupancy - Previous?.Activity.Occupancy;
+        public IReadOnlyDictionary<Equipment, InvestmentReview> Investments { get; }
         public int Window { get; }
         public ArrivalKind? Filter { get; }
 
         public BusinessAnalysis(BusinessSave business, int window, ArrivalKind? filter = null)
-            : this(business.History, business.Plans, window, filter) { }
+            : this(business.History, business.Plans, window, filter,
+                business.UsesEquipment ? business.HiredOn.Count : 0) { }
 
         internal BusinessAnalysis(IReadOnlyList<DailyResult> history, IReadOnlyList<ArrivalPlan> plans,
-            int window, ArrivalKind? filter = null)
+            int window, ArrivalKind? filter = null, int initialStaff = 0)
         {
             if (window != 7 && window != 30) throw new ArgumentOutOfRangeException(nameof(window));
             if (filter.HasValue && (plans.Count == 0 || !Enum.IsDefined(typeof(ArrivalKind), filter.Value)))
@@ -32,6 +36,216 @@ namespace PromptMatrixGame.Rules
             Current = new PeriodSummary(history, plans, Math.Max(0, history.Count - window), history.Count, filter);
             if (history.Count >= 2 * window)
                 Previous = new PeriodSummary(history, plans, history.Count - 2 * window, history.Count - window, filter);
+            var items = new[] { Equipment.WaitingArea, Equipment.Comfort, Equipment.FifthSeat, Equipment.RestRoom };
+            Investments = new ReadOnlyDictionary<Equipment, InvestmentReview>(items.ToDictionary(
+                item => item, item => new InvestmentReview(this, item, history, plans, initialStaff)));
+        }
+    }
+
+    // Values here describe observations. A sale cannot be attributed to an upgrade from one ledger.
+    internal sealed class EquipmentPeriod
+    {
+        public long AvailableSeatSteps { get; }
+        public long UsedSeatSteps { get; }
+        public double? Occupancy => AvailableSeatSteps == 0 ? (double?)null :
+            (double)UsedSeatSteps / AvailableSeatSteps;
+        public int FiveBusySteps { get; }
+        public int ThirdPlaceAdmissions { get; }
+        public int ExtendedSeatings { get; }
+        public int ExtendedCompletions { get; }
+        public int FifthSeatAssignments { get; }
+        public int FifthSeatCompletions { get; }
+        public int RestBeneficiaries { get; }
+        public int ExtraRecovery { get; }
+        public int TimedOutAfterSeatWait { get; }
+        public int TimedOutAfterStaffWait { get; }
+        public int TimedOutAfterInteractionWait { get; }
+
+        internal EquipmentPeriod(IReadOnlyList<DailyResult> days)
+        {
+            foreach (var day in days)
+            {
+                AvailableSeatSteps += (long)day.Seats * day.OpeningSteps;
+                FiveBusySteps += day.FiveBusySteps;
+                foreach (var v in day.Visits)
+                {
+                    UsedSeatSteps += v.OpenSeatSteps;
+                    if (day.Costs.Has(Equipment.WaitingArea) && v.QueuePositionAtArrival == 3)
+                        ThirdPlaceAdmissions++;
+                    if (day.Costs.Has(Equipment.Comfort) && v.SeatedAt - v.Arrival >= 4)
+                    {
+                        ExtendedSeatings++;
+                        if (v.Status == VisitStatus.Completed) ExtendedCompletions++;
+                    }
+                    if (v.Seat == 5)
+                    {
+                        FifthSeatAssignments++;
+                        if (v.Status == VisitStatus.Completed) FifthSeatCompletions++;
+                    }
+                    if (v.Status != VisitStatus.Timeout) continue;
+                    // Reasons may overlap for a single visit.
+                    if ((v.WaitReasons & WaitReason.NoSeat) != 0) TimedOutAfterSeatWait++;
+                    if ((v.WaitReasons & WaitReason.NoStaff) != 0) TimedOutAfterStaffWait++;
+                    if ((v.WaitReasons & WaitReason.NoInteraction) != 0) TimedOutAfterInteractionWait++;
+                }
+                if (!day.Costs.Has(Equipment.RestRoom)) continue;
+                if (day.RecoveredBeforeOpening && (day.Costs.Purchased & Equipment.RestRoom) == 0)
+                {
+                    RestBeneficiaries += day.Schedule.Shifts.Count;
+                    ExtraRecovery += day.Schedule.Shifts.Count *
+                        (EmployeeShift.RecoveryAmount(true) - EmployeeShift.Recovery);
+                }
+                foreach (var shift in day.Schedule.Shifts.Values)
+                {
+                    if (shift.Kind != ShiftKind.Off) continue;
+                    int extra = shift.NextFatigue(0, 0) - shift.NextFatigue(0, 0, true);
+                    if (extra > 0) RestBeneficiaries++;
+                    ExtraRecovery += extra;
+                }
+            }
+        }
+    }
+
+    internal sealed class EquipmentSpending
+    {
+        public int OwnedDays { get; }
+        public long Purchase { get; }
+        public long Maintenance { get; }
+        public long Total => Purchase + Maintenance;
+        public int Uses { get; }
+
+        internal EquipmentSpending(PeriodSummary period, Equipment item)
+        {
+            var rate = DailyCosts.Rate(item);
+            OwnedDays = period.Days.Count(d => d.Costs.Has(item));
+            Purchase = period.Days.Sum(d => (d.Costs.Purchased & item) != 0 ? rate.Price : 0L);
+            Maintenance = OwnedDays * rate.Upkeep;
+            var activity = period.Activity;
+            Uses = item switch
+            {
+                Equipment.WaitingArea => activity.ThirdPlaceAdmissions,
+                Equipment.Comfort => activity.ExtendedSeatings,
+                Equipment.FifthSeat => activity.FifthSeatAssignments,
+                Equipment.RestRoom => activity.RestBeneficiaries,
+                _ => throw new ArgumentOutOfRangeException(nameof(item))
+            };
+        }
+    }
+
+    // Stage 13-C, forecast staffing, current automatic service, nine runs per scenario.
+    // Keep the denominator and losses visible even when some runs recovered their outlay.
+    internal sealed class InvestmentReference
+    {
+        public const int Trials = 9;
+        public string Order { get; }
+        public int Staff { get; }
+        public int PositiveAt365 { get; }
+        public int Recovered { get; }
+        public double? MedianRecoveryDays { get; }
+        public int MeanNetDifference365 { get; }
+
+        private InvestmentReference(string order, int staff, int positive, int recovered, double? median, int net)
+        {
+            Order = order;
+            Staff = staff;
+            PositiveAt365 = positive;
+            Recovered = recovered;
+            MedianRecoveryDays = median;
+            MeanNetDifference365 = net;
+        }
+
+        internal static InvestmentReference Find(Equipment item, int staff, Equipment prior)
+        {
+            const Equipment W = Equipment.WaitingArea, C = Equipment.Comfort,
+                S = Equipment.FifthSeat, R = Equipment.RestRoom;
+            return (item, staff, prior) switch
+            {
+                (W, 1, 0) => new InvestmentReference("W", staff, 0, 0, null, -18354),
+                (W, 2, 0) => new InvestmentReference("W", staff, 0, 0, null, -23969),
+                (W, 4, 0) => new InvestmentReference("W", staff, 0, 2, 76.5, -6657),
+                (W, 5, 0) => new InvestmentReference("HW", staff, 0, 0, null, -15040),
+                (C, 1, W) => new InvestmentReference("WC", staff, 9, 9, 16, 29022),
+                (C, 2, W) => new InvestmentReference("WC", staff, 8, 8, 15, 20496),
+                (C, 4, W) => new InvestmentReference("WC", staff, 9, 9, 13, 34562),
+                (C, 5, W) => new InvestmentReference("HWC", staff, 9, 9, 20, 32509),
+                (C, 5, W | S) => new InvestmentReference("HWSC", staff, 9, 9, 13, 30671),
+                (S, 5, 0) => new InvestmentReference("HS", staff, 9, 9, 54, 9219),
+                (S, 5, W) => new InvestmentReference("HWS", staff, 9, 9, 79, 7357),
+                (S, 5, W | C) => new InvestmentReference("HWCS", staff, 9, 9, 112, 5519),
+                (R, 1, 0) => new InvestmentReference("R", staff, 0, 0, null, -2602),
+                (R, 2, 0) => new InvestmentReference("R", staff, 5, 5, 57, 8557),
+                (R, 4, 0) => new InvestmentReference("R", staff, 9, 9, 11, 33358),
+                (R, 5, 0) => new InvestmentReference("HR", staff, 0, 1, 71, -2802),
+                _ => null
+            };
+        }
+    }
+
+    internal enum InvestmentStatus { Legacy, Owned, RequiresWaitingArea, RequiresFiveStaff, Eligible }
+
+    internal sealed class InvestmentReview
+    {
+        public Equipment Item { get; }
+        public InvestmentStatus Status { get; }
+        public int SignalDays { get; }
+        public double RequiredDailyMargin { get; }
+        public EquipmentSpending Current { get; }
+        public EquipmentSpending Previous { get; }
+        public long? CostChange => Current.Total - Previous?.Total;
+        public int? UseChange => Current.Uses - Previous?.Uses;
+        public int? PurchaseDay { get; }
+        public int HeldDays { get; }
+        public long LifetimeCost { get; }
+        public int BeforeDays { get; }
+        public int AfterDays { get; }
+        public double? BeforeDailyNet { get; }
+        public double? AfterDailyNet { get; }
+        public double? DailyNetChange => AfterDailyNet - BeforeDailyNet;
+        public InvestmentReference Reference { get; }
+
+        internal InvestmentReview(BusinessAnalysis report, Equipment item, IReadOnlyList<DailyResult> history,
+            IReadOnlyList<ArrivalPlan> plans, int initialStaff)
+        {
+            Item = item;
+            var rate = DailyCosts.Rate(item);
+            RequiredDailyMargin = rate.Upkeep + (double)rate.Price / report.Window;
+            // Count observable pressure, not customers the purchase would necessarily save.
+            SignalDays = report.Current.Days.Count(day => item switch
+            {
+                Equipment.WaitingArea => day.Count(VisitStatus.Full) > 0,
+                Equipment.Comfort => day.Count(VisitStatus.Timeout) > 0,
+                Equipment.FifthSeat => day.Visits.Any(v => v.Status == VisitStatus.Timeout &&
+                    (v.WaitReasons & WaitReason.NoSeat) != 0),
+                Equipment.RestRoom => day.RecoveredBeforeOpening || (day.Schedule != null &&
+                    day.Schedule.Shifts.Values.Any(s => s.Kind == ShiftKind.Off && s.Fatigue > EmployeeShift.Recovery)),
+                _ => false
+            });
+            Current = new EquipmentSpending(report.Current, item);
+            if (report.Previous != null) Previous = new EquipmentSpending(report.Previous, item);
+            var purchase = history.FirstOrDefault(d => (d.Costs.Purchased & item) != 0);
+            var context = purchase ?? history.LastOrDefault();
+            int staff = context?.HiredOn?.Count ?? initialStaff;
+            var owned = context?.Costs.Owned ?? Equipment.None;
+            Status = initialStaff == 0 ? InvestmentStatus.Legacy :
+                purchase != null ? InvestmentStatus.Owned :
+                item == Equipment.Comfort && (owned & Equipment.WaitingArea) == 0 ? InvestmentStatus.RequiresWaitingArea :
+                item == Equipment.FifthSeat && staff < 5 ? InvestmentStatus.RequiresFiveStaff : InvestmentStatus.Eligible;
+            if (initialStaff > 0 && (purchase == null || (purchase.Costs.Purchased == item && purchase.Costs.Hiring == 0)))
+                Reference = InvestmentReference.Find(item, staff, owned & ~item);
+            if (purchase == null) return;
+            PurchaseDay = purchase.Day;
+            HeldDays = history.Count - purchase.Day + 1;
+            LifetimeCost = rate.Price + rate.Upkeep * HeldDays;
+            // Keep the two calendar windows anchored to the purchase even when filtering.
+            int index = purchase.Day - 1;
+            bool Include(int i) => !report.Filter.HasValue || plans[i].Kind == report.Filter;
+            long before = 0, after = 0;
+            for (int i = Math.Max(0, index - report.Window); i < index; i++)
+                if (Include(i)) { before += history[i].Net; BeforeDays++; }
+            for (int i = index; i < Math.Min(history.Count, index + report.Window); i++)
+                if (Include(i)) { after += history[i].Net; AfterDays++; }
+            BeforeDailyNet = PeriodSummary.Ratio(before, BeforeDays);
+            AfterDailyNet = PeriodSummary.Ratio(after, AfterDays);
         }
     }
 
@@ -44,6 +258,8 @@ namespace PromptMatrixGame.Rules
         public IReadOnlyDictionary<string, EmployeeSummary> Employees { get; }
         public IReadOnlyDictionary<string, GuestSummary> Guests { get; }
         public long Sales { get; }
+        public EquipmentPeriod Activity { get; }
+        public long EquipmentCost => Purchases + Maintenance;
         public long BasicCosts => DailyLedger.BasicCost * Days.Count;
         public long Purchases { get; }
         public long Maintenance { get; }
@@ -54,6 +270,7 @@ namespace PromptMatrixGame.Rules
         public double? PersonnelRate => Sales == 0 || !Days.Any(d => d.Schedule != null) ?
             (double?)null : (double)Personnel / Sales;
         public int RecoveryDays => Days.Count(d => d.RecoveredBeforeOpening);
+        public double? NetPerElapsedDay => Ratio(Net, Days.Count + RecoveryDays);
         public int WaitedForSeat { get; }
         public int WaitedForStaff { get; }
         public int WaitedForInteraction { get; }
@@ -97,6 +314,7 @@ namespace PromptMatrixGame.Rules
                     visits.Add(new VisitDetail(day, j, plan));
             }
             Days = days.AsReadOnly();
+            Activity = new EquipmentPeriod(days);
             Visits = visits.AsReadOnly();
             Sales = days.Sum(d => d.Sales);
             Purchases = days.Sum(d => d.Costs.Purchase);
