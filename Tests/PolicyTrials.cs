@@ -9,7 +9,8 @@ public static partial class PolicyTrials
     static readonly string[] Guests={"match","other","third","fourth"};
     static readonly string[] Types={"A","B","C","D"};
 
-    static void Trial(StreamWriter output,uint seed,int size,string assets, string order,string policy)
+    static void Trial(StreamWriter output,uint seed,int size,string assets, string order,string policy,
+        Func<string,ServicePolicy> select,string[] policies)
     {
         bool Match(string s,string g)=>g=="match" || s=="staff2";
 
@@ -48,7 +49,7 @@ public static partial class PolicyTrials
             ManualFloor Play(string candidate,bool post,ArrivalPlan plan,OpeningConditions morning,StaffingAdvice roster)
             {
                 Current=candidate;
-                var f=plan.Open(roster.Schedule.Shifts.Keys,Start,book.NextSeed,4,roster.Costs.Capacity,Types,Match);
+                var f=plan.Open(roster.Schedule.Shifts.Keys,Start,book.NextSeed,4,roster.Costs.Capacity,Types,Match,select(candidate));
                 f.SetOpening(morning,5);
                 f.SetSchedule(roster.Schedule);
                 if(post) book.Open(f,buy);
@@ -69,10 +70,11 @@ public static partial class PolicyTrials
                 return f;
             }
             if(policy=="Standard")
-                foreach(var other in Policies.Skip(1)) Play(other,false,p,m,advice);
+                foreach(var other in policies.Skip(1)) Play(other,false,p,m,advice);
             CrossCheck(size,policy,day,p,m,advice,Play);
             var actual=Play(policy,true,p,m,advice);
             var d=book.Close(actual);
+            if(d.Policy!=select(policy)) throw new Exception("posted policy");
             if(d.Expenses!=advice.Costs.Total || d.Sales!=actual.Sales || d.Closing<0)
                 throw new Exception("accounting");
         }
@@ -84,14 +86,25 @@ public static partial class PolicyTrials
 
     internal static string Current;
     static string[] Policies={"Standard","NoSwitch","Fast","Price"};
-    public static void Run(string root)
+    public static void Run(string root) => Run(root,Policies,_=>ServicePolicy.Standard);
+
+    public static void VerifyPolicies(string root) =>
+        Run(root,new[]{"Standard","Queue","Price"},name=>name switch
+        {
+            "Standard"=>ServicePolicy.Standard,
+            "Queue"=>ServicePolicy.Turnover,
+            "Price"=>ServicePolicy.UnitPrice,
+            _=>throw new ArgumentException(nameof(name))
+        });
+
+    static void Run(string root,string[] policies,Func<string,ServicePolicy> select)
     {
         using var output=new StreamWriter(Path.Combine(root,"days.csv"));
         output.WriteLine("seed,assets,size,day,kind,ready,policy,mode,n,done,timeout,full,closing,steps,score,regular,sales,cost");
         foreach(string assets in new[]{"Standard","Single","MatchOnly"})
         foreach(uint seed in new uint[]{1,42,99})
         foreach(int size in new[]{2,4,5})
-        foreach(var policy in Policies)
-            Trial(output,seed,size,assets,size==5?"HWSCR":"",policy);
+        foreach(var policy in policies)
+            Trial(output,seed,size,assets,size==5?"HWSCR":"",policy,select,policies);
     }
 }

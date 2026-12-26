@@ -10,7 +10,7 @@ namespace PromptMatrixGame.Rules
         {
             if (!guests.SequenceEqual(roster) || ClosingTime != 20 || storage != null)
                 throw new System.IO.InvalidDataException("来店予定と営業条件が一致しません。");
-            return plan.Open(staff ?? employees, start, seed, SeatCount, capacity, interactionOrder, matches);
+            return plan.Open(staff ?? employees, start, seed, SeatCount, capacity, interactionOrder, matches, Policy);
         }
     }
 
@@ -162,9 +162,10 @@ namespace PromptMatrixGame.Rules
         // The existing floor copies both sequences. No shared mutable queue or RNG.
         public ManualFloor Open(IEnumerable<string> staff,
             Func<string, string, string, uint, NormalPlaySessionV3> start, uint daySeed,
-            int seats, int capacity, string[] interactions, Func<string, string, bool> affinity)
+            int seats, int capacity, string[] interactions, Func<string, string, bool> affinity,
+            ServicePolicy policy = ServicePolicy.Standard)
             => new ManualFloor(staff, Guests, start, daySeed, seats, capacity: capacity,
-                schedule: Times.ToArray(), interactions: interactions, affinity: affinity);
+                schedule: Times.ToArray(), interactions: interactions, affinity: affinity, policy: policy);
 
         internal ArrivalPlan(int day, ArrivalKind kind, IEnumerable<string> roster, Func<string,string> preferred,
             ReturnSelection selection = null)

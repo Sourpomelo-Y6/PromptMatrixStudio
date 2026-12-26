@@ -113,8 +113,11 @@ namespace PromptMatrixGame.Rules
         public ManualFloor(IEnumerable<string> staff, IEnumerable<string> customers,
             Func<string, string, string, uint, NormalPlaySessionV3> start, uint seed,
             int seats = 2, int close = 20, int capacity = 2, int patience = 4, int[] schedule = null,
-            string[] interactions = null, Func<string, string, bool> affinity = null)
+            string[] interactions = null, Func<string, string, bool> affinity = null,
+            ServicePolicy policy = ServicePolicy.Standard)
         {
+            if (!Enum.IsDefined(typeof(ServicePolicy), policy)) throw new ArgumentOutOfRangeException(nameof(policy));
+            Policy = policy;
             interactionOrder = interactions?.ToArray() ?? Array.Empty<string>();
             matches = affinity ?? ((employee, guest) => false);
             employees = new HashSet<string>(staff, StringComparer.Ordinal);

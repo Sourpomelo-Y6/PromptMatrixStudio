@@ -209,6 +209,7 @@ namespace PromptMatrixGame.Rules
         public bool RecoveredBeforeOpening { get; }
         public int Day { get; }
         public int Seats { get; }
+        public ServicePolicy Policy { get; }
         public int OpeningSteps { get; }
         public int FiveBusySteps { get; }
         public uint Seed { get; }
@@ -250,6 +251,7 @@ namespace PromptMatrixGame.Rules
                         costs.Has(Equipment.RestRoom)), StringComparer.Ordinal));
             Day = day;
             Seats = floor.SeatCount;
+            Policy = floor.Policy;
             OpeningSteps = floor.ClosingTime;
             // A seated visit advances once per open step, including interaction switches.
             if (Seats == 5)

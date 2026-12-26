@@ -237,6 +237,9 @@ namespace PromptMatrixGame.Rules
 
         internal void Attach(IFloorStorage store, bool restoreSeats = false)
         {
+            // Legacy journals replay automatic choices without a policy field.
+            if (Policy != ServicePolicy.Standard)
+                throw new InvalidOperationException("この保存形式では標準の接客方針のみ使用できます。");
             if ((Schedule != null && !(store is IScheduledJournal)) || storage != null || Revision != 0)
                 throw new InvalidOperationException();
             var bytes = store.Load();

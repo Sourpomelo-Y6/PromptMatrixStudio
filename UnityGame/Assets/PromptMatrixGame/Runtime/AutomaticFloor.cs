@@ -4,6 +4,7 @@ using System.Linq;
 
 namespace PromptMatrixGame.Rules
 {
+    internal enum ServicePolicy : byte { Standard = 0, Turnover = 1, UnitPrice = 2 }
     internal enum ServiceMode : byte { Manual, SemiAutomatic, Automatic }
 
     internal enum RecommendationReason : byte { None, OnlyAvailable, Affinity, Skill, EmployeeId, RegularPreference }
@@ -35,6 +36,7 @@ namespace PromptMatrixGame.Rules
     {
         private readonly string[] interactionOrder;
         private readonly Func<string, string, bool> matches;
+        public ServicePolicy Policy { get; }
         public ServiceMode Mode { get; private set; }
         public bool Running { get; private set; }
         private Guid? pendingIntervention;
@@ -186,7 +188,8 @@ namespace PromptMatrixGame.Rules
         {
             var play = v.Session;
             var state = play.State;
-            bool adapt = state.LastReaction == "confused" || state.LastReaction == "refuse";
+            bool adapt = Policy == ServicePolicy.Standard &&
+                (state.LastReaction == "confused" || state.LastReaction == "refuse");
             if (adapt && !state.RecoveryOnly)
             {
                 var target = interactionOrder.FirstOrDefault(i => play.CheckSwitch(i) == SwitchBlock.None);
@@ -197,7 +200,12 @@ namespace PromptMatrixGame.Rules
                     return true;
                 }
             }
-            string preferred = adapt || state.RecoveryOnly ? NormalPlayRulesV2.Match : NormalPlayRulesV2.Direct;
+            string preferred = adapt || state.RecoveryOnly || Policy != ServicePolicy.Standard
+                ? NormalPlayRulesV2.Match : NormalPlayRulesV2.Direct;
+            // Assignment has already run. New arrivals are not visible until the next step.
+            if (Policy == ServicePolicy.Turnover && !state.RecoveryOnly && Queue.Any() &&
+                play.CheckAction(NormalPlayRulesV2.Intense) == ActionBlockV2.None)
+                preferred = NormalPlayRulesV2.Intense;
             v.Reservation = new[] { preferred }.Concat(NormalPlayRulesV2.Actions)
                 .Append(NormalPlayRulesV2.Capture).FirstOrDefault(a => play.CheckAction(a) == ActionBlockV2.None);
             if (v.Reservation != null) return true;
