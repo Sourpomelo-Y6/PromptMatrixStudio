@@ -100,10 +100,22 @@ namespace PromptMatrixGame.Rules
         }
     }
 
+    [Flags]
+    internal enum Equipment
+    {
+        None = 0,
+        WaitingArea = 1,
+        Comfort = 2,
+        FifthSeat = 4,
+        RestRoom = 8
+    }
+
     internal readonly struct DailyCosts
     {
         public const long Price = 500;
         public const long Upkeep = 50;
+        public Equipment Purchased { get; }
+        public Equipment Owned { get; }
         public long Purchase { get; }
         public long Maintenance { get; }
         public long Retainers { get; }
@@ -111,13 +123,44 @@ namespace PromptMatrixGame.Rules
         public long Hiring { get; }
         public long Personnel => Retainers + Wages + Hiring;
         public long Total => DailyLedger.BasicCost + Purchase + Maintenance + Personnel;
-        public int Capacity => Maintenance == 0 ? 2 : 3;
+        public int Capacity => (Owned & Equipment.WaitingArea) == 0 ? 2 : 3;
+
+        public static (long Price, long Upkeep) Rate(Equipment item) => item switch
+        {
+            Equipment.WaitingArea => (Price, Upkeep),
+            Equipment.Comfort => (1800L, 20L),
+            Equipment.FifthSeat => (3000L, 20L),
+            Equipment.RestRoom => (800L, 5L),
+            _ => throw new ArgumentOutOfRangeException(nameof(item))
+        };
 
         internal DailyCosts(bool owned, bool buy, WorkSchedule schedule = null, long hiring = 0)
+            : this(owned ? Equipment.WaitingArea : Equipment.None,
+                buy ? Equipment.WaitingArea : Equipment.None, schedule, hiring, 0) { }
+
+        internal DailyCosts(Equipment owned, Equipment buy, WorkSchedule schedule, long hiring, int priorStaff)
         {
-            if (owned && buy) throw new InvalidOperationException("待合は購入済みです。");
-            Purchase = buy ? Price : 0;
-            Maintenance = owned || buy ? Upkeep : 0;
+            const Equipment all = Equipment.WaitingArea | Equipment.Comfort | Equipment.FifthSeat | Equipment.RestRoom;
+            if (((owned | buy) & ~all) != 0) throw new ArgumentOutOfRangeException(nameof(buy));
+            if ((owned & buy) != 0) throw new InvalidOperationException("購入済みの設備です。");
+            if ((buy & Equipment.Comfort) != 0 && (owned & Equipment.WaitingArea) == 0)
+                throw new InvalidOperationException("前日までに待合を拡張してください。");
+            if ((buy & Equipment.FifthSeat) != 0 && priorStaff < 5)
+                throw new InvalidOperationException("前日までに5人以上の在籍が必要です。");
+
+            Purchased = buy;
+            Owned = owned | buy;
+            long purchase = 0, maintenance = 0;
+            for (int bit = 1; bit <= (int)Equipment.RestRoom; bit <<= 1)
+            {
+                var item = (Equipment)bit;
+                if ((Owned & item) == 0) continue;
+                var rate = Rate(item);
+                if ((buy & item) != 0) purchase += rate.Price;
+                maintenance += rate.Upkeep;
+            }
+            Purchase = purchase;
+            Maintenance = maintenance;
             Retainers = schedule == null ? 0 : 30L * schedule.Shifts.Count;
             Wages = schedule == null ? 0 : schedule.Shifts.Values.Sum(s => Pay(s.Kind));
             Hiring = hiring;
@@ -205,6 +248,8 @@ namespace PromptMatrixGame.Rules
 
         private readonly HashSet<string> eligible;
         public long HirePrice { get; }
+        public bool EquipmentEnabled { get; }
+        private bool posting;
         private bool deferred;
         private bool recovered;
         internal bool Deferred => deferred;
@@ -214,10 +259,11 @@ namespace PromptMatrixGame.Rules
 
         // Supply only package employees with playable interactions.
         public DailyLedger(IEnumerable<string> candidates, IEnumerable<string> starters,
-            long hirePrice = DefaultHirePrice) : this(2500)
+            long hirePrice = DefaultHirePrice, bool equipmentEnabled = false) : this(2500)
         {
             if (hirePrice <= 0 || hirePrice > int.MaxValue) throw new ArgumentOutOfRangeException(nameof(hirePrice));
             HirePrice = hirePrice;
+            EquipmentEnabled = equipmentEnabled;
             eligible = new HashSet<string>(candidates, StringComparer.Ordinal);
             var roster = starters.ToDictionary(id => id, id => 1, StringComparer.Ordinal);
             if (eligible.Any(string.IsNullOrWhiteSpace) || roster.Count < 1 || roster.Count > 4 ||
@@ -241,13 +287,19 @@ namespace PromptMatrixGame.Rules
         public uint NextSeed => unchecked(2u + (uint)history.Count);
 
         public DailyCosts CurrentCosts => costs;
-        public bool OwnsWaitingArea => costs.Maintenance != 0;
+        public Equipment Owned => costs.Owned;
+        public bool OwnsWaitingArea => (Owned & Equipment.WaitingArea) != 0;
 
         public DailyCosts Quote(bool buy) => eligible == null ? new DailyCosts(OwnsWaitingArea, buy) :
             throw new InvalidOperationException("勤務表が必要です。");
 
-        public DailyCosts Quote(WorkSchedule schedule, bool buy = false)
+        public DailyCosts Quote(WorkSchedule schedule, bool buy = false) =>
+            Quote(schedule, buy ? Equipment.WaitingArea : Equipment.None);
+
+        public DailyCosts Quote(WorkSchedule schedule, Equipment purchases)
         {
+            if (!EquipmentEnabled && (purchases & ~Equipment.WaitingArea) != 0)
+                throw new InvalidOperationException("この経営では追加設備を購入できません。");
             if (eligible == null || schedule == null || schedule.RequiresRecovery ||
                 (current != null && posted == null) || !eligible.IsSupersetOf(schedule.Shifts.Keys) ||
                 HiredOn.Keys.Any(id => !schedule.Shifts.ContainsKey(id)))
@@ -264,7 +316,7 @@ namespace PromptMatrixGame.Rules
                     throw new InvalidOperationException("朝の疲労が一致しません。");
             }
             long hiring = checked((schedule.Shifts.Count - HiredOn.Count) * HirePrice);
-            return new DailyCosts(OwnsWaitingArea, buy, schedule, hiring);
+            return new DailyCosts(Owned, purchases, schedule, hiring, HiredOn.Count);
         }
 
         // Explicit last resort: one early shift, no investment, at most two consecutive advances.
@@ -276,13 +328,18 @@ namespace PromptMatrixGame.Rules
                 !(history.Count >= 2 && posted.Deferred && history[history.Count - 2].Deferred);
         }
 
-        public void Open(ManualFloor floor, bool buy = false, bool defer = false)
+        public void Open(ManualFloor floor, bool buy = false, bool defer = false) =>
+            Open(floor, buy ? Equipment.WaitingArea : Equipment.None, defer);
+
+        public void Open(ManualFloor floor, Equipment purchases, bool defer = false)
         {
+            if (eligible == null && (purchases & ~Equipment.WaitingArea) != 0)
+                throw new InvalidOperationException("この経営では追加設備を購入できません。");
             if (floor == null || floor.Revision != 0 || floor.DaySeed != NextSeed ||
                 floor.Finished || floor.ReloadRequired || (current != null && posted == null))
                 throw new InvalidOperationException("新しい営業日を開始できません。");
-            var next = eligible == null ? Quote(buy) : Quote(floor.Schedule, buy);
-            bool funded = defer ? eligible != null && !buy && CanDefer(floor.Schedule) : next.Shortfall(Balance) == 0;
+            var next = eligible == null ? Quote(purchases == Equipment.WaitingArea) : Quote(floor.Schedule, purchases);
+            bool funded = defer ? eligible != null && purchases == Equipment.None && CanDefer(floor.Schedule) : next.Shortfall(Balance) == 0;
             if (!funded ||
                 floor.WaitingCapacity != next.Capacity || floor.WaitingPatience != 4)
                 throw new InvalidOperationException("開店資金または待合条件が不正です。");
@@ -305,8 +362,11 @@ namespace PromptMatrixGame.Rules
             if (floor == null || floor != current)
                 throw new InvalidOperationException("対象の営業日が異なります。");
             if (posted != null) return posted;
+            if (posting) throw new InvalidOperationException("精算を保存中です。");
             var result = new DailyResult(floor, NextDay, Balance, costs, HiredOn, deferred, recovered);
-            persist?.Invoke(result);
+            posting = true;
+            try { persist?.Invoke(result); }
+            finally { posting = false; }
             history.Add(result);
             posted = result;
             return result;
