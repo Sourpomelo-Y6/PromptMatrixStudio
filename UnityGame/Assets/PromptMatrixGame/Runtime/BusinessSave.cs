@@ -49,7 +49,34 @@ namespace PromptMatrixGame.Rules
         public int RuleVersion { get; private set; }
         public bool UsesProgression => RuleVersion != 0;
         public OpeningConditions Opening => UsesProgression ? mornings[mornings.Count - 1] : null;
-        private OpeningConditions NextMorning() => new OpeningConditions(new ServiceRecords(History, History.Count));
+        private readonly OpeningConditions.Progress progress = new OpeningConditions.Progress();
+        private OpeningConditions NextMorning() => progress.Next(History);
+
+        // Cache the wire representation of immutable posted days, never the current transaction.
+        private readonly MemoryStream postedDays = new MemoryStream();
+        private int encodedDays;
+        private void WriteHistory(BinaryWriter writer)
+        {
+            if (encodedDays < History.Count)
+            {
+                using var buffer = new BinaryWriter(postedDays, System.Text.Encoding.UTF8, true);
+                while (encodedDays < History.Count)
+                {
+                    long start = postedDays.Position;
+                    try
+                    {
+                        WriteDay(buffer, encodedDays + 1, History[encodedDays].Seats, journals[encodedDays], History[encodedDays]);
+                        encodedDays++;
+                    }
+                    catch
+                    {
+                        postedDays.SetLength(start);
+                        throw;
+                    }
+                }
+            }
+            writer.Write(postedDays.GetBuffer(), 0, (int)postedDays.Length);
+        }
         public Guid Id { get; }
         public long Generation { get; private set; }
         public BusinessPhase Phase { get; private set; }
@@ -411,7 +438,7 @@ namespace PromptMatrixGame.Rules
             WorkSchedule openingSchedule = null, bool defer = false,
             WorkSchedule draft = null, Equipment draftBuy = Equipment.None)
         {
-            using var stream = new MemoryStream();
+            using var stream = new MemoryStream((int)postedDays.Length + 16384);
             using var w = new BinaryWriter(stream);
             int? purchased = (buy & Equipment.WaitingArea) != 0 ? book.NextDay : PurchaseDay;
             var next = UsesProgression && phase == BusinessPhase.Preparing ?
@@ -442,8 +469,7 @@ namespace PromptMatrixGame.Rules
                 }
             }
             else if (purchased.HasValue) w.Write(purchased.Value);
-            for (int i = 0; i < History.Count; i++)
-                WriteDay(w, i + 1, History[i].Seats, journals[i], History[i]);
+            WriteHistory(w);
             if (phase != BusinessPhase.Preparing)
                 WriteDay(w, book.NextDay, seats, bytes, result, openingSchedule, defer, buy);
             next?.Write(w);

@@ -38,6 +38,73 @@ namespace PromptMatrixGame.Rules
         public string Preferred(string guest) => regulars.TryGetValue(guest, out var r) ? r.Employee : null;
         public int? RegularSince(string guest) => regulars.TryGetValue(guest, out var r) ? r.Since : (int?)null;
 
+        private OpeningConditions(int day) { Day = day; }
+
+        // Only posted days are appended. A failed morning save may request the same day again.
+        internal sealed class Progress
+        {
+            private int through;
+            private readonly Dictionary<(string, string), int> proficiency = new Dictionary<(string, string), int>();
+            private readonly Dictionary<string, Attendance> guests = new Dictionary<string, Attendance>();
+            private readonly Dictionary<(string, string), Attendance> pairs = new Dictionary<(string, string), Attendance>();
+
+            private sealed class Attendance
+            {
+                public int Count, Last, Since;
+                public void Visit(int day)
+                {
+                    if (Last == day) return;
+                    Last = day;
+                    if (++Count == RegularAt) Since = day;
+                }
+            }
+
+            internal OpeningConditions Next(IReadOnlyList<DailyResult> history)
+            {
+                while (through < history.Count)
+                {
+                    var day = history[through];
+                    if (day.Day != through + 1) throw new InvalidOperationException();
+                    foreach (var v in day.Visits)
+                    {
+                        if (v.Status != VisitStatus.Completed || !(v.Satisfaction >= ServiceRecords.SatisfactionThreshold)) continue;
+                        if (v.MainInteraction != null)
+                        {
+                            var skill = (v.Employee, v.MainInteraction);
+                            proficiency.TryGetValue(skill, out int count);
+                            proficiency[skill] = count + 1;
+                        }
+                        if (!guests.TryGetValue(v.Guest, out var guest)) guests[v.Guest] = guest = new Attendance();
+                        var key = (v.Employee, v.Guest);
+                        if (!pairs.TryGetValue(key, out var pair)) pairs[key] = pair = new Attendance();
+                        guest.Visit(day.Day);
+                        pair.Visit(day.Day);
+                    }
+                    through++;
+                }
+
+                var next = new OpeningConditions(through + 1);
+                foreach (var skill in proficiency)
+                    if (skill.Value >= SkilledAt) next.skills.Add(skill.Key);
+                foreach (var entry in pairs)
+                {
+                    var (employee, guest) = entry.Key;
+                    int since = guests[guest].Since;
+                    if (since == 0) continue;
+                    if (next.regulars.TryGetValue(guest, out var current))
+                    {
+                        var best = pairs[(current.Employee, guest)];
+                        var candidate = entry.Value;
+                        if (candidate.Count < best.Count || candidate.Count == best.Count &&
+                            (candidate.Last < best.Last || candidate.Last == best.Last &&
+                            string.CompareOrdinal(employee, current.Employee) >= 0)) continue;
+                    }
+                    next.regulars[guest] = (since, employee);
+                }
+                return next;
+            }
+        }
+
         internal OpeningConditions(ServiceRecords records)
         {
             Day = records.ThroughDay + 1;

@@ -314,24 +314,59 @@ namespace PromptMatrixGame.Rules
             {
                 using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
                 if (f.Length > limit) throw new InvalidDataException("店舗保存のサイズ上限を超えています。");
-                using var buffer = new MemoryStream();
-                f.CopyTo(buffer);
-                return buffer.ToArray();
+                var bytes = new byte[(int)f.Length];
+                for (int offset = 0; offset < bytes.Length;)
+                {
+                    int count = f.Read(bytes, offset, bytes.Length - offset);
+                    if (count == 0) throw new EndOfStreamException();
+                    offset += count;
+                }
+                return bytes;
             }
             catch (FileNotFoundException) { return null; }
         }
 
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+        // Windows SDK bcrypt.h: BCRYPT_SHA256_ALG_HANDLE, available from Windows 10.
+        [System.Runtime.InteropServices.DllImport("bcrypt.dll", ExactSpelling = true)]
+        private static extern int BCryptHash(IntPtr algorithm, IntPtr secret, int secretLength,
+            byte[] input, int length, [System.Runtime.InteropServices.Out] byte[] output, int outputLength);
+#endif
+
+        private static byte[] Digest(byte[] bytes, int length)
+        {
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+            // Mono's managed SHA256 dominates large saves. Keep the same digest on all runtimes.
+            if (length >= 65536)
+            {
+                try
+                {
+                    var digest = new byte[32];
+                    if (BCryptHash(new IntPtr(0x41), IntPtr.Zero, 0, bytes, length, digest, digest.Length) == 0)
+                        return digest;
+                }
+                catch (EntryPointNotFoundException) { }
+                catch (DllNotFoundException) { }
+            }
+#endif
+            using var hash = SHA256.Create();
+            return hash.ComputeHash(bytes, 0, length);
+        }
+
         private static byte[] Pack(byte[] payload)
         {
-            using var hash = SHA256.Create();
-            return payload.Concat(hash.ComputeHash(payload)).ToArray();
+            var packed = new byte[checked(payload.Length + 32)];
+            Buffer.BlockCopy(payload, 0, packed, 0, payload.Length);
+            Digest(payload, payload.Length).CopyTo(packed, payload.Length);
+            return packed;
         }
 
         private static byte[] Unpack(byte[] file)
         {
             if (file == null || file.Length <= 32) return null;
-            var data = file.Take(file.Length - 32).ToArray();
-            return Pack(data).SequenceEqual(file) ? data : null;
+            int length = file.Length - 32;
+            if (!file.AsSpan(length).SequenceEqual(Digest(file, length))) return null;
+            return file.AsSpan(0, length).ToArray();
         }
 
         public byte[] Load()
@@ -343,7 +378,7 @@ namespace PromptMatrixGame.Rules
             if (expected == null && expectedMirror == null && gate.Length == 0) return null;
             var payload = Unpack(expected);
             if (payload != null && (expectedStamp.Length != 32 ||
-                expectedStamp.SequenceEqual(expected.Skip(expected.Length - 32))))
+                expected.AsSpan(expected.Length - 32).SequenceEqual(expectedStamp)))
             {
                 if (!Same(expected, expectedMirror)) Notice = "復旧用コピーが本体と異なります。次回保存時に更新します。";
                 return payload;
@@ -351,7 +386,7 @@ namespace PromptMatrixGame.Rules
             // A crash or failed backup after a payment must never revive an older unpaid bill.
             if (gate.Length != 32 || expectedMirror == null || expectedMirror.Length < 32)
                 throw new InvalidDataException("本体が不正で、復旧用コピーの世代を確認できません。");
-            if (!expectedStamp.SequenceEqual(expectedMirror.Skip(expectedMirror.Length - 32)))
+            if (!expectedMirror.AsSpan(expectedMirror.Length - 32).SequenceEqual(expectedStamp))
                 throw new InvalidDataException("復旧用コピーが最終確定世代と一致しません。");
             payload = Unpack(expectedMirror);
             if (payload == null) throw new InvalidDataException("店舗保存と復旧用コピーの双方を読み込めません。");
@@ -363,6 +398,27 @@ namespace PromptMatrixGame.Rules
         private static bool Same(byte[] a, byte[] b) =>
             a == b || (a != null && b != null && a.AsSpan().SequenceEqual(b));
 
+        // Reuse a bounded buffer for verification instead of allocating a full file on every pass.
+        private byte[] comparison;
+        private bool MatchesFile(string path, byte[] bytes)
+        {
+            try
+            {
+                using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                if (f.Length > limit) throw new InvalidDataException("店舗保存のサイズ上限を超えています。");
+                if (bytes == null || f.Length != bytes.Length) return false;
+                comparison ??= new byte[65536];
+                for (int offset = 0; offset < bytes.Length;)
+                {
+                    int count = f.Read(comparison, 0, Math.Min(comparison.Length, bytes.Length - offset));
+                    if (count == 0 || !bytes.AsSpan(offset, count).SequenceEqual(comparison.AsSpan(0, count))) return false;
+                    offset += count;
+                }
+                return true;
+            }
+            catch (FileNotFoundException) { return bytes == null; }
+        }
+
         private void Replace(string path, byte[] before, byte[] bytes)
         {
             var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -373,7 +429,7 @@ namespace PromptMatrixGame.Rules
                     f.Write(bytes, 0, bytes.Length);
                     f.Flush(true);
                 }
-                if (!Same(Read(temp), bytes)) throw new IOException("一時保存を確認できません。");
+                if (!MatchesFile(temp, bytes)) throw new IOException("一時保存を確認できません。");
                 for (int attempt = 0; ; attempt++)
                 {
                     try
@@ -385,7 +441,7 @@ namespace PromptMatrixGame.Rules
                     catch (IOException e) when (attempt < 3 &&
                         ((e.HResult & 65535) == 32 || (e.HResult & 65535) == 1175))
                     {
-                        if (!Same(Read(path), before) || !Same(Read(temp), bytes)) throw;
+                        if (!MatchesFile(path, before) || !MatchesFile(temp, bytes)) throw;
                         Thread.Sleep(20 << attempt);
                     }
                 }
@@ -424,7 +480,7 @@ namespace PromptMatrixGame.Rules
             if (bytes.Length > limit) throw new InvalidDataException("店舗保存のサイズ上限を超えています。");
             using var gate = Lock();
             var priorStamp = ReadStamp(gate);
-            if (!Same(priorStamp, expectedStamp) || !Same(Read(PathName), expected) || !Same(Read(Mirror), expectedMirror))
+            if (!Same(priorStamp, expectedStamp) || !MatchesFile(PathName, expected) || !MatchesFile(Mirror, expectedMirror))
             {
                 Uncertain = true;
                 throw new IOException("店舗保存が変更されました。再読込してください。");
@@ -445,13 +501,13 @@ namespace PromptMatrixGame.Rules
                 }
                 if (!Same(actual, bytes)) throw;
             }
-            if (!Same(Read(PathName), bytes)) throw new IOException("店舗保存の確定を確認できません。");
+            if (!MatchesFile(PathName, bytes)) throw new IOException("店舗保存の確定を確認できません。");
             expected = bytes;
             Uncertain = false;
             Notice = null;
             try
             {
-                Stamp(gate, bytes.Skip(bytes.Length - 32).ToArray());
+                Stamp(gate, bytes.AsSpan(bytes.Length - 32).ToArray());
                 Replace(Mirror, expectedMirror, bytes);
                 expectedMirror = Read(Mirror);
                 if (!Same(expectedMirror, bytes)) throw new IOException("復旧用コピーの照合に失敗しました。");
