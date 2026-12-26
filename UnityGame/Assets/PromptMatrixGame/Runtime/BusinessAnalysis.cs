@@ -261,6 +261,8 @@ namespace PromptMatrixGame.Rules
         public EquipmentPeriod Activity { get; }
         private readonly Lazy<IReadOnlyDictionary<ServicePolicy, PolicySummary>> policies;
         public IReadOnlyDictionary<ServicePolicy, PolicySummary> Policies => policies.Value;
+        private readonly Lazy<TrainingPeriod> training;
+        public TrainingPeriod Training => training.Value;
         public long EquipmentCost => Purchases + Maintenance;
         public long BasicCosts => DailyLedger.BasicCost * Days.Count;
         public long Purchases { get; }
@@ -317,6 +319,7 @@ namespace PromptMatrixGame.Rules
             }
             Days = days.AsReadOnly();
             Activity = new EquipmentPeriod(days);
+            training = new Lazy<TrainingPeriod>(() => new TrainingPeriod(history, Days));
             // Other tabs need no lifetime scan. Keep the posted cutoff fixed as the ledger grows.
             policies = new Lazy<IReadOnlyDictionary<ServicePolicy, PolicySummary>>(
                 () => PolicySummary.Build(history, plans, Days, end));
@@ -370,6 +373,116 @@ namespace PromptMatrixGame.Rules
             OffShiftRequests = Employees.Values.Sum(e => e.OffShiftRequests);
             Guests = new ReadOnlyDictionary<string, GuestSummary>(visits.GroupBy(v => v.Receipt.Guest,
                 StringComparer.Ordinal).ToDictionary(g => g.Key, g => new GuestSummary(g), StringComparer.Ordinal));
+        }
+    }
+
+    // One row per employee and posted day, including days off. Never use a live draft.
+    internal sealed class TrainingRecord
+    {
+        public int Day { get; }
+        public StaffGrowth After { get; }
+        public string Employee => After.Employee;
+        public TrainingPolicy Policy => After.Policy;
+        public EmployeeShift Shift { get; }
+        public int NextFatigue { get; }
+        public int FatigueRelief { get; }
+        public int Assigned { get; }
+        public int Completed { get; }
+        public int Experience { get; }
+        public int ServiceGain { get; }
+        public int SpeedGain { get; }
+        public int StaminaGain { get; }
+
+        internal TrainingRecord(DailyResult day, StaffGrowth before, StaffGrowth after,
+            IEnumerable<DailyVisit> visits)
+        {
+            Day = day.Day;
+            After = after;
+            Shift = day.Schedule.Shifts[Employee];
+            NextFatigue = day.NextFatigue[Employee];
+            int extension = 0;
+            foreach (var visit in visits)
+            {
+                Assigned++;
+                if (visit.Status == VisitStatus.Completed) Completed++;
+                extension += visit.ExtensionSteps;
+            }
+            Experience = StaffGrowth.Experience(Shift.Kind, Assigned, Completed);
+            FatigueRelief = Shift.NextFatigue(Completed, extension, day.Costs.Has(Equipment.RestRoom)) - NextFatigue;
+            ServiceGain = after.Service.Level - (before?.Service.Level ?? StaffAbility.Initial);
+            SpeedGain = after.Speed.Level - (before?.Speed.Level ?? StaffAbility.Initial);
+            StaminaGain = after.Stamina.Level - (before?.Stamina.Level ?? StaffAbility.Initial);
+        }
+    }
+
+    internal sealed class TrainingSummary
+    {
+        public IReadOnlyList<TrainingRecord> Records { get; }
+        public int WorkDays { get; }
+        public int DaysOff => Records.Count - WorkDays;
+        public int Assigned { get; }
+        public int Completed { get; }
+        public int Experience { get; }
+        public int ServiceGain { get; }
+        public int SpeedGain { get; }
+        public int StaminaGain { get; }
+        public int NeedsRest { get; }
+        public int FatigueRelief { get; }
+        public double? AverageNextFatigue { get; }
+        public double? ExperiencePerWorkDay => PeriodSummary.Ratio(Experience, WorkDays);
+        public double? CompletedPerWorkDay => PeriodSummary.Ratio(Completed, WorkDays);
+
+        internal TrainingSummary(IEnumerable<TrainingRecord> source)
+        {
+            Records = source.ToList().AsReadOnly();
+            int fatigue = 0;
+            foreach (var row in Records)
+            {
+                if (row.Shift.Kind != ShiftKind.Off) WorkDays++;
+                Assigned += row.Assigned;
+                Completed += row.Completed;
+                Experience += row.Experience;
+                ServiceGain += row.ServiceGain;
+                SpeedGain += row.SpeedGain;
+                StaminaGain += row.StaminaGain;
+                fatigue += row.NextFatigue;
+                FatigueRelief += row.FatigueRelief;
+                if (row.NextFatigue == EmployeeShift.Limit) NeedsRest++;
+            }
+            AverageNextFatigue = PeriodSummary.Ratio(fatigue, Records.Count);
+        }
+    }
+
+    internal sealed class TrainingPeriod
+    {
+        public TrainingSummary Total { get; }
+        public IReadOnlyDictionary<string, TrainingSummary> Employees { get; }
+        public IReadOnlyDictionary<TrainingPolicy, TrainingSummary> Policies { get; }
+
+        internal TrainingPeriod(IReadOnlyList<DailyResult> history, IReadOnlyList<DailyResult> days)
+        {
+            var rows = new List<TrainingRecord>();
+            foreach (var day in days)
+            {
+                if (day.NextTraining == null) continue;
+                // Use yesterday even if it was outside the window or excluded by the filter.
+                var prior = day.Day > 1 ? history[day.Day - 2].NextTraining : null;
+                var assigned = day.Visits.ToLookup(v => v.Employee, StringComparer.Ordinal);
+                foreach (var pair in day.NextTraining)
+                {
+                    StaffGrowth before = null;
+                    prior?.TryGetValue(pair.Key, out before);
+                    rows.Add(new TrainingRecord(day, before, pair.Value, assigned[pair.Key]));
+                }
+            }
+            Total = new TrainingSummary(rows);
+            Employees = new ReadOnlyDictionary<string, TrainingSummary>(
+                rows.GroupBy(r => r.Employee, StringComparer.Ordinal)
+                    .ToDictionary(g => g.Key, g => new TrainingSummary(g), StringComparer.Ordinal));
+            var byPolicy = rows.ToLookup(r => r.Policy);
+            Policies = new ReadOnlyDictionary<TrainingPolicy, TrainingSummary>(
+                Enum.GetValues(typeof(TrainingPolicy)).Cast<TrainingPolicy>()
+                    .ToDictionary(p => p, p => new TrainingSummary(byPolicy[p])));
         }
     }
 
