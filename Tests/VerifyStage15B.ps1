@@ -1,9 +1,11 @@
 #requires -Version 7.0
+param([switch]$Stage15C)
 
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot -Parent
 $runtime="$repo/UnityGame/Assets/PromptMatrixGame/Runtime"
-$run=New-Item -ItemType Directory "$repo/TestResults/15B-$([guid]::NewGuid().ToString('N'))"
+$stage=if($Stage15C){"15C"}else{"15B"}
+$run=New-Item -ItemType Directory "$repo/TestResults/$stage-$([guid]::NewGuid().ToString('N'))"
 Write-Host $run.FullName
 # Only instrument the temporary Debug sources.
 $finance=Get-Content "$runtime/DailyFinance.cs" -Raw
@@ -33,4 +35,4 @@ Add-Type -CompilerOptions '/define:DEBUG' -Path "$repo/PromptMatrixStudio/Common
     "$runtime/WorkSchedule.cs","$run/ManualFloor.cs","$runtime/AutomaticFloor.cs","$runtime/FloorStorage.cs",
     "$run/DailyFinance.cs","$runtime/ServiceRecords.cs","$runtime/OpeningConditions.cs",
     "$runtime/ArrivalPlan.cs","$runtime/BusinessSave.cs","$runtime/BusinessAnalysis.cs","$runtime/StaffingAdvice.cs","$PSScriptRoot/GrowthTrials.cs"
-[GrowthTrials]::Run($run.FullName)
+[GrowthTrials]::Run($run.FullName,$Stage15C.IsPresent)

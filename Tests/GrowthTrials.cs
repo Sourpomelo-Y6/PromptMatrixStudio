@@ -77,15 +77,16 @@ public static class GrowthTrials
                 int xp=shift==ShiftKind.Off ? 0 : (shift==ShiftKind.FullDay?8:5)+visits.Length+2*done;
                 Grow(i,xp);
                 if(day==7 || day==30 || day==100 || day==365)
-                    people.WriteLine($"{seed},{selected},{policy},{day},{i},{level[i,0]},{level[i,1]},{level[i,2]},{worked[i]},{capped[i]}");
+                    people.WriteLine($"{seed},{selected},{policy}{(design?size.ToString():"")},{day},{i},{level[i,0]},{level[i,1]},{level[i,2]},{worked[i]},{capped[i]}");
             }
-            output.WriteLine($"{seed},{selected},{policy},{day},{floor.Completed},{floor.Sales-result.Expenses},{result.Visits.Sum(v=>v.Satisfaction??0)},{result.NextFatigue.Values.Sum()},{result.NextFatigue.Count},{floor.Visits.Where(v=>v.Status==VisitStatus.Completed).Sum(v=>v.OpenSeatSteps)},{boosts}");
+            output.WriteLine($"{seed},{selected},{policy}{(design?size.ToString():"")},{day},{floor.Completed},{floor.Sales-result.Expenses},{result.Visits.Sum(v=>v.Satisfaction??0)},{result.NextFatigue.Values.Sum()},{result.NextFatigue.Count},{floor.Visits.Where(v=>v.Status==VisitStatus.Completed).Sum(v=>v.OpenSeatSteps)},{boosts}");
             boosts=0;
         }
         if(index!=order.Length || book.Balance!=2500+book.TotalNet) throw new Exception("year");
     }
 
     static string mode;
+    static bool design;
     static int[,] level;
     static int[] worked,capped,credit;
     static int[,] points;
@@ -138,14 +139,16 @@ public static class GrowthTrials
     {
         int i=Array.IndexOf(Staff,id);
         credit[i]+=Gain(id,1);
-        if(credit[i]<(mode=="HalfSpeed"?800:400)) return false;
-        credit[i]-=mode=="HalfSpeed"?800:400;
+        int threshold=design || mode=="HalfSpeed" ? 800 : 400;
+        if(credit[i]<threshold) return false;
+        credit[i]-=threshold;
         boosts++;
         return true;
     }
 
-    public static void Run(string root)
+    public static void Run(string root,bool stage15C=false)
     {
+        design=stage15C;
         using var output=new StreamWriter(Path.Combine(root,"days.csv"));
         using var staff=new StreamWriter(Path.Combine(root,"staff.csv"));
         people=staff;
@@ -153,7 +156,8 @@ public static class GrowthTrials
         staff.WriteLine("seed,policy,mode,day,id,q,s,t,worked,capped");
         foreach(uint seed in new uint[]{1,42,99})
         foreach(ServicePolicy policy in Enum.GetValues(typeof(ServicePolicy)))
-        foreach(string scenario in new[]{"None","Even","Talent","Quality","Speed","Stamina","OnlyQ","OnlyS","OnlyT","Linear","Unlimited","HalfSpeed","Cap12"})
-            Trial(output,seed,5,"Standard","HWSCR",scenario,policy);
+        foreach(string scenario in design ? new[]{"None","Talent","Quality","Speed","Stamina"} : new[]{"None","Even","Talent","Quality","Speed","Stamina","OnlyQ","OnlyS","OnlyT","Linear","Unlimited","HalfSpeed","Cap12"})
+            foreach(int size in design ? new[]{2,5} : new[]{5})
+            Trial(output,seed,size,"Standard",size==5?"HWSCR":"",scenario,policy);
     }
 }
