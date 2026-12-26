@@ -21,6 +21,10 @@ namespace PromptMatrixGame.Rules
 
         // A preview never writes a draft, hires an employee or commits a purchase.
         public StaffingAdvice Suggest(StaffingPolicy policy, int seats, bool buy = false,
+            IEnumerable<string> hires = null) =>
+            Suggest(policy, seats, buy ? Equipment.WaitingArea : Equipment.None, hires);
+
+        public StaffingAdvice Suggest(StaffingPolicy policy, int seats, Equipment buy,
             IEnumerable<string> hires = null)
         {
             Require(UsesStaffing && Phase == BusinessPhase.Preparing);
