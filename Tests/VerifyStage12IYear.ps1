@@ -6,7 +6,7 @@ $run=New-Item -ItemType Directory "$repo/TestResults/12I-year-$([guid]::NewGuid(
 Write-Host $run.FullName
 Add-Type -CompilerOptions '/define:DEBUG,STAGE12I_DAILY' -Path "$repo/PromptMatrixStudio/Common/StudioStorage.cs",
     "$runtime/NormalPlaySession.cs","$runtime/NormalPlaySessionV2.cs","$runtime/NormalPlaySessionV3.cs",
-    "$runtime/WorkSchedule.cs","$runtime/ManualFloor.cs","$runtime/AutomaticFloor.cs","$runtime/FloorStorage.cs",
+    "$runtime/WorkSchedule.cs","$runtime/StaffGrowth.cs","$runtime/ManualFloor.cs","$runtime/AutomaticFloor.cs","$runtime/FloorStorage.cs",
     "$runtime/DailyFinance.cs","$runtime/ServiceRecords.cs","$runtime/OpeningConditions.cs",
     "$runtime/ArrivalPlan.cs","$runtime/BusinessSave.cs","$runtime/BusinessAnalysis.cs","$runtime/BusinessLongRun.cs","$runtime/StaffingAdvice.cs","$runtime/StaffingYear.cs"
 [PromptMatrixGame.Rules.StaffingYearChecks]::Run($run.FullName)

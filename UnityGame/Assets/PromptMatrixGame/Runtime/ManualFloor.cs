@@ -90,6 +90,18 @@ namespace PromptMatrixGame.Rules
         public int Completed => visits.Count(v => v.Status == VisitStatus.Completed);
         public WorkSchedule Schedule { get; private set; }
 
+        private Dictionary<string, StaffGrowth> training;
+        internal StaffGrowth TrainingOf(string employee) => training?[employee];
+        internal bool UsesTraining => training != null;
+        internal int ExtraActions { get; private set; }
+
+        internal void SetTraining(Dictionary<string, StaffGrowth> opening)
+        {
+            if (storage != null || Revision != 0 || UsesTraining || Schedule == null ||
+                !employees.SetEquals(opening.Keys)) throw new InvalidOperationException();
+            training = new Dictionary<string, StaffGrowth>(opening, StringComparer.Ordinal);
+        }
+
         internal void SetSchedule(WorkSchedule schedule)
         {
             if (schedule == null) throw new ArgumentNullException(nameof(schedule));
@@ -243,6 +255,22 @@ namespace PromptMatrixGame.Rules
         }
 
         // Only invoked on a detached floor. Failed assignments, draws and payments are discarded together.
+        private bool ExecuteChoice(FloorVisit visit)
+        {
+            var play = visit.Session;
+            bool ok = visit.Switching
+                ? play.TryChoose(play.Cursor) && play.TrySwitch(play.Cursor, visit.Reservation)
+                : play.TryPlay(play.Cursor, visit.Reservation) == ActionBlockV2.None;
+            if (!ok)
+            {
+                Error = $"席{visit.Seat}：{play.AssetError ?? "予約を実行できません。"}";
+                return false;
+            }
+            visit.Reservation = null;
+            visit.Switching = false;
+            return true;
+        }
+
         private bool Step()
         {
             try
@@ -263,22 +291,24 @@ namespace PromptMatrixGame.Rules
                 foreach (var v in Occupied.ToArray())
                 {
                     var play = v.Session;
-                    bool ok = v.Switching
-                        ? play.TryChoose(play.Cursor) && play.TrySwitch(play.Cursor, v.Reservation)
-                        : play.TryPlay(play.Cursor, v.Reservation) == ActionBlockV2.None;
-                    if (!ok)
-                    {
-                        Error = $"席{v.Seat}：{play.AssetError ?? "予約を実行できません。"}";
-                        return false;
-                    }
+                    if (!ExecuteChoice(v)) return false;
                     if (!Closed) v.OpenSeatSteps++;
                     if (Schedule != null && Time >= EmployeeShift.Changeover &&
                         Schedule.Shifts[v.Employee].Kind == ShiftKind.Early)
                         v.ExtensionSteps++;
-                    v.Reservation = null;
-                    v.Switching = false;
                     if (Manual(v)) continue;
                     if (!play.TryRead(play.Cursor)) throw new InvalidOperationException();
+                    if (UsesTraining && play.Phase == PlayPhaseV3.Ready)
+                    {
+                        training[v.Employee] = training[v.Employee].AccumulateSpeed(out bool extra);
+                        if (extra)
+                        {
+                            // A second action consumes no additional seat or overtime step.
+                            if (!ChooseAutomatic(v) || !ExecuteChoice(v)) return false;
+                            if (!play.TryRead(play.Cursor)) throw new InvalidOperationException();
+                            ExtraActions++;
+                        }
+                    }
                     if (play.Phase == PlayPhaseV3.Finished) MarkPaid(v);
                 }
                 if (!Closed)

@@ -32,7 +32,7 @@ if (play.Phase == PlayPhaseV3.Ready && GrowthTrials.Fast(v.Employee))
 Set-Content "$run/ManualFloor.cs" $floor.Replace($marker,$extra)
 Add-Type -CompilerOptions '/define:DEBUG' -Path "$repo/PromptMatrixStudio/Common/StudioStorage.cs",
     "$runtime/NormalPlaySession.cs","$runtime/NormalPlaySessionV2.cs","$runtime/NormalPlaySessionV3.cs",
-    "$runtime/WorkSchedule.cs","$run/ManualFloor.cs","$runtime/AutomaticFloor.cs","$runtime/FloorStorage.cs",
+    "$runtime/WorkSchedule.cs","$runtime/StaffGrowth.cs","$run/ManualFloor.cs","$runtime/AutomaticFloor.cs","$runtime/FloorStorage.cs",
     "$run/DailyFinance.cs","$runtime/ServiceRecords.cs","$runtime/OpeningConditions.cs",
     "$runtime/ArrivalPlan.cs","$runtime/BusinessSave.cs","$runtime/BusinessAnalysis.cs","$runtime/StaffingAdvice.cs","$PSScriptRoot/GrowthTrials.cs"
 [GrowthTrials]::Run($run.FullName,$Stage15C.IsPresent)

@@ -68,7 +68,7 @@ namespace PromptMatrixGame.Rules
         public IReadOnlyList<(string Id, int Count)> Actions { get; } = Array.Empty<(string, int)>();
         public string MainInteraction { get; }
 
-        internal DailyVisit(FloorVisit visit, WorkSchedule schedule = null)
+        internal DailyVisit(FloorVisit visit, WorkSchedule schedule = null, StaffGrowth growth = null)
         {
             Id = visit.Id;
             Guest = visit.Guest;
@@ -106,6 +106,7 @@ namespace PromptMatrixGame.Rules
                         RawSatisfaction = visit.Score.Total;
                         Satisfaction = schedule == null ? RawSatisfaction.Value :
                             schedule.Shifts[Employee].AdjustSatisfaction(RawSatisfaction.Value);
+                        if (growth != null) Satisfaction = growth.AdjustSatisfaction(Satisfaction.Value);
                         Actions = visit.History.Where(e => e.Kind == EntryKindV3.Action)
                             .GroupBy(e => e.From, StringComparer.Ordinal)
                             .Select(g => (g.Key, g.Count())).ToList().AsReadOnly();
@@ -228,6 +229,9 @@ namespace PromptMatrixGame.Rules
         public IReadOnlyDictionary<string, int> NextFatigue { get; }
         public int Count(VisitStatus status) => Visits.Count(v => v.Status == status);
 
+        public IReadOnlyDictionary<string, StaffGrowth> NextTraining { get; }
+        public int ExtraActions { get; }
+
         internal DailyResult(ManualFloor floor, int day, long opening, DailyCosts costs,
             IReadOnlyDictionary<string, int> hiredOn = null, bool deferred = false, bool recovered = false)
         {
@@ -240,7 +244,7 @@ namespace PromptMatrixGame.Rules
             {
                 if (visit.Id == Guid.Empty || !ids.Add(visit.Id))
                     throw new InvalidOperationException("来店IDが空または重複しています。");
-                entries.Add(new DailyVisit(visit, floor.Schedule));
+                entries.Add(new DailyVisit(visit, floor.Schedule, visit.Employee == null ? null : floor.TrainingOf(visit.Employee)));
             }
 
             HiredOn = hiredOn;
@@ -253,6 +257,23 @@ namespace PromptMatrixGame.Rules
                         entries.Count(v => v.Employee == p.Key && v.Status == VisitStatus.Completed),
                         entries.Where(v => v.Employee == p.Key).Sum(v => v.ExtensionSteps),
                         costs.Has(Equipment.RestRoom)), StringComparer.Ordinal));
+            if (floor.UsesTraining)
+            {
+                var fatigue = new Dictionary<string, int>(StringComparer.Ordinal);
+                var growth = new Dictionary<string, StaffGrowth>(StringComparer.Ordinal);
+                foreach (var pair in Schedule.Shifts)
+                {
+                    string id = pair.Key;
+                    var state = floor.TrainingOf(id);
+                    fatigue.Add(id, state.AdjustFatigue(pair.Value, NextFatigue[id]));
+                    growth.Add(id, state.Settle(day, pair.Value.Kind,
+                        entries.Count(v => v.Employee == id),
+                        entries.Count(v => v.Employee == id && v.Status == VisitStatus.Completed)));
+                }
+                NextFatigue = new System.Collections.ObjectModel.ReadOnlyDictionary<string, int>(fatigue);
+                NextTraining = new System.Collections.ObjectModel.ReadOnlyDictionary<string, StaffGrowth>(growth);
+                ExtraActions = floor.ExtraActions;
+            }
             Day = day;
             Seats = floor.SeatCount;
             Policy = floor.Policy;
@@ -297,13 +318,29 @@ namespace PromptMatrixGame.Rules
         public IEnumerable<string> Candidates => eligible == null ? Enumerable.Empty<string>() :
             eligible.Where(id => !HiredOn.ContainsKey(id)).OrderBy(id => id, StringComparer.Ordinal);
 
+        private readonly IReadOnlyDictionary<string, StaffGrowth> initialTraining;
+        public bool UsesTraining => initialTraining != null;
+        public StaffGrowth TrainingOf(string id)
+        {
+            if (!UsesTraining) throw new InvalidOperationException();
+            if (current != null && posted == null && HiredOn.ContainsKey(id)) return current.TrainingOf(id);
+            return posted != null && posted.NextTraining.TryGetValue(id, out var state) ? state : initialTraining[id];
+        }
+
         // Supply only package employees with playable interactions.
         public DailyLedger(IEnumerable<string> candidates, IEnumerable<string> starters,
-            long hirePrice = DefaultHirePrice, bool equipmentEnabled = false) : this(2500)
+            long hirePrice = DefaultHirePrice, bool equipmentEnabled = false,
+            bool trainingEnabled = false, IReadOnlyDictionary<string, StaffTalent> talents = null) : this(2500)
         {
             if (hirePrice <= 0 || hirePrice > int.MaxValue) throw new ArgumentOutOfRangeException(nameof(hirePrice));
             HirePrice = hirePrice;
             EquipmentEnabled = equipmentEnabled;
+            if (trainingEnabled)
+            {
+                initialTraining = StaffGrowth.Candidates(candidates, talents);
+                candidates = initialTraining.Keys;
+            }
+            else if (talents != null) throw new ArgumentException(nameof(talents));
             eligible = new HashSet<string>(candidates, StringComparer.Ordinal);
             var roster = starters.ToDictionary(id => id, id => 1, StringComparer.Ordinal);
             if (eligible.Any(string.IsNullOrWhiteSpace) || roster.Count < 1 || roster.Count > 4 ||
@@ -373,7 +410,8 @@ namespace PromptMatrixGame.Rules
         public void Open(ManualFloor floor, bool buy = false, bool defer = false) =>
             Open(floor, buy ? Equipment.WaitingArea : Equipment.None, defer);
 
-        public void Open(ManualFloor floor, Equipment purchases, bool defer = false)
+        public void Open(ManualFloor floor, Equipment purchases, bool defer = false,
+            IReadOnlyDictionary<string, TrainingPolicy> policies = null)
         {
             if (eligible == null && (purchases & ~Equipment.WaitingArea) != 0)
                 throw new InvalidOperationException("この経営では追加設備を購入できません。");
@@ -385,6 +423,18 @@ namespace PromptMatrixGame.Rules
             if (!funded || floor.EquipmentApplied ||
                 floor.WaitingCapacity != next.Capacity || floor.WaitingPatience != 4)
                 throw new InvalidOperationException("開店資金または待合条件が不正です。");
+            if (floor.UsesTraining || (!UsesTraining && policies != null)) throw new InvalidOperationException();
+            if (UsesTraining)
+            {
+                var opening = floor.Schedule.Shifts.Keys.ToDictionary(id => id, TrainingOf, StringComparer.Ordinal);
+                if (policies != null)
+                    foreach (var pair in policies)
+                    {
+                        if (!opening.TryGetValue(pair.Key, out var state)) throw new ArgumentException(nameof(policies));
+                        opening[pair.Key] = state.WithPolicy(pair.Value);
+                    }
+                floor.SetTraining(opening);
+            }
             if (eligible != null)
             {
                 var roster = floor.Schedule.Shifts.Keys.ToDictionary(id => id,

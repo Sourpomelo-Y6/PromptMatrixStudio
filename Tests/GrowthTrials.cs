@@ -24,7 +24,9 @@ public static class GrowthTrials
         NormalPlaySessionV3 Start(string s,string g,string i,uint n)=>new NormalPlaySessionV3(
             Types,i,Match(s,g),n,Available,(a,b,c,d)=>new NormalPlayAsset(a+b+c+d,"mock.png","台詞","描写"));
         Reset(policy);
-        var book=new DailyLedger(Staff.Take(size),Staff.Take(Math.Min(size,4)),equipmentEnabled:true);
+        var book=new DailyLedger(Staff.Take(size),Staff.Take(Math.Min(size,4)),equipmentEnabled:true,
+            trainingEnabled:integrated && policy!="None",
+            talents:rotate ? Staff.Take(size).ToDictionary(id=>id,id=>(StaffTalent)((Array.IndexOf(Staff,id)+2)%4)) : null);
         var block=new ArrivalBlock(seed);
         int index=0;
         for(int day=1;day<=365;day++)
@@ -53,7 +55,20 @@ public static class GrowthTrials
                 var f=plan.Open(roster.Schedule.Shifts.Keys,Start,book.NextSeed,4,roster.Costs.Capacity,Types,Match,selected);
                 f.SetOpening(morning,5);
                 f.SetSchedule(roster.Schedule);
-                book.Open(f,buy);
+                if(book.UsesTraining)
+                {
+                    var focus = policy switch {
+                        "Talent"=>TrainingPolicy.Balanced, "Quality"=>TrainingPolicy.Service,
+                        "Speed"=>TrainingPolicy.Speed, "Stamina"=>TrainingPolicy.Stamina,
+                        _=>throw new ArgumentException()
+                    };
+                    var changes = roster.Schedule.Shifts.Keys.Where(id=>day==1 || !book.HiredOn.ContainsKey(id))
+                        .ToDictionary(id=>id,id=>focus);
+                    book.Open(f,buy,policies:changes);
+                    foreach(var id in roster.Schedule.Shifts.Keys)
+                        if(f.TrainingOf(id).Policy!=focus) throw new Exception("policy carry");
+                }
+                else book.Open(f,buy);
                 if(!f.ChangeMode(f.Revision,ServiceMode.Automatic)) throw new Exception("mode");
                 for(int step=0;!f.Finished && step<60;step++)
                     if(!f.Advance(f.Revision)) throw new Exception(f.Error);
@@ -66,6 +81,7 @@ public static class GrowthTrials
             }
             var floor=Play(p,m,advice);
             var result=book.Close(floor);
+            if(integrated) boosts=result.ExtraActions;
             if(result.Policy!=selected || result.Expenses!=advice.Costs.Total || result.Sales!=floor.Sales)
                 throw new Exception("posting");
             foreach(var pair in advice.Schedule.Shifts)
@@ -75,18 +91,34 @@ public static class GrowthTrials
                 var visits=result.Visits.Where(v=>v.Employee==pair.Key).ToArray();
                 int done=visits.Count(v=>v.Status==VisitStatus.Completed);
                 int xp=shift==ShiftKind.Off ? 0 : (shift==ShiftKind.FullDay?8:5)+visits.Length+2*done;
+                if(integrated)
+                {
+                    int normal=pair.Value.NextFatigue(done,visits.Sum(v=>v.ExtensionSteps),result.Costs.Has(Equipment.RestRoom));
+                    int next=result.NextFatigue[pair.Key];
+                    if(next>normal || (shift==ShiftKind.Off && next!=normal)) throw new Exception("fatigue");
+                    loads.WriteLine($"{size},{selected},{policy},{rotate},{i},{day},{(shift==ShiftKind.Off?0:1)},{normal-next},{(next==100?1:0)},{(result.RecoveredBeforeOpening && i==0?1:0)}");
+                }
                 Grow(i,xp);
-                if(day==7 || day==30 || day==100 || day==365)
+                if(book.UsesTraining)
+                {
+                    var g=result.NextTraining[pair.Key];
+                    var skills=new[]{g.Service,g.Speed,g.Stamina};
+                    for(int a=0;a<3;a++)
+                        if(skills[a].Level!=20+level[i,a] || skills[a].Points!=points[i,a])
+                            throw new Exception("growth mismatch");
+                }
+                if(!rotate && (day==7 || day==30 || day==100 || day==365))
                     people.WriteLine($"{seed},{selected},{policy}{(design?size.ToString():"")},{day},{i},{level[i,0]},{level[i,1]},{level[i,2]},{worked[i]},{capped[i]}");
             }
-            output.WriteLine($"{seed},{selected},{policy}{(design?size.ToString():"")},{day},{floor.Completed},{floor.Sales-result.Expenses},{result.Visits.Sum(v=>v.Satisfaction??0)},{result.NextFatigue.Values.Sum()},{result.NextFatigue.Count},{floor.Visits.Where(v=>v.Status==VisitStatus.Completed).Sum(v=>v.OpenSeatSteps)},{boosts}");
+            if(!rotate) output.WriteLine($"{seed},{selected},{policy}{(design?size.ToString():"")},{day},{floor.Completed},{floor.Sales-result.Expenses},{result.Visits.Sum(v=>v.Satisfaction??0)},{result.NextFatigue.Values.Sum()},{result.NextFatigue.Count},{floor.Visits.Where(v=>v.Status==VisitStatus.Completed).Sum(v=>v.OpenSeatSteps)},{boosts}");
             boosts=0;
         }
         if(index!=order.Length || book.Balance!=2500+book.TotalNet) throw new Exception("year");
     }
 
     static string mode;
-    static bool design;
+    static bool design, integrated, rotate;
+    static StreamWriter loads;
     static int[,] level;
     static int[] worked,capped,credit;
     static int[,] points;
@@ -112,7 +144,8 @@ public static class GrowthTrials
         for(int a=0;a<3;a++)
         {
             int share=focus<0?(a==0?34:33):(a==focus?60:20);
-            int bonus=mode=="Even"?100:i%4==3?108:i%4==a?125:100;
+            int specialty=(i+(rotate?2:0))%4;
+            int bonus=mode=="Even"?100:specialty==3?108:specialty==a?125:100;
             points[i,a]+=Math.Min(xp,mode=="Unlimited"?1000:mode=="Cap12"?12:20)*share*bonus;
             while(level[i,a]<80)
             {
@@ -146,11 +179,16 @@ public static class GrowthTrials
         return true;
     }
 
-    public static void Run(string root,bool stage15C=false)
+    public static void Run(string root,bool stage15C=false,bool production=false)
     {
+        integrated=production;
         design=stage15C;
         using var output=new StreamWriter(Path.Combine(root,"days.csv"));
         using var staff=new StreamWriter(Path.Combine(root,"staff.csv"));
+        using var loadLog=production ? new StreamWriter(Path.Combine(root,"loads.csv")) : null;
+        loads=loadLog;
+        loads?.WriteLine("size,policy,mode,rotate,id,day,worked,relief,rest,recovered");
+        rotate=false;
         people=staff;
         output.WriteLine("seed,policy,mode,day,done,net,score,fatigue,n,steps,boosts");
         staff.WriteLine("seed,policy,mode,day,id,q,s,t,worked,capped");
@@ -158,6 +196,14 @@ public static class GrowthTrials
         foreach(ServicePolicy policy in Enum.GetValues(typeof(ServicePolicy)))
         foreach(string scenario in design ? new[]{"None","Talent","Quality","Speed","Stamina"} : new[]{"None","Even","Talent","Quality","Speed","Stamina","OnlyQ","OnlyS","OnlyT","Linear","Unlimited","HalfSpeed","Cap12"})
             foreach(int size in design ? new[]{2,5} : new[]{5})
+        {
             Trial(output,seed,size,"Standard",size==5?"HWSCR":"",scenario,policy);
+            if(production && scenario=="Stamina")
+            {
+                rotate=true;
+                Trial(output,seed,size,"Standard",size==5?"HWSCR":"",scenario,policy);
+                rotate=false;
+            }
+        }
     }
 }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -43,6 +44,7 @@ namespace PromptMatrixGame.Rules
         {
             var copy = (ManualFloor)MemberwiseClone();
             copy.storage = null;
+            if (UsesTraining) copy.training = new Dictionary<string, StaffGrowth>(training, StringComparer.Ordinal);
             copy.visits = visits.Select(v => v.Copy()).ToList();
             copy.Visits = copy.visits.AsReadOnly();
             foreach (var v in copy.Occupied) v.Session = v.Session.ForkForCommit();
@@ -53,6 +55,8 @@ namespace PromptMatrixGame.Rules
         {
             for (int i = 0; i < visits.Count; i++) visits[i].Publish(next.visits[i]);
             while (visits.Count < next.visits.Count) visits.Add(next.visits[visits.Count]);
+            training = next.training;
+            ExtraActions = next.ExtraActions;
             Time = next.Time;
             Mode = next.Mode;
             SeatCount = next.SeatCount;
@@ -237,6 +241,7 @@ namespace PromptMatrixGame.Rules
 
         internal void Attach(IFloorStorage store, bool restoreSeats = false)
         {
+            if (UsesTraining) throw new InvalidOperationException("育成に対応した保存形式が必要です。");
             // Legacy journals replay automatic choices without a policy field.
             if (Policy != ServicePolicy.Standard && (!(store is IPolicyJournal journalStore) || journalStore.Policy != Policy))
                 throw new InvalidOperationException("この保存形式では標準の接客方針のみ使用できます。");
