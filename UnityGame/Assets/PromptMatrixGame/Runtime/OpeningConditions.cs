@@ -27,7 +27,7 @@ namespace PromptMatrixGame.Rules
         public const int RuleVersion = Regulars;
         public const int StartDay = 1;
         private const int SkilledAt = 3;
-        private const int RegularAt = 3;
+        internal const int RegularAt = 3;
         private readonly HashSet<(string Employee, string Interaction)> skills =
             new HashSet<(string, string)>();
         private readonly Dictionary<string, (int Since, string Employee)> regulars =

@@ -52,6 +52,7 @@ namespace PromptMatrixGame.Rules
         public int Arrival { get; }
         public int QueuePositionAtArrival { get; }
         public int OpenSeatSteps { get; }
+        public int ServiceSteps { get; }
 
         public string Employee { get; }
         public string RecommendedEmployee { get; }
@@ -100,6 +101,8 @@ namespace PromptMatrixGame.Rules
                         throw new InvalidOperationException("担当が記録されていません。");
                     if (!cancelled)
                     {
+                        // Count switches and service after closing as well as actions.
+                        ServiceSteps = visit.History.Count;
                         RawSatisfaction = visit.Score.Total;
                         Satisfaction = schedule == null ? RawSatisfaction.Value :
                             schedule.Shifts[Employee].AdjustSatisfaction(RawSatisfaction.Value);
@@ -210,6 +213,7 @@ namespace PromptMatrixGame.Rules
         public int Day { get; }
         public int Seats { get; }
         public ServicePolicy Policy { get; }
+        public bool RegularsEnabled { get; }
         public int OpeningSteps { get; }
         public int FiveBusySteps { get; }
         public uint Seed { get; }
@@ -252,6 +256,7 @@ namespace PromptMatrixGame.Rules
             Day = day;
             Seats = floor.SeatCount;
             Policy = floor.Policy;
+            RegularsEnabled = floor.RegularsEnabled;
             OpeningSteps = floor.ClosingTime;
             // A seated visit advances once per open step, including interaction switches.
             if (Seats == 5)

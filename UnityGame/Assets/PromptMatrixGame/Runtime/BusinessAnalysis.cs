@@ -259,6 +259,8 @@ namespace PromptMatrixGame.Rules
         public IReadOnlyDictionary<string, GuestSummary> Guests { get; }
         public long Sales { get; }
         public EquipmentPeriod Activity { get; }
+        private readonly Lazy<IReadOnlyDictionary<ServicePolicy, PolicySummary>> policies;
+        public IReadOnlyDictionary<ServicePolicy, PolicySummary> Policies => policies.Value;
         public long EquipmentCost => Purchases + Maintenance;
         public long BasicCosts => DailyLedger.BasicCost * Days.Count;
         public long Purchases { get; }
@@ -315,6 +317,9 @@ namespace PromptMatrixGame.Rules
             }
             Days = days.AsReadOnly();
             Activity = new EquipmentPeriod(days);
+            // Other tabs need no lifetime scan. Keep the posted cutoff fixed as the ledger grows.
+            policies = new Lazy<IReadOnlyDictionary<ServicePolicy, PolicySummary>>(
+                () => PolicySummary.Build(history, plans, Days, end));
             Visits = visits.AsReadOnly();
             Sales = days.Sum(d => d.Sales);
             Purchases = days.Sum(d => d.Costs.Purchase);
@@ -365,6 +370,117 @@ namespace PromptMatrixGame.Rules
             OffShiftRequests = Employees.Values.Sum(e => e.OffShiftRequests);
             Guests = new ReadOnlyDictionary<string, GuestSummary>(visits.GroupBy(v => v.Receipt.Guest,
                 StringComparer.Ordinal).ToDictionary(g => g.Key, g => new GuestSummary(g), StringComparer.Ordinal));
+        }
+    }
+
+    // Include manually served guests and all expenses on days with this opening policy.
+    internal sealed class PolicySummary
+    {
+        public ServicePolicy Policy { get; }
+        public IReadOnlyList<DailyResult> Days { get; }
+        public IReadOnlyDictionary<ArrivalKind, int> DaysByKind { get; }
+        public IReadOnlyDictionary<int, int> DaysByStaff { get; }
+        public double? AverageStaff { get; }
+        public int Visits { get; }
+        public int Completed { get; }
+        public int Timeout { get; }
+        public int Closing { get; }
+        public int Full { get; }
+        public int Cancelled { get; }
+        public int Steps { get; }
+        public int RepeatVisits { get; }
+        public int? NewRegulars { get; }
+        public int? RegularVisits { get; }
+        public long Sales { get; }
+        public long Expenses { get; }
+        public long Net => Sales - Expenses;
+        public double? NetPerDay => PeriodSummary.Ratio(Net, Days.Count);
+        public double? VisitsPerDay => PeriodSummary.Ratio(Visits, Days.Count);
+        public double? CompletionRate => PeriodSummary.Ratio(Completed, Visits);
+        public double? AveragePayment => PeriodSummary.Ratio(Sales, Completed);
+        public double? AverageSteps => PeriodSummary.Ratio(Steps, Completed);
+        public double? SalesPerStep => PeriodSummary.Ratio(Sales, Steps);
+        public double? AverageScore { get; }
+        public double? AverageRawScore { get; }
+
+        private sealed class GuestDates
+        {
+            public int First, LastSatisfied, SatisfiedDays;
+            public int? RegularSince;
+        }
+
+        internal static IReadOnlyDictionary<ServicePolicy, PolicySummary> Build(
+            IReadOnlyList<DailyResult> history, IReadOnlyList<ArrivalPlan> plans,
+            IReadOnlyList<DailyResult> days, int end)
+        {
+            // Earlier visits count even outside the period, arrival filter or policy.
+            var dates = new Dictionary<string, GuestDates>(StringComparer.Ordinal);
+            for (int i = 0; i < end; i++)
+            {
+                var day = history[i];
+                foreach (var v in day.Visits)
+                {
+                    if (!dates.TryGetValue(v.Guest, out var guest))
+                        dates.Add(v.Guest, guest = new GuestDates { First = day.Day });
+                    if (day.RegularsEnabled && v.Status == VisitStatus.Completed &&
+                        v.Satisfaction >= ServiceRecords.SatisfactionThreshold && guest.LastSatisfied != day.Day)
+                    {
+                        guest.LastSatisfied = day.Day;
+                        if (++guest.SatisfiedDays == OpeningConditions.RegularAt) guest.RegularSince = day.Day;
+                    }
+                }
+            }
+            var groups = days.ToLookup(d => d.Policy);
+            return new ReadOnlyDictionary<ServicePolicy, PolicySummary>(
+                Enum.GetValues(typeof(ServicePolicy)).Cast<ServicePolicy>().ToDictionary(
+                    p => p, p => new PolicySummary(p, groups[p].ToArray(), plans, dates)));
+        }
+
+        private PolicySummary(ServicePolicy policy, DailyResult[] days,
+            IReadOnlyList<ArrivalPlan> plans, Dictionary<string, GuestDates> dates)
+        {
+            Policy = policy;
+            Days = Array.AsReadOnly(days);
+            var staff = days.Where(d => d.Schedule != null)
+                .Select(d => d.Schedule.Shifts.Values.Count(s => s.Kind != ShiftKind.Off)).ToArray();
+            DaysByStaff = new ReadOnlyDictionary<int, int>(staff.GroupBy(n => n).ToDictionary(g => g.Key, g => g.Count()));
+            if (staff.Length == days.Length) AverageStaff = PeriodSummary.Ratio(staff.Sum(), staff.Length);
+            DaysByKind = new ReadOnlyDictionary<ArrivalKind, int>(plans.Count == 0
+                ? new Dictionary<ArrivalKind, int>()
+                : days.GroupBy(d => plans[d.Day - 1].Kind).ToDictionary(g => g.Key, g => g.Count()));
+
+            int regularVisits = 0, newRegulars = 0;
+            long score = 0, raw = 0;
+            foreach (var day in days)
+            {
+                Sales += day.Sales;
+                Expenses += day.Expenses;
+                Timeout += day.Count(VisitStatus.Timeout);
+                Closing += day.Count(VisitStatus.Closing);
+                Full += day.Count(VisitStatus.Full);
+                Cancelled += day.Count(VisitStatus.Cancelled);
+                var qualified = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var v in day.Visits)
+                {
+                    Visits++;
+                    var guest = dates[v.Guest];
+                    if (guest.First < day.Day) RepeatVisits++;
+                    if (guest.RegularSince < day.Day) regularVisits++;
+                    if (guest.RegularSince == day.Day && qualified.Add(v.Guest)) newRegulars++;
+                    if (v.Status != VisitStatus.Completed) continue;
+                    Completed++;
+                    Steps += v.ServiceSteps;
+                    score += v.Satisfaction.Value;
+                    raw += v.RawSatisfaction.Value;
+                }
+            }
+            if (days.Length > 0 && days.All(d => d.RegularsEnabled))
+            {
+                RegularVisits = regularVisits;
+                NewRegulars = newRegulars;
+            }
+            AverageScore = PeriodSummary.Ratio(score, Completed);
+            AverageRawScore = PeriodSummary.Ratio(raw, Completed);
         }
     }
 
