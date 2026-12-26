@@ -1,5 +1,5 @@
 #requires -Version 7.0
-param([switch]$Baseline, [ValidatePattern('^(14I-year-[a-f0-9]{32}|15F-year-[a-f0-9]{32}|14D-[a-f0-9]{32}|13IP-[a-f0-9]{12})$')][string]$ReadRun)
+param([switch]$Baseline, [ValidatePattern('^(15IP-[a-f0-9]{12}|14I-year-[a-f0-9]{32}|15F-year-[a-f0-9]{32}|14D-[a-f0-9]{32}|13IP-[a-f0-9]{12})$')][string]$ReadRun)
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot -Parent
 $runtime='UnityGame/Assets/PromptMatrixGame/Runtime'

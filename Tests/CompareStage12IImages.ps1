@@ -1,14 +1,15 @@
 #requires -Version 7
 param(
-    [Parameter(Mandatory)][ValidatePattern('^1[234]H-[0-9a-f]{12}$')][string]$Run,
-    [ValidatePattern('^1[234]H-[0-9a-f]{12}$')][string]$Reference='12H-13ff9e09d7dc'
+    [Parameter(Mandatory)][ValidatePattern('^1[2345]H-[0-9a-f]{12}$')][string]$Run,
+    [ValidatePattern('^1[2345]H-[0-9a-f]{12}$')][string]$Reference='12H-13ff9e09d7dc'
 )
 $ErrorActionPreference='Stop'
+$training=$Run.StartsWith('15H-')
 $equipment=$Run.StartsWith('13H-')
 $policies=$Run.StartsWith('14H-')
 if ($Run.Substring(0,3) -ne $Reference.Substring(0,3)) { throw 'Different screen versions' }
-$count=if ($policies) {18} elseif ($equipment) {19} else {14}
-$header=if ($policies) {'^(01|02|03|04|05|06|18)-'} elseif ($equipment) {'^(01|02|03|04|05|07|10|11|16)-'} else {'^(02|03|05|07|09|11)-'}
+$count=if ($training) {15} elseif ($policies) {18} elseif ($equipment) {19} else {14}
+$header=if ($training) {'^(02|03|04|05|07|13|14|15)-'} elseif ($policies) {'^(01|02|03|04|05|06|18)-'} elseif ($equipment) {'^(01|02|03|04|05|07|10|11|16)-'} else {'^(02|03|05|07|09|11)-'}
 if ($Run -eq $Reference) { throw 'Specify separate runs' }
 $root=Join-Path (Split-Path $PSScriptRoot -Parent) TestResults
 Add-Type -AssemblyName System.Drawing
