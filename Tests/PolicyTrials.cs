@@ -3,7 +3,7 @@ using System.IO;
 using System.Linq;
 using PromptMatrixGame.Rules;
 
-public static class PolicyTrials
+public static partial class PolicyTrials
 {
     static readonly string[] Staff={"staff","staff2","staff3","staff4","staff5"};
     static readonly string[] Guests={"match","other","third","fourth"};
@@ -45,32 +45,33 @@ public static class PolicyTrials
                 advice=StaffingAdvice.Create(book,StaffingPolicy.Forecast,4,p.Kind,Guests,m);
             }
             if(code!='-') index++;
-            ManualFloor Play(string candidate,bool post)
+            ManualFloor Play(string candidate,bool post,ArrivalPlan plan,OpeningConditions morning,StaffingAdvice roster)
             {
                 Current=candidate;
-                var f=p.Open(advice.Schedule.Shifts.Keys,Start,book.NextSeed,4,advice.Costs.Capacity,Types,Match);
-                f.SetOpening(m,5);
-                f.SetSchedule(advice.Schedule);
+                var f=plan.Open(roster.Schedule.Shifts.Keys,Start,book.NextSeed,4,roster.Costs.Capacity,Types,Match);
+                f.SetOpening(morning,5);
+                f.SetSchedule(roster.Schedule);
                 if(post) book.Open(f,buy);
-                else f.ApplyEquipment(advice.Costs);
+                else f.ApplyEquipment(roster.Costs);
                 if(!f.ChangeMode(f.Revision,ServiceMode.Automatic)) throw new Exception("mode");
                 for(int step=0;!f.Finished && step<60;step++)
                     if(!f.Advance(f.Revision)) throw new Exception(f.Error);
                 var visits=f.Visits;
                 int Count(VisitStatus status)=>visits.Count(v=>v.Status==status);
                 int lost=Count(VisitStatus.Timeout)+Count(VisitStatus.Full)+Count(VisitStatus.Closing);
-                if(!f.Finished || f.Completed+lost!=p.Guests.Count || visits.Count!=p.Guests.Count)
+                if(!f.Finished || f.Completed+lost!=plan.Guests.Count || visits.Count!=plan.Guests.Count)
                     throw new Exception("incomplete");
                 var done=visits.Where(v=>v.Status==VisitStatus.Completed).ToArray();
                 int steps=done.Sum(v=>v.History.Count);
                 int score=done.Sum(v=>v.Score.Total);
-                int regular=visits.Count(v=>m.RegularSince(v.Guest).HasValue);
-                output.WriteLine($"{seed},{assets},{size},{day},{p.Kind},{index==order.Length},{candidate},{(post?"year":"fixed")},{visits.Count},{done.Length},{Count(VisitStatus.Timeout)},{Count(VisitStatus.Full)},{Count(VisitStatus.Closing)},{steps},{score},{regular},{f.Sales},{advice.Costs.Total}");
+                int regular=visits.Count(v=>morning.RegularSince(v.Guest).HasValue);
+                output.WriteLine($"{seed},{assets},{size},{day},{p.Kind},{index==order.Length},{candidate},{(post?"year":"fixed")},{visits.Count},{done.Length},{Count(VisitStatus.Timeout)},{Count(VisitStatus.Full)},{Count(VisitStatus.Closing)},{steps},{score},{regular},{f.Sales},{roster.Costs.Total}");
                 return f;
             }
             if(policy=="Standard")
-                foreach(var other in Policies.Skip(1)) Play(other,false);
-            var actual=Play(policy,true);
+                foreach(var other in Policies.Skip(1)) Play(other,false,p,m,advice);
+            CrossCheck(size,policy,day,p,m,advice,Play);
+            var actual=Play(policy,true,p,m,advice);
             var d=book.Close(actual);
             if(d.Expenses!=advice.Costs.Total || d.Sales!=actual.Sales || d.Closing<0)
                 throw new Exception("accounting");
@@ -78,8 +79,11 @@ public static class PolicyTrials
         if(index!=order.Length || book.Balance!=2500+book.TotalNet) throw new Exception("year");
     }
 
+    static partial void CrossCheck(int size,string policy,int day,ArrivalPlan plan,OpeningConditions morning,
+        StaffingAdvice roster,Func<string,bool,ArrivalPlan,OpeningConditions,StaffingAdvice,ManualFloor> play);
+
     internal static string Current;
-    static readonly string[] Policies={"Standard","NoSwitch","Fast","Price"};
+    static string[] Policies={"Standard","NoSwitch","Fast","Price"};
     public static void Run(string root)
     {
         using var output=new StreamWriter(Path.Combine(root,"days.csv"));
