@@ -10,11 +10,11 @@ $files=@("$repo/PromptMatrixStudio/Common/StudioStorage.cs","$PSScriptRoot/Equip
 foreach ($name in 'NormalPlaySession','NormalPlaySessionV2','NormalPlaySessionV3','WorkSchedule','ManualFloor','AutomaticFloor','FloorStorage','DailyFinance','ServiceRecords','OpeningConditions','ArrivalPlan','BusinessSave','BusinessAnalysis','StaffingAdvice') {
     $source=Get-Content "$runtime/$name.cs" -Raw -Encoding utf8
     $copy=switch ($name) {
-        'WorkSchedule' { $source.Replace('Fatigue - Recovery)', 'Fatigue - Recovery - EquipmentTrials.OffBonus)') }
+        'WorkSchedule' { $source.Replace('Fatigue - RecoveryAmount(restRoom))', 'Fatigue - RecoveryAmount(restRoom) - EquipmentTrials.OffBonus)') }
         'AutomaticFloor' { $source.Replace('string preferred = adapt','string preferred = EquipmentTrials.PreferMatch || adapt') }
         'ManualFloor' { $source.Replace('seats > 4','seats > 5') }
-        'DailyFinance' { $source.Replace('expected -= EmployeeShift.Recovery;', 'expected -= EmployeeShift.Recovery + EquipmentTrials.RestBonus;').Replace('floor.WaitingCapacity != next.Capacity || floor.WaitingPatience != 4','floor.WaitingCapacity < next.Capacity || floor.WaitingCapacity > next.Capacity+1 || floor.WaitingPatience < 4 || floor.WaitingPatience > 5') }
-        'StaffingAdvice' { $source.Replace('seats > 4','seats > 5').Replace('EmployeeShift.Limit - EmployeeShift.Recovery :','EmployeeShift.Limit - EmployeeShift.Recovery - EquipmentTrials.RestBonus :') }
+        'DailyFinance' { $source.Replace('expected -= MorningRecovery;', 'expected -= EmployeeShift.Recovery + EquipmentTrials.RestBonus;').Replace('floor.WaitingCapacity != next.Capacity || floor.WaitingPatience != 4','floor.WaitingCapacity < next.Capacity || floor.WaitingCapacity > next.Capacity+1 || floor.WaitingPatience < 4 || floor.WaitingPatience > 5') }
+        'StaffingAdvice' { $source.Replace('seats > 4','seats > 5').Replace('EmployeeShift.Limit - book.MorningRecovery :','EmployeeShift.Limit - EmployeeShift.Recovery - EquipmentTrials.RestBonus :') }
         default { $files+="$runtime/$name.cs" }
     }
     if ($null -ne $copy) {

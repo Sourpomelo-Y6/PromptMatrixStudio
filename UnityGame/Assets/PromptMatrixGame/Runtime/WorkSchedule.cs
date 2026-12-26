@@ -16,6 +16,7 @@ namespace PromptMatrixGame.Rules
         public const int Closing = 20;
         public const int Limit = 100;
         public const int Recovery = 50;
+        public static int RecoveryAmount(bool restRoom) => restRoom ? 70 : Recovery;
         public ShiftKind Kind { get; }
         public int Fatigue { get; }
         public FatigueLevel Level => Fatigue == Limit ? FatigueLevel.NeedsRest :
@@ -51,7 +52,7 @@ namespace PromptMatrixGame.Rules
         }
 
         // Cancelled visits never count as completions. Their actual extension steps still count.
-        public int NextFatigue(int completed, int extensionSteps)
+        public int NextFatigue(int completed, int extensionSteps, bool restRoom = false)
         {
             if (completed < 0) throw new ArgumentOutOfRangeException(nameof(completed));
             if (extensionSteps < 0 || (Kind != ShiftKind.Early && extensionSteps != 0))
@@ -59,7 +60,7 @@ namespace PromptMatrixGame.Rules
             if (Kind == ShiftKind.Off)
             {
                 if (completed != 0) throw new ArgumentException("休日に接客実績があります。", nameof(completed));
-                return Math.Max(0, Fatigue - Recovery);
+                return Math.Max(0, Fatigue - RecoveryAmount(restRoom));
             }
             int load = Kind == ShiftKind.FullDay ? 15 : Kind == ShiftKind.Early ? 7 : 10;
             long next = Fatigue + load + 4L * completed + extensionSteps - 8;
@@ -90,11 +91,11 @@ namespace PromptMatrixGame.Rules
         }
 
         // Return morning fatigue only. The caller must choose shifts again for the same business day.
-        public IReadOnlyDictionary<string, int> RecoverWithoutOpening()
+        public IReadOnlyDictionary<string, int> RecoverWithoutOpening(bool restRoom = false)
         {
             if (!RequiresRecovery) throw new InvalidOperationException("全員要休養の場合のみ休業できます。");
             return new ReadOnlyDictionary<string, int>(
-                Shifts.ToDictionary(p => p.Key, p => p.Value.NextFatigue(0, 0), StringComparer.Ordinal));
+                Shifts.ToDictionary(p => p.Key, p => p.Value.NextFatigue(0, 0, restRoom), StringComparer.Ordinal));
         }
     }
 }

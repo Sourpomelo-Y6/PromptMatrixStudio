@@ -67,7 +67,8 @@ namespace PromptMatrixGame.Rules
         private readonly HashSet<string> employees;
         private readonly string[] guests;
         private readonly int[] arrivals;
-        private readonly int capacity, patience;
+        private readonly int capacity;
+        private int patience;
         private uint seed;
         private readonly Func<string, string, string, uint, NormalPlaySessionV3> start;
         private bool advancing;

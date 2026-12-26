@@ -6,6 +6,17 @@ namespace PromptMatrixGame.Rules
 {
     internal sealed partial class ManualFloor
     {
+        internal bool EquipmentApplied { get; private set; }
+
+        // Apply only after the ledger has validated the entire opening transaction.
+        internal void ApplyEquipment(DailyCosts opening)
+        {
+            if (Revision != 0 || EquipmentApplied) throw new InvalidOperationException();
+            EquipmentApplied = true;
+            if (opening.Has(Equipment.FifthSeat)) SeatCount = 5;
+            if (opening.Has(Equipment.Comfort)) patience = 5;
+        }
+
         internal int WaitingCapacity => capacity;
         internal int WaitingPatience => patience;
         internal uint DaySeed => seed;
@@ -123,6 +134,7 @@ namespace PromptMatrixGame.Rules
         public long Hiring { get; }
         public long Personnel => Retainers + Wages + Hiring;
         public long Total => DailyLedger.BasicCost + Purchase + Maintenance + Personnel;
+        public bool Has(Equipment item) => (Owned & item) == item;
         public int Capacity => (Owned & Equipment.WaitingArea) == 0 ? 2 : 3;
 
         public static (long Price, long Upkeep) Rate(Equipment item) => item switch
@@ -222,7 +234,8 @@ namespace PromptMatrixGame.Rules
                 NextFatigue = new System.Collections.ObjectModel.ReadOnlyDictionary<string, int>(
                     Schedule.Shifts.ToDictionary(p => p.Key, p => p.Value.NextFatigue(
                         entries.Count(v => v.Employee == p.Key && v.Status == VisitStatus.Completed),
-                        entries.Where(v => v.Employee == p.Key).Sum(v => v.ExtensionSteps)), StringComparer.Ordinal));
+                        entries.Where(v => v.Employee == p.Key).Sum(v => v.ExtensionSteps),
+                        costs.Has(Equipment.RestRoom)), StringComparer.Ordinal));
             Day = day;
             Seats = floor.SeatCount;
             Seed = floor.DaySeed;
@@ -288,6 +301,8 @@ namespace PromptMatrixGame.Rules
 
         public DailyCosts CurrentCosts => costs;
         public Equipment Owned => costs.Owned;
+        // Morning recovery precedes purchases. Individual days off use today's opening costs.
+        internal int MorningRecovery => EmployeeShift.RecoveryAmount(costs.Has(Equipment.RestRoom));
         public bool OwnsWaitingArea => (Owned & Equipment.WaitingArea) != 0;
 
         public DailyCosts Quote(bool buy) => eligible == null ? new DailyCosts(OwnsWaitingArea, buy) :
@@ -311,7 +326,7 @@ namespace PromptMatrixGame.Rules
             foreach (var p in schedule.Shifts)
             {
                 int expected = previous != null && previous.TryGetValue(p.Key, out int x) ? x : 0;
-                if (recovery) expected -= EmployeeShift.Recovery;
+                if (recovery) expected -= MorningRecovery;
                 if (p.Value.Fatigue != expected)
                     throw new InvalidOperationException("朝の疲労が一致しません。");
             }
@@ -340,7 +355,7 @@ namespace PromptMatrixGame.Rules
                 throw new InvalidOperationException("新しい営業日を開始できません。");
             var next = eligible == null ? Quote(purchases == Equipment.WaitingArea) : Quote(floor.Schedule, purchases);
             bool funded = defer ? eligible != null && purchases == Equipment.None && CanDefer(floor.Schedule) : next.Shortfall(Balance) == 0;
-            if (!funded ||
+            if (!funded || floor.EquipmentApplied ||
                 floor.WaitingCapacity != next.Capacity || floor.WaitingPatience != 4)
                 throw new InvalidOperationException("開店資金または待合条件が不正です。");
             if (eligible != null)
@@ -351,6 +366,7 @@ namespace PromptMatrixGame.Rules
             }
             recovered = eligible != null && posted != null && next.Hiring == 0 &&
                 posted.NextFatigue.Values.All(x => x == EmployeeShift.Limit);
+            if (EquipmentEnabled) floor.ApplyEquipment(next);
             deferred = defer;
             costs = next;
             current = floor;

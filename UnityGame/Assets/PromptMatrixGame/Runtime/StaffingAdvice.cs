@@ -40,13 +40,13 @@ namespace PromptMatrixGame.Rules
         public int LateCount => Schedule.Shifts.Values.Count(s => s.StatusAt(8) == ShiftStatus.Available);
         public bool ExtensionPossible => Schedule.Shifts.Values.Any(s => s.Kind == ShiftKind.Early);
 
-        private StaffingAdvice(DailyLedger book, WorkSchedule schedule, bool buy,
+        private StaffingAdvice(DailyLedger book, WorkSchedule schedule, Equipment buy,
             IReadOnlyDictionary<string,int> regulars, string reason)
         {
             Schedule = schedule;
             Costs = book.Quote(schedule, buy);
             Shortfall = Costs.Shortfall(book.Balance);
-            CanDefer = !buy && Shortfall > 0 && book.CanDefer(schedule);
+            CanDefer = buy == Equipment.None && Shortfall > 0 && book.CanDefer(schedule);
             Regulars = regulars;
             Reason = reason;
         }
@@ -62,15 +62,22 @@ namespace PromptMatrixGame.Rules
 
         internal static StaffingAdvice Create(DailyLedger book, StaffingPolicy policy, int seats,
             ArrivalKind kind, IEnumerable<string> guests, OpeningConditions morning, bool buy = false,
+            IEnumerable<string> hires = null) =>
+            Create(book, policy, seats, kind, guests, morning,
+                buy ? Equipment.WaitingArea : Equipment.None, hires);
+
+        internal static StaffingAdvice Create(DailyLedger book, StaffingPolicy policy, int seats,
+            ArrivalKind kind, IEnumerable<string> guests, OpeningConditions morning, Equipment buy,
             IEnumerable<string> hires = null)
         {
+            // seats is the base floor configuration, before opening purchases.
             if (seats < 2 || seats > 4) throw new ArgumentOutOfRangeException(nameof(seats));
             if (!Enum.IsDefined(typeof(StaffingPolicy), policy)) throw new ArgumentOutOfRangeException(nameof(policy));
             var previous = book.History.LastOrDefault();
             var ids = book.HiredOn.Keys.Concat(hires ?? Array.Empty<string>()).ToArray();
             bool recover = previous != null && ids.Length == book.HiredOn.Count &&
                 previous.NextFatigue.Values.All(x => x == EmployeeShift.Limit);
-            int Fatigue(string id) => recover ? EmployeeShift.Limit - EmployeeShift.Recovery :
+            int Fatigue(string id) => recover ? EmployeeShift.Limit - book.MorningRecovery :
                 previous != null && previous.NextFatigue.TryGetValue(id, out int value) ? value : 0;
 
             var preferences = guests.Distinct(StringComparer.Ordinal).Select(morning.Preferred)
@@ -80,6 +87,8 @@ namespace PromptMatrixGame.Rules
             var pool = ids.Where(id => Fatigue(id) < EmployeeShift.Limit)
                 .OrderByDescending(id => policy == StaffingPolicy.Regulars ? counts[id] : 0)
                 .ThenBy(Fatigue).ThenBy(id => id, StringComparer.Ordinal).ToArray();
+            bool fifth = ((book.Owned | buy) & Equipment.FifthSeat) != 0;
+            if (fifth) seats = policy == StaffingPolicy.Forecast && kind == ArrivalKind.Busy ? 5 : 4;
             int limit = Math.Min(seats, pool.Length);
             string reason;
             if (policy == StaffingPolicy.Previous)
@@ -142,6 +151,8 @@ namespace PromptMatrixGame.Rules
                     }
                 }
             }
+            if (fifth && policy == StaffingPolicy.Forecast)
+                reason += kind == ArrivalKind.Busy ? " 混雑日のため最大5人で編成。" : " 混雑日以外は最大4人で編成。";
             if (recover) reason += " 全員要休養のため休業回復後の疲労で編成。";
             WorkSchedule Build() => new WorkSchedule(chosen.ToDictionary(p => p.Key,
                 p => new EmployeeShift(p.Value, Fatigue(p.Key))));
