@@ -50,6 +50,79 @@ namespace PromptMatrixGame
             verifyPlanOnly=stage.StartsWith("g11-",StringComparison.Ordinal);
             verifyStaffingOnly=stage.StartsWith("h12-",StringComparison.Ordinal);
             verifyEquipmentOnly=stage.StartsWith("h13-",StringComparison.Ordinal);
+            if(stage.StartsWith("h14-",StringComparison.Ordinal))
+            {
+                Click("Business");
+                bool HasText(string value)=>multiRoot.GetComponentsInChildren<Text>().Any(t=>t.text.Contains(value));
+                void FinishPolicyDay()
+                {
+                    Click("Run");
+                    for(int t=0;t<60 && multi.Running;t++){nextTick=0;UpdateMulti();}
+                    Check(page==FloorPage.Summary && business.History.Last().Policy==business.Policy,"posted policy");
+                    Check(HasText("本日の接客　"+ServiceLabel(business.Policy)),"summary label");
+                }
+                if(stage=="h14-start")
+                {
+                    Click("NewBusiness"); Click("CreateTeam");
+                    Check(business.UsesPolicies && business.Policy==ServicePolicy.Standard,"default");
+                    Shot("01-standard");
+                    Click("ModeManual"); Click("Service2");
+                    Check(HasText("手動では"),"manual hint"); Shot("02-manual");
+                    Click("ModeAutomatic"); Shot("03-price");
+                    Click("Service1"); Click("Store"); Click("Item0"); Click("ToggleItem"); Click("Back");
+                    Check(business.Policy==ServicePolicy.Turnover && purchases==Equipment.WaitingArea,"draft");
+                    Shot("04-turnover"); Click("Exit");
+                }
+                else if(stage=="h14-open")
+                {
+                    Click("Resume0"); Click("ModeAutomatic");
+                    Check(business.Policy==ServicePolicy.Turnover && purchases==Equipment.WaitingArea,"resume draft");
+                    Shot("05-draft"); Click("Open"); Shot("06-confirm"); Click("ConfirmOpen");
+                    for(int t=0;t<5;t++) Click("Step");
+                    Check(multi.Policy==ServicePolicy.Turnover && HasText("店内　回転率重視"),"playing");
+                    Shot("07-shop"); Click("Exit");
+                }
+                else
+                {
+                    Check(stage=="h14-resume","stage");
+                    Click("Resume0");
+                    Check(multi.Time==5 && multi.Policy==ServicePolicy.Turnover,"restore");
+                    Shot("08-resumed"); FinishPolicyDay(); Shot("09-summary");
+                    Click("ComparePolicies");
+                    Check(analysisTab==7 && HasText("記録なし") && !Find("ServicePrevious").interactable,"first period");
+                    Shot("10-first"); Click("Back");
+                    for(int n=2;n<=14;n++)
+                    {
+                        Click("NextDay");
+                        Check(business.Policy==business.History.Last().Policy,"carry");
+                        Click("Service"+(n%3)); Click("Open"); Click("ConfirmOpen");
+                        Check(multi.Policy==(ServicePolicy)(n%3),"open policy");
+                        FinishPolicyDay();
+                    }
+                    Click("Analyze"); Click("Tab7");
+                    var report=new BusinessAnalysis(business,7);
+                    foreach(var row in report.Current.Policies.Values)
+                        Check(HasText(row.Net.ToString("N0")),"net");
+                    Shot("11-profit");
+                    Click("ServiceView1"); Shot("12-efficiency");
+                    Click("ServiceView2"); Shot("13-guests");
+                    Click("ServiceView3"); Shot("14-conditions");
+                    Click("ServicePrevious"); Click("ServiceView0");
+                    foreach(var row in report.Previous.Policies.Values)
+                        Check(HasText(row.Net.ToString("N0")),"previous");
+                    Shot("15-previous");
+                    Click("ServiceCurrent"); Click("Filter"); Shot("16-filter");
+                    Click("Window30"); Check(!Find("ServicePrevious").interactable,"short window");
+                    for(int n=0;n<Enum.GetValues(typeof(ArrivalKind)).Length;n++) Click("Filter");
+                    Check(analysisFilter==null,"clear filter"); Shot("17-month");
+                    Click("Tab3"); Click("Detail14"); Check(HasText("単価重視"),"receipt");
+                    Shot("18-receipt");
+                }
+                string result=business==null ? "saved" : $"days={business.History.Count} balance={business.Balance}";
+                File.WriteAllText(Path.Combine(root,stage+".txt"),
+                    $"{Screen.width}x{Screen.height} checks={checks} {result}");
+                return;
+            }
             if(stage.StartsWith("f14-",StringComparison.Ordinal))
             {
                 Click("Business");

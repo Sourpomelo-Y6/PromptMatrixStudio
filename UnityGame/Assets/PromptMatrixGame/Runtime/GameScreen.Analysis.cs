@@ -9,6 +9,8 @@ namespace PromptMatrixGame
     {
         private bool verifyLegacyBusiness;
         private FloorPage analysisSource;
+        private int serviceReport;
+        private bool previousPolicies;
         private int analysisWindow, analysisTab, analysisOffset, analysisDay;
         private ArrivalKind? analysisFilter;
         private static readonly string[] KindNames = { "通常", "閑散", "前半集中", "後半集中", "繁忙" };
@@ -44,7 +46,7 @@ namespace PromptMatrixGame
                 reason = $"時計{plan.Times[i]}来店　" + (d.Visits[i].Status switch
                 {
                     VisitStatus.Full => $"待合{d.Costs.Capacity}人で満員",
-                    VisitStatus.Timeout => "猶予4回切れ",
+                    VisitStatus.Timeout => d.Costs.Has(Equipment.Comfort) ? "猶予5回切れ" : "猶予4回切れ",
                     _ => "閉店退店"
                 }) + (missed.Length>1 ? $"　ほか{missed.Length-1}人" : "");
             }
@@ -64,7 +66,8 @@ namespace PromptMatrixGame
         {
             var plan=business.Plans[d.Day-1];
             var panel=Sheet("ReceiptsPanel",.027f,.11f,.946f,.708f);
-            Note(panel,$"第{d.Day}日　{KindNames[(int)plan.Kind]}　{d.Seats}席　待合{d.Costs.Capacity}人　売上 {d.Sales:N0} 円",.02f,.006f,.96f,.09f,28,true,Pine);
+            string service=business.UsesPolicies ? ServiceLabel(d.Policy)+"　" : "";
+            Note(panel,$"第{d.Day}日　{service}{KindNames[(int)plan.Kind]}　{d.Seats}席　待合{d.Costs.Capacity}人　売上 {d.Sales:N0} 円",.02f,.006f,.96f,.09f,28,true,Pine);
             ReportRow(panel,.10f,.075f,true,0,"来店時計","お客様","希望担当","実担当","結果","配席・退店理由","料金（円）");
             float step=Math.Min(.10f,.80f/Math.Max(1,d.Visits.Count));
             for(int i=0;i<d.Visits.Count;i++)
@@ -83,6 +86,8 @@ namespace PromptMatrixGame
 
         private void BeginAnalysis()
         {
+            serviceReport=0;
+            previousPolicies=false;
             analysisSource=page;
             analysisDay=chosenDay;
             investmentDetails=false;
@@ -90,6 +95,63 @@ namespace PromptMatrixGame
             analysisFilter=null;
             analysisWindow=7;
             page=FloorPage.Analysis;
+        }
+
+        private void DrawPolicyReport(RectTransform panel,BusinessAnalysis report)
+        {
+            string[] labels={"収支","接客効率","顧客・退店","営業条件"};
+            for(int i=0;i<labels.Length;i++)
+            {
+                int tab=i;
+                Key(panel,"ServiceView"+i,labels[i],.022f+.157f*i,.255f,.147f,.091f,
+                    ()=>serviceReport=tab,true,serviceReport==tab);
+            }
+            bool prior=previousPolicies && report.Previous!=null;
+            Key(panel,"ServiceCurrent","当期",.68f,.255f,.14f,.091f,()=>previousPolicies=false,true,!prior);
+            Key(panel,"ServicePrevious","前期",.83f,.255f,.147f,.091f,()=>previousPolicies=true,report.Previous!=null,prior);
+            var period=prior ? report.Previous : report.Current;
+            void Row(int n,params string[] values)=>ReportRow(panel,.37f+.119f*n,.112f,n==0,n,values);
+            string Num(double? value,string format="0.0")=>value?.ToString(format)??"—";
+            string[] hints={
+                "費用には購入費・雇用費も含みます。営業日数が違うときは1日あたりの純収支で比較できます。",
+                "手数には交流の切替と閉店後の接客を含みます。満足度は疲労を反映した平均です。",
+                "再来店は過去の別の日にも来店した件数。常連化は満足した日が3日に達した人数です。",
+                "営業日の型は日数、勤務人数は休日を除いた平均です。手動での接客も当日の方針に含みます。"
+            };
+            switch(serviceReport)
+            {
+                case 0: Row(0,"接客方針","日数","完了／来店","売上（円）","費用（円）","純収支（円）","純収支／日"); break;
+                case 1: Row(0,"接客方針","完了率","客単価（円）","平均手数","売上／手","採点値","満足度"); break;
+                case 2: Row(0,"接客方針","再来店","常連来店","常連化","満員","時間切れ","閉店退店","取消"); break;
+                default: Row(0,"接客方針","勤務人数","来店／日","通常","閑散","前半集中","後半集中","繁忙"); break;
+            }
+            for(int i=0;i<3;i++)
+            {
+                var row=period.Policies[(ServicePolicy)i];
+                string label=ServiceLabel(row.Policy);
+                int n=i+1;
+                if(row.Days.Count==0)
+                {
+                    if(serviceReport<2) Row(n,label,"記録なし","—","—","—","—","—");
+                    else Row(n,label,"記録なし","—","—","—","—","—","—");
+                    continue;
+                }
+                string Days(ArrivalKind kind)=>row.DaysByKind.TryGetValue(kind,out int count)?count.ToString():"0";
+                switch(serviceReport)
+                {
+                    case 0: Row(n,label,row.Days.Count.ToString(),$"{row.Completed}／{row.Visits}",row.Sales.ToString("N0"),
+                        row.Expenses.ToString("N0"),row.Net.ToString("N0"),Num(row.NetPerDay,"N0")); break;
+                    case 1: Row(n,label,Num(row.CompletionRate,"0.0%"),Num(row.AveragePayment,"N0"),Num(row.AverageSteps,"0.00"),
+                        Num(row.SalesPerStep),Num(row.AverageRawScore),Num(row.AverageScore)); break;
+                    case 2: Row(n,label,row.RepeatVisits.ToString(),row.RegularVisits?.ToString()??"—",row.NewRegulars?.ToString()??"—",
+                        row.Full.ToString(),row.Timeout.ToString(),row.Closing.ToString(),row.Cancelled.ToString()); break;
+                    default: Row(n,label,Num(row.AverageStaff),Num(row.VisitsPerDay),Days(ArrivalKind.Normal),Days(ArrivalKind.Quiet),
+                        Days(ArrivalKind.Early),Days(ArrivalKind.Late),Days(ArrivalKind.Busy)); break;
+                }
+            }
+            Note(panel,hints[serviceReport],.025f,.852f,.95f,.13f,21,true,Pine);
+            Note(multiRoot,prior?"前期を表示中":report.Previous==null?"前期の比較には"+(2*report.Window)+"営業日が必要です":"当期を表示中",
+                .28f,.902f,.69f,.08f,24,true,Paper);
         }
 
         private void DrawAnalysis()
@@ -102,14 +164,15 @@ namespace PromptMatrixGame
             {
                 int n=i==0?7:30;
                 Key(panel,"Window"+n,$"直近{n}日",.022f+i*.132f,.024f,.123f,.094f,
-                    ()=>{analysisWindow=n;analysisOffset=0;},true,analysisWindow==n);
+                    ()=>{analysisWindow=n;analysisOffset=0;previousPolicies=false;},true,analysisWindow==n);
             }
             Key(panel,"Filter",analysisFilter.HasValue?KindNames[(int)analysisFilter.Value]+" ▸":"全日 ▸",.29f,.024f,.169f,.094f,
                 ()=>{analysisOffset=0;analysisFilter=!analysisFilter.HasValue?ArrivalKind.Normal:
                     analysisFilter==ArrivalKind.Busy?(ArrivalKind?)null:(ArrivalKind)((int)analysisFilter.Value+1);});
             string previous=prev==null ? "前期間 —" : $"前期 {prev.FirstDay}～{prev.LastDay}日中{prev.Days.Count}日";
             Note(panel,$"第{p.FirstDay}～{p.LastDay}日中{p.Days.Count}日　{previous}",.465f,.022f,.522f,.097f,23,true,Pine);
-            string[] tabs=business.UsesEquipment ? new[]{"店舗","担当","客","日別伝票","人件費","勤務","設備投資"} :
+            string[] tabs=business.UsesPolicies ? new[]{"店舗","担当","客","日別伝票","人件費","勤務","設備投資","接客方針"} :
+                business.UsesEquipment ? new[]{"店舗","担当","客","日別伝票","人件費","勤務","設備投資"} :
                 business.UsesStaffing ? new[]{"店舗","担当","客","日別伝票","人件費","勤務"} : new[]{"店舗","担当","客","日別伝票"};
             for(int i=0;i<tabs.Length;i++)
             {
@@ -120,7 +183,8 @@ namespace PromptMatrixGame
             string Amount(double? value)=>value?.ToString("N0")??"—";
             void Row(int i,params string[] cells)=>ReportRow(panel,.26f+i*.115f,.109f,i==0,i,cells);
             int count=0;
-            if(analysisTab==6 && business.UsesEquipment) DrawInvestment(panel,report);
+            if(analysisTab==7 && business.UsesPolicies) DrawPolicyReport(panel,report);
+            else if(analysisTab==6 && business.UsesEquipment) DrawInvestment(panel,report);
             else if(analysisTab==4)
             {
                 Row(0,"期間","在籍費","勤務手当","雇用費","合計","人件費率");

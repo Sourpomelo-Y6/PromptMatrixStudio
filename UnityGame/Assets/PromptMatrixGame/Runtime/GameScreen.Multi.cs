@@ -180,7 +180,7 @@ namespace PromptMatrixGame
                 FloorPage.Summary => "閉店収支", FloorPage.History => "営業履歴", FloorPage.Receipts => "来店別伝票",
                 FloorPage.Analysis => "期間分析", FloorPage.Retry => "確定待ち", FloorPage.Progress => "成長・常連",
                 FloorPage.Setup => "営業準備", FloorPage.Assign => "配席", FloorPage.Ledger => "営業結果",
-                FloorPage.Shop => "店内", FloorPage.Switch => "交流の切り替え", FloorPage.End => "終了確認",
+                FloorPage.Shop => business?.UsesPolicies==true ? "店内　"+ServiceLabel(multi.Policy) : "店内", FloorPage.Switch => "交流の切り替え", FloorPage.End => "終了確認",
                 _ => selected.Intervening ? $"席{selected.Seat}　手動介入" : $"席{selected.Seat}　接客詳細"
             };
             Note(multiRoot, heading, .012f, .008f, .22f, .068f, 36, true, Paper);

@@ -209,7 +209,7 @@ namespace PromptMatrixGame
         private void Summary()
         {
             var d = business.History.Last();
-            var left = AccountPanel(false, "収支明細");
+            var left = AccountPanel(false, business.UsesPolicies ? "収支明細　／　"+ServiceLabel(d.Policy) : "収支明細");
             Line(left, 0, "期首資金", $"{d.Opening:N0} 円");
             Line(left, 1, "売上", $"+{d.Sales:N0} 円");
             if (business.UsesStaffing)
@@ -234,6 +234,17 @@ namespace PromptMatrixGame
                 Note(right, Counts(d).Replace("　満員", "\n満員"), .035f, .655f, .93f, .258f, 24, true);
             }
             if (d.Closing < 0 && multiMessage == null) multiMessage = business.UsesStaffing ? "翌朝に後払いの利用条件を確認してください。" : "残高がマイナスです。翌日も営業できます。";
+            if (business.UsesPolicies && multiMessage==null && business.Notice==null)
+            {
+                var done=d.Visits.Where(v=>v.Status==VisitStatus.Completed).ToArray();
+                string average=done.Length==0 ? "—" : $"{(double)d.Sales/done.Length:N0} 円";
+                string score=done.Average(v=>v.Satisfaction)?.ToString("0.0") ?? "—";
+                var strip=Area(multiRoot,"PolicyResult",.025f,.819f,.95f,.059f);
+                Fill(strip,Pine);
+                Note(strip,$"本日の接客　{ServiceLabel(d.Policy)}　　完了 {done.Length}／{d.Visits.Count} 件　　客単価 {average}　　平均満足度 {score}",
+                    .005f,0,.76f,1,22,true,Paper);
+                Key(strip,"ComparePolicies","方針別に比較",.77f,.03f,.22f,.94f,()=>{BeginAnalysis();analysisTab=7;});
+            }
             Footer(0, "Exit", "営業を終える", LeaveMulti);
             ReceiptsKey(1);
             HistoryKey(2);

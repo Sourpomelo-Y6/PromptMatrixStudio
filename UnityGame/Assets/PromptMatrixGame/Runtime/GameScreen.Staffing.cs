@@ -107,6 +107,37 @@ namespace PromptMatrixGame
             allowDebt=false;
         }
 
+        private static string ServiceLabel(ServicePolicy value) => value switch
+        {
+            ServicePolicy.Standard => "標準",
+            ServicePolicy.Turnover => "回転率重視",
+            ServicePolicy.UnitPrice => "単価重視",
+            _ => throw new ArgumentOutOfRangeException(nameof(value))
+        };
+
+        private void DrawServiceChoices()
+        {
+            var bar=Sheet("ServiceChoices",.024f,.103f,.952f,.098f);
+            Note(bar,"接客方針",.008f,.05f,.107f,.90f,25,true,Pine);
+            for(int i=0;i<3;i++)
+            {
+                var choice=(ServicePolicy)i;
+                bool current=choice==business.Policy;
+                Key(bar,"Service"+i,ServiceLabel(choice),.122f+.138f*i,.103f,.131f,.794f,()=>{
+                    if(!current) business.SaveDraft(business.Generation,seats,pendingShifts,purchases,allowDebt,choice);
+                },true,current);
+            }
+            string hint=business.Policy switch
+            {
+                ServicePolicy.Turnover => "待機客がいる間は接客を短縮します。\n客単価が下がることがあります。",
+                ServicePolicy.UnitPrice => "相手に合わせて高い単価を狙います。\n接客が長引くことがあります。",
+                _ => "お客様の反応に応じて交流を切り替えます。\n素材によっては選べる行動が限られます。"
+            };
+            if(openingMode==ServiceMode.Manual)
+                hint="手動では自分で行動を選びます。\n方針は自動・半自動の自動接客に適用されます。";
+            Note(bar,hint,.54f,.04f,.448f,.92f,20,true,Pine);
+        }
+
         private void DrawStaffing()
         {
             var q=business.Quote(pendingShifts,purchases);
@@ -121,7 +152,7 @@ namespace PromptMatrixGame
                 Line(a,2,"在籍費",$"{q.Retainers:N0} 円");
                 Line(a,3,"勤務手当",$"{q.Wages:N0} 円");
                 Line(a,4,"追加雇用",$"{q.Hiring:N0} 円");
-                var b=AccountPanel(true,"開店の確認");
+                var b=AccountPanel(true,business.UsesPolicies ? "開店の確認　／　"+ServiceLabel(business.Policy) : "開店の確認");
                 Line(b,0,"席数・待合",$"{(q.Has(Equipment.FifthSeat)?5:seats)} 席　{q.Capacity} 人");
                 Line(b,1,"追加雇用",NewHires.Length+" 人");
                 Line(b,2,"支出合計",$"{q.Total:N0} 円",true);
@@ -140,7 +171,10 @@ namespace PromptMatrixGame
                 Footer(3,"ConfirmOpen","確定して開店",()=>StartBusiness(expandWaiting),missing==0||allowDebt,true);
                 return;
             }
-            var left=Sheet("Forecast",.024f,.111f,.37f,.70f);
+            if(business.UsesPolicies) DrawServiceChoices();
+            float top=business.UsesPolicies ? .213f : .111f;
+            float height=business.UsesPolicies ? .598f : .70f;
+            var left=Sheet("Forecast",.024f,top,.37f,height);
             var plan=business.CurrentPlan;
             Note(left,"本日の来店予測",.03f,.012f,.94f,.10f,30,true,Pine);
             ReportRow(left,.12f,.106f,true,0,plan.Outlook);
@@ -165,7 +199,7 @@ namespace PromptMatrixGame
                 .03f,.65f,.94f,.108f,()=>{purchases^=Equipment.WaitingArea;allowDebt=false;},!owned,expandWaiting);
             Note(left,$"人件費 {q.Personnel:N0} 円　支出計 {q.Total:N0} 円",.02f,.77f,.96f,.094f,23,true);
             ReportRow(left,.87f,.105f,true,0,missing==0?$"費用控除後　{business.Balance-q.Total:N0} 円":credit?"後払いが利用できます":$"{missing:N0} 円不足　編成を見直してください");
-            var right=Sheet("Schedule",.407f,.111f,.569f,.70f);
+            var right=Sheet("Schedule",.407f,top,.569f,height);
             int Count(int t)=>pendingShifts.Shifts.Values.Count(s=>s.StatusAt(t)==ShiftStatus.Available);
             Note(right,$"勤務表　 前半 {Count(0)} 人 ／ 後半 {Count(8)} 人",.02f,.008f,.67f,.10f,27,true,Pine);
             if(pendingShifts.Shifts.Count>5)
