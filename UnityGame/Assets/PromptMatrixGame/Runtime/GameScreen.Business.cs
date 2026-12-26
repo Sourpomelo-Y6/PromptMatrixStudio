@@ -12,6 +12,7 @@ namespace PromptMatrixGame
         private int chosenDay, slotOffset;
         private FloorPage historySource, receiptSource;
         private string testBusinessRoot;
+        private bool verifyEquipmentOnly;
 
         // Unity has no reference to the WPF assembly. Use the same Debug data directory.
         private static class StudioStorage
@@ -27,10 +28,11 @@ namespace PromptMatrixGame
             uint? arrivalSeed = null;
             if (create && !verifyLegacyBusiness)
                 arrivalSeed = testBusinessRoot == null ? BitConverter.ToUInt32(id.ToByteArray(), 0) : 42u;
+            bool equipment = create && !verifyLegacyBusiness && !verifyPlanOnly && !verifyStaffingOnly;
             var saved = new BusinessSave(BusinessRoot, StudioStorage.ResolveDataFile, standalone.ManifestFingerprint,
                 id, (seed, count, capacity) => standalone.OpenManualFloor(seed, null, count, ServiceMode.Manual, capacity), create,
                 standalone.Guests.Select(g => g.character_id), arrivalSeed, create && !verifyLegacyBusiness && !verifyPlanOnly ? founding : null,
-                newEquipment: create && !verifyLegacyBusiness && !verifyPlanOnly && !verifyStaffingOnly);
+                newEquipment: equipment, newPolicies: equipment && !verifyEquipmentOnly);
             business = saved;
             selected = null;
             multi = saved.Floor;

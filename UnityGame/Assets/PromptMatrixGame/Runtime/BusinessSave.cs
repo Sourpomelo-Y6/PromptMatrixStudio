@@ -19,11 +19,14 @@ namespace PromptMatrixGame.Rules
         private const int PlannedRule = 4;
         private const int StaffingRule = 5;
         private const int EquipmentRule = 6;
+        private const int PolicyRule = 7;
         private static Equipment Waiting(bool buy) => buy ? Equipment.WaitingArea : Equipment.None;
         private string[] eligible;
         private string[] starters;
         public bool UsesStaffing => RuleVersion == StaffingRule || UsesEquipment;
-        public bool UsesEquipment => RuleVersion == EquipmentRule;
+        public bool UsesEquipment => RuleVersion == EquipmentRule || UsesPolicies;
+        public bool UsesPolicies => RuleVersion == PolicyRule;
+        public ServicePolicy Policy { get; private set; }
         public Equipment Owned => book.Owned;
         public int MorningRecovery => book.MorningRecovery;
         public WorkSchedule Draft { get; private set; }
@@ -95,13 +98,14 @@ namespace PromptMatrixGame.Rules
         internal BusinessSave(string directory, Func<string, string> resolve, string fingerprint,
             Guid id, Func<uint, int, int, ManualFloor> factory, bool create,
             IEnumerable<string> arrivalRoster = null, uint? newArrivalSeed = null,
-            IEnumerable<string> initialEmployees = null, bool newEquipment = false)
+            IEnumerable<string> initialEmployees = null, bool newEquipment = false, bool newPolicies = false)
         {
             if (id == Guid.Empty) throw new ArgumentException(nameof(id));
             Id = id;
             roster = arrivalRoster?.ToArray();
             if (newArrivalSeed.HasValue && (!create || roster == null))
                 throw new ArgumentException(nameof(newArrivalSeed));
+            if (newPolicies && !newEquipment) throw new ArgumentException(nameof(newPolicies));
             if (newEquipment && initialEmployees == null) throw new ArgumentException(nameof(newEquipment));
             if (initialEmployees != null && !newArrivalSeed.HasValue)
                 throw new ArgumentException(nameof(initialEmployees));
@@ -119,7 +123,7 @@ namespace PromptMatrixGame.Rules
                 arrivalSeed = newArrivalSeed.GetValueOrDefault();
                 if (initialEmployees != null)
                 {
-                    RuleVersion = newEquipment ? EquipmentRule : StaffingRule;
+                    RuleVersion = newPolicies ? PolicyRule : newEquipment ? EquipmentRule : StaffingRule;
                     eligible = factory(2, 4, 2).PlayableEmployees();
                     starters = initialEmployees.OrderBy(id => id, StringComparer.Ordinal).ToArray();
                     book = new DailyLedger(eligible, starters, equipmentEnabled: UsesEquipment);
@@ -166,7 +170,7 @@ namespace PromptMatrixGame.Rules
             if (RuleVersion >= PlannedRule)
             {
                 Require(CurrentPlan.Day == book.NextDay);
-                floor = floor.WithPlan(CurrentPlan, roster, schedule?.Shifts.Keys);
+                floor = floor.WithPlan(CurrentPlan, roster, schedule?.Shifts.Keys, Policy);
             }
             if (UsesProgression) floor.SetOpening(Opening, RuleVersion);
             if (UsesStaffing) floor.SetSchedule(schedule);
@@ -190,16 +194,26 @@ namespace PromptMatrixGame.Rules
         }
 
         // Drafts can be unaffordable. Only Open commits the roster and checks funding.
-        public void SaveDraft(long generation, int seats, WorkSchedule schedule, bool buy = false, bool defer = false) =>
-            SaveDraft(generation, seats, schedule, Waiting(buy), defer);
+        public void SaveDraft(long generation, int seats, WorkSchedule schedule, bool buy = false, bool defer = false,
+            ServicePolicy? policy = null) =>
+            SaveDraft(generation, seats, schedule, Waiting(buy), defer, policy);
 
-        public void SaveDraft(long generation, int seats, WorkSchedule schedule, Equipment buy, bool defer = false)
+        public void SavePolicy(long generation, ServicePolicy policy)
+        {
+            Check(generation);
+            Require(UsesPolicies && Phase == BusinessPhase.Preparing);
+            Save(BusinessPhase.Preparing, DraftSeats, draft: Draft, draftBuy: DraftPurchases,
+                defer: DraftDeferred, selection: policy);
+        }
+
+        public void SaveDraft(long generation, int seats, WorkSchedule schedule, Equipment buy, bool defer = false,
+            ServicePolicy? policy = null)
         {
             Check(generation);
             Require(UsesStaffing && Phase == BusinessPhase.Preparing && seats >= 2 && seats <= 4);
             Quote(schedule, buy);
             Require(!defer || (buy == Equipment.None && CanDefer(schedule)));
-            Save(BusinessPhase.Preparing, seats, draft: schedule, draftBuy: buy, defer: defer);
+            Save(BusinessPhase.Preparing, seats, draft: schedule, draftBuy: buy, defer: defer, selection: policy);
         }
 
         public void OpenDraft(long generation)
@@ -230,7 +244,7 @@ namespace PromptMatrixGame.Rules
             active = null;
         }
 
-        private sealed class Journal : IScheduledJournal
+        private sealed class Journal : IPolicyJournal
         {
             private readonly BusinessSave owner;
             private readonly ManualFloor floor;
@@ -241,6 +255,7 @@ namespace PromptMatrixGame.Rules
                 this.floor = floor;
                 this.initial = initial;
             }
+            public ServicePolicy Policy => owner.UsesPolicies ? owner.Policy : ServicePolicy.Standard;
             public string Fingerprint => owner.file.Fingerprint;
             public string Notice => owner.Notice;
             public bool Uncertain => owner.file.Uncertain;
@@ -414,6 +429,7 @@ namespace PromptMatrixGame.Rules
                 if (costs.Has(Equipment.FifthSeat)) seats = 5;
                 w.Write((byte)costs.Purchased);
             }
+            if (UsesPolicies) w.Write((byte)(result?.Policy ?? Policy));
             w.Write(seats);
             if (UsesProgression) mornings[day - 1].Write(w);
             if (RuleVersion >= PlannedRule) WritePlan(w, plans[day - 1]);
@@ -436,15 +452,19 @@ namespace PromptMatrixGame.Rules
 
         private void Save(BusinessPhase phase, int seats = 0, byte[] bytes = null, DailyResult result = null, Equipment buy = Equipment.None,
             WorkSchedule openingSchedule = null, bool defer = false,
-            WorkSchedule draft = null, Equipment draftBuy = Equipment.None)
+            WorkSchedule draft = null, Equipment draftBuy = Equipment.None, ServicePolicy? selection = null)
         {
+            if (selection.HasValue)
+                Require(UsesPolicies && phase == BusinessPhase.Preparing && Enum.IsDefined(typeof(ServicePolicy), selection.Value));
+            // A policy-only edit is a draft write even when no staffing draft exists.
+            bool editing = draft != null || selection.HasValue;
             using var stream = new MemoryStream((int)postedDays.Length + 16384);
             using var w = new BinaryWriter(stream);
             int? purchased = (buy & Equipment.WaitingArea) != 0 ? book.NextDay : PurchaseDay;
             var next = UsesProgression && phase == BusinessPhase.Preparing ?
-                (draft == null ? NextMorning() : Opening) : null;
-            var nextBlock = RuleVersion >= PlannedRule && next != null && draft == null ? BlockFor(next.Day) : block;
-            var pending = draft != null ? CurrentPlan : nextBlock != null && next != null ? nextBlock.Plan(next, roster, History) : null;
+                (editing ? Opening : NextMorning()) : null;
+            var nextBlock = RuleVersion >= PlannedRule && next != null && !editing ? BlockFor(next.Day) : block;
+            var pending = editing ? CurrentPlan : nextBlock != null && next != null ? nextBlock.Plan(next, roster, History) : null;
             w.Write(RuleVersion >= PlannedRule ? RuleVersion : UsesProgression ? 3 : purchased.HasValue ? 2 : 1);
             w.Write(file.Fingerprint);
             w.Write(Id.ToByteArray());
@@ -464,7 +484,7 @@ namespace PromptMatrixGame.Rules
                     if (UsesStaffing)
                     {
                         WriteRoster(w);
-                        w.Write(checked(draftWrites + (draft != null ? 1 : 0)));
+                        w.Write(checked(draftWrites + (editing ? 1 : 0)));
                     }
                 }
             }
@@ -476,6 +496,7 @@ namespace PromptMatrixGame.Rules
             if (pending != null) WritePlan(w, pending);
             if (UsesStaffing && phase == BusinessPhase.Preparing)
             {
+                if (UsesPolicies) w.Write((byte)(selection ?? Policy));
                 w.Write(draft == null ? 0 : seats);
                 if (draft != null)
                 {
@@ -488,8 +509,9 @@ namespace PromptMatrixGame.Rules
             DraftPurchases = draftBuy;
             DraftDeferred = draft != null && defer;
             DraftSeats = draft == null ? 0 : seats;
-            if (draft != null)
+            if (editing)
             {
+                Policy = selection ?? Policy;
                 draftWrites++;
                 Generation++;
                 return;
@@ -519,11 +541,18 @@ namespace PromptMatrixGame.Rules
             mornings.Add(morning);
         }
 
+        private static ServicePolicy ReadPolicy(BinaryReader r)
+        {
+            var policy = (ServicePolicy)r.ReadByte();
+            Require(Enum.IsDefined(typeof(ServicePolicy), policy));
+            return policy;
+        }
+
         private void Restore(byte[] bytes)
         {
             using var r = new BinaryReader(new MemoryStream(bytes));
             int version = r.ReadInt32();
-            Require(version >= 1 && version <= EquipmentRule && r.ReadString() == file.Fingerprint &&
+            Require(version >= 1 && version <= PolicyRule && r.ReadString() == file.Fingerprint &&
                 new Guid(r.ReadBytes(16)) == Id);
             Generation = r.ReadInt64();
             Phase = (BusinessPhase)r.ReadByte();
@@ -567,6 +596,7 @@ namespace PromptMatrixGame.Rules
                 var waiting = Waiting(PurchaseDay == book.NextDay);
                 var buy = UsesEquipment ? (Equipment)r.ReadByte() : waiting;
                 Require((buy & Equipment.WaitingArea) == waiting);
+                if (UsesPolicies) Policy = ReadPolicy(r);
                 int seats = r.ReadInt32();
                 if (UsesProgression) RestoreMorning(r);
                 bool defer = false;
@@ -602,6 +632,7 @@ namespace PromptMatrixGame.Rules
             if (UsesProgression && Phase == BusinessPhase.Preparing) RestoreMorning(r);
             if (UsesStaffing && Phase == BusinessPhase.Preparing)
             {
+                if (UsesPolicies) Policy = ReadPolicy(r);
                 DraftSeats = r.ReadInt32();
                 if (DraftSeats != 0)
                 {

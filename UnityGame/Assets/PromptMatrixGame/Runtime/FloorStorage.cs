@@ -238,7 +238,7 @@ namespace PromptMatrixGame.Rules
         internal void Attach(IFloorStorage store, bool restoreSeats = false)
         {
             // Legacy journals replay automatic choices without a policy field.
-            if (Policy != ServicePolicy.Standard)
+            if (Policy != ServicePolicy.Standard && (!(store is IPolicyJournal journalStore) || journalStore.Policy != Policy))
                 throw new InvalidOperationException("この保存形式では標準の接客方針のみ使用できます。");
             if ((Schedule != null && !(store is IScheduledJournal)) || storage != null || Revision != 0)
                 throw new InvalidOperationException();
@@ -271,6 +271,8 @@ namespace PromptMatrixGame.Rules
 
     // Only the enclosing business record can reconstruct the schedule before replay.
     internal interface IScheduledJournal : IFloorStorage { }
+
+    internal interface IPolicyJournal : IScheduledJournal { ServicePolicy Policy { get; } }
 
     internal interface IFloorStorage
     {

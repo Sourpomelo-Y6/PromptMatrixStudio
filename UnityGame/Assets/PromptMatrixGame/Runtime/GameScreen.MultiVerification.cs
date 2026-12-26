@@ -49,7 +49,46 @@ namespace PromptMatrixGame
             verifyLegacyBusiness = stage.StartsWith("g10-", StringComparison.Ordinal) || stage.StartsWith("f9-", StringComparison.Ordinal);
             verifyPlanOnly=stage.StartsWith("g11-",StringComparison.Ordinal);
             verifyStaffingOnly=stage.StartsWith("h12-",StringComparison.Ordinal);
-            if(stage.StartsWith("h13-",StringComparison.Ordinal))
+            verifyEquipmentOnly=stage.StartsWith("h13-",StringComparison.Ordinal);
+            if(stage.StartsWith("f14-",StringComparison.Ordinal))
+            {
+                Click("Business");
+                if(stage=="f14-create")
+                {
+                    Click("NewBusiness"); Click("CreateTeam");
+                    Check(business.RuleVersion==7 && business.Policy==ServicePolicy.Standard,"new policy slot");
+                    business.SaveDraft(business.Generation,seats,pendingShifts,purchases,allowDebt,ServicePolicy.Turnover);
+                }
+                else
+                {
+                    Click("Resume0");
+                    Check(business.UsesPolicies && business.Policy==ServicePolicy.Turnover,"policy");
+                    if(stage=="f14-open")
+                    {
+                        Check(business.Draft!=null,"draft");
+                        Click("ModeAutomatic"); Click("Open"); Click("ConfirmOpen");
+                        for(int i=0;i<5;i++) Click("Step");
+                        Check(multi.Policy==business.Policy && multi.Time==5 && multi.Occupied.Any(),"playing");
+                    }
+                    else if(stage=="f14-close")
+                    {
+                        Check(multi.Time==5 && multi.Policy==business.Policy,"replay");
+                        Click("Run");
+                        for(int i=0;i<60 && multi.Running;i++){nextTick=0;UpdateMulti();}
+                        Check(page==FloorPage.Summary && business.History.Single().Policy==business.Policy,"posted");
+                    }
+                    else
+                    {
+                        Check(stage=="f14-next" && business.Phase==BusinessPhase.Posted,"posted again");
+                        Click("NextDay");
+                        Check(business.CurrentPlan.Day==2 && business.Policy==ServicePolicy.Turnover,"next");
+                    }
+                }
+                File.WriteAllText(Path.Combine(root,stage+".txt"),
+                    $"checks={checks} format={business.RuleVersion} policy={business.Policy} phase={business.Phase} balance={business.Balance}");
+                return;
+            }
+            if(verifyEquipmentOnly)
             {
                 Click("Business");
                 void OpenShop()
