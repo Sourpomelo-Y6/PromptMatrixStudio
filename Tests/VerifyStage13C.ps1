@@ -7,7 +7,7 @@ $run=New-Item -ItemType Directory "$repo/TestResults/13C-$([guid]::NewGuid().ToS
 Write-Host $run.FullName
 # Only the disposable Debug copies permit experimental equipment.
 $files=@("$repo/PromptMatrixStudio/Common/StudioStorage.cs","$PSScriptRoot/EquipmentTrials.cs")
-foreach ($name in 'NormalPlaySession','NormalPlaySessionV2','NormalPlaySessionV3','WorkSchedule','ManualFloor','AutomaticFloor','FloorStorage','DailyFinance','ServiceRecords','OpeningConditions','ArrivalPlan','BusinessSave','BusinessAnalysis','StaffingAdvice') {
+foreach ($name in 'NormalPlaySession','NormalPlaySessionV2','NormalPlaySessionV3','WorkSchedule','StaffGrowth','ManualFloor','AutomaticFloor','FloorStorage','DailyFinance','ServiceRecords','OpeningConditions','ArrivalPlan','BusinessSave','BusinessAnalysis','StaffingAdvice') {
     $source=Get-Content "$runtime/$name.cs" -Raw -Encoding utf8
     $copy=switch ($name) {
         'WorkSchedule' { $source.Replace('Fatigue - RecoveryAmount(restRoom))', 'Fatigue - RecoveryAmount(restRoom) - EquipmentTrials.OffBonus)') }

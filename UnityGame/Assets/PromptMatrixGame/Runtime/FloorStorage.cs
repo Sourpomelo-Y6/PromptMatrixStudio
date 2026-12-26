@@ -192,6 +192,12 @@ namespace PromptMatrixGame.Rules
             }
             w.Write(Completed);
             w.Write(Sales);
+            if (UsesTraining)
+            {
+                w.Write(ExtraActions);
+                foreach (var id in training.Keys.OrderBy(x => x, StringComparer.Ordinal))
+                    w.Write((ushort)training[id].SpeedCredit);
+            }
             // Old manual-only format 5 records keep their exact byte representation.
             if (Mode != ServiceMode.Manual)
             {
@@ -241,7 +247,7 @@ namespace PromptMatrixGame.Rules
 
         internal void Attach(IFloorStorage store, bool restoreSeats = false)
         {
-            if (UsesTraining) throw new InvalidOperationException("育成に対応した保存形式が必要です。");
+            if (UsesTraining && (!(store is ITrainingJournal trained) || !trained.UsesTraining)) throw new InvalidOperationException("育成に対応した保存形式が必要です。");
             // Legacy journals replay automatic choices without a policy field.
             if (Policy != ServicePolicy.Standard && (!(store is IPolicyJournal journalStore) || journalStore.Policy != Policy))
                 throw new InvalidOperationException("この保存形式では標準の接客方針のみ使用できます。");
@@ -278,6 +284,8 @@ namespace PromptMatrixGame.Rules
     internal interface IScheduledJournal : IFloorStorage { }
 
     internal interface IPolicyJournal : IScheduledJournal { ServicePolicy Policy { get; } }
+
+    internal interface ITrainingJournal : IPolicyJournal { bool UsesTraining { get; } }
 
     internal interface IFloorStorage
     {

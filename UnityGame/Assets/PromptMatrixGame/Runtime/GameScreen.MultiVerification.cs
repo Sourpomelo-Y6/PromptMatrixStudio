@@ -50,7 +50,8 @@ namespace PromptMatrixGame
             verifyPlanOnly=stage.StartsWith("g11-",StringComparison.Ordinal);
             verifyStaffingOnly=stage.StartsWith("h12-",StringComparison.Ordinal);
             verifyEquipmentOnly=stage.StartsWith("h13-",StringComparison.Ordinal);
-            if(stage.StartsWith("h14-",StringComparison.Ordinal))
+            verifyPolicyOnly=stage.StartsWith("h14-",StringComparison.Ordinal);
+            if(verifyPolicyOnly)
             {
                 Click("Business");
                 bool HasText(string value)=>multiRoot.GetComponentsInChildren<Text>().Any(t=>t.text.Contains(value));
@@ -123,27 +124,33 @@ namespace PromptMatrixGame
                     $"{Screen.width}x{Screen.height} checks={checks} {result}");
                 return;
             }
-            if(stage.StartsWith("f14-",StringComparison.Ordinal))
+            bool trainingCheck=stage.StartsWith("f15-",StringComparison.Ordinal);
+            if(trainingCheck || stage.StartsWith("f14-",StringComparison.Ordinal))
             {
                 Click("Business");
-                if(stage=="f14-create")
+                verifyPolicyOnly=!trainingCheck;
+                string prefix=trainingCheck?"f15-":"f14-";
+                if(stage==prefix+"create")
                 {
                     Click("NewBusiness"); Click("CreateTeam");
-                    Check(business.RuleVersion==7 && business.Policy==ServicePolicy.Standard,"new policy slot");
+                    Check(business.RuleVersion==(trainingCheck?8:7) && business.Policy==ServicePolicy.Standard,"new policy slot");
                     business.SaveDraft(business.Generation,seats,pendingShifts,purchases,allowDebt,ServicePolicy.Turnover);
+                    if(trainingCheck) business.SaveTraining(business.Generation,business.HiredOn.Keys.First(),TrainingPolicy.Speed);
                 }
                 else
                 {
                     Click("Resume0");
                     Check(business.UsesPolicies && business.Policy==ServicePolicy.Turnover,"policy");
-                    if(stage=="f14-open")
+                    Check(business.UsesTraining==trainingCheck,"training format");
+                    if(trainingCheck) Check(business.PlannedTraining(business.HiredOn.Keys.First())==TrainingPolicy.Speed,"training policy");
+                    if(stage==prefix+"open")
                     {
                         Check(business.Draft!=null,"draft");
                         Click("ModeAutomatic"); Click("Open"); Click("ConfirmOpen");
                         for(int i=0;i<5;i++) Click("Step");
                         Check(multi.Policy==business.Policy && multi.Time==5 && multi.Occupied.Any(),"playing");
                     }
-                    else if(stage=="f14-close")
+                    else if(stage==prefix+"close")
                     {
                         Check(multi.Time==5 && multi.Policy==business.Policy,"replay");
                         Click("Run");
@@ -152,8 +159,9 @@ namespace PromptMatrixGame
                     }
                     else
                     {
-                        Check(stage=="f14-next" && business.Phase==BusinessPhase.Posted,"posted again");
+                        Check(stage==prefix+"next" && business.Phase==BusinessPhase.Posted,"posted again");
                         Click("NextDay");
+                        if(trainingCheck) Check(business.History.Single().NextTraining.Values.Any(g=>g.Speed.Points>0),"experience");
                         Check(business.CurrentPlan.Day==2 && business.Policy==ServicePolicy.Turnover,"next");
                     }
                 }

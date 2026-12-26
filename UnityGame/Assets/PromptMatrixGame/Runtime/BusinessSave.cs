@@ -25,7 +25,13 @@ namespace PromptMatrixGame.Rules
         private string[] starters;
         public bool UsesStaffing => RuleVersion == StaffingRule || UsesEquipment;
         public bool UsesEquipment => RuleVersion == EquipmentRule || UsesPolicies;
-        public bool UsesPolicies => RuleVersion == PolicyRule;
+        private const int TrainingRule = 8;
+        public bool UsesTraining => RuleVersion == TrainingRule;
+        public bool UsesPolicies => RuleVersion == PolicyRule || UsesTraining;
+        private Dictionary<string, TrainingPolicy> trainingDraft = new Dictionary<string, TrainingPolicy>(StringComparer.Ordinal);
+        public StaffGrowth TrainingOf(string id) => book.TrainingOf(id);
+        public TrainingPolicy PlannedTraining(string id) =>
+            trainingDraft.TryGetValue(id, out var policy) ? policy : TrainingOf(id).Policy;
         public ServicePolicy Policy { get; private set; }
         public Equipment Owned => book.Owned;
         public int MorningRecovery => book.MorningRecovery;
@@ -98,13 +104,15 @@ namespace PromptMatrixGame.Rules
         internal BusinessSave(string directory, Func<string, string> resolve, string fingerprint,
             Guid id, Func<uint, int, int, ManualFloor> factory, bool create,
             IEnumerable<string> arrivalRoster = null, uint? newArrivalSeed = null,
-            IEnumerable<string> initialEmployees = null, bool newEquipment = false, bool newPolicies = false)
+            IEnumerable<string> initialEmployees = null, bool newEquipment = false, bool newPolicies = false,
+            bool newTraining = false, IReadOnlyDictionary<string, StaffTalent> talents = null)
         {
             if (id == Guid.Empty) throw new ArgumentException(nameof(id));
             Id = id;
             roster = arrivalRoster?.ToArray();
             if (newArrivalSeed.HasValue && (!create || roster == null))
                 throw new ArgumentException(nameof(newArrivalSeed));
+            if (newTraining && !newPolicies || talents != null && !newTraining) throw new ArgumentException(nameof(newTraining));
             if (newPolicies && !newEquipment) throw new ArgumentException(nameof(newPolicies));
             if (newEquipment && initialEmployees == null) throw new ArgumentException(nameof(newEquipment));
             if (initialEmployees != null && !newArrivalSeed.HasValue)
@@ -123,10 +131,11 @@ namespace PromptMatrixGame.Rules
                 arrivalSeed = newArrivalSeed.GetValueOrDefault();
                 if (initialEmployees != null)
                 {
-                    RuleVersion = newPolicies ? PolicyRule : newEquipment ? EquipmentRule : StaffingRule;
+                    RuleVersion = newTraining ? TrainingRule : newPolicies ? PolicyRule : newEquipment ? EquipmentRule : StaffingRule;
                     eligible = factory(2, 4, 2).PlayableEmployees();
                     starters = initialEmployees.OrderBy(id => id, StringComparer.Ordinal).ToArray();
-                    book = new DailyLedger(eligible, starters, equipmentEnabled: UsesEquipment);
+                    book = new DailyLedger(eligible, starters, equipmentEnabled: UsesEquipment,
+                        trainingEnabled: UsesTraining, talents: talents);
                 }
                 Save(BusinessPhase.Preparing);
             }
@@ -187,9 +196,11 @@ namespace PromptMatrixGame.Rules
             if ((buy & Equipment.WaitingArea) != 0 && (PurchaseDay.HasValue || !UsesStaffing && Quote(true).Shortfall(Balance) != 0))
                 throw new InvalidOperationException("購入済み、または待合の購入資金が不足しています。");
             var floor = NewFloor(seats, buy, schedule, defer);
-            floor.Attach(new Journal(this, floor, null));
+            var choices = UsesTraining ? schedule.Shifts.Keys.ToDictionary(id => id, PlannedTraining, StringComparer.Ordinal) : null;
+            if (!UsesTraining) floor.Attach(new Journal(this, floor, null));
             Save(BusinessPhase.Serving, seats, buy: buy, openingSchedule: schedule, defer: defer);
-            book.Open(floor, buy, defer);
+            book.Open(floor, buy, defer, choices);
+            if (UsesTraining) floor.Attach(new Journal(this, floor, null));
             Floor = floor;
         }
 
@@ -197,6 +208,16 @@ namespace PromptMatrixGame.Rules
         public void SaveDraft(long generation, int seats, WorkSchedule schedule, bool buy = false, bool defer = false,
             ServicePolicy? policy = null) =>
             SaveDraft(generation, seats, schedule, Waiting(buy), defer, policy);
+
+        public void SaveTraining(long generation, string id, TrainingPolicy policy)
+        {
+            Check(generation);
+            Require(UsesTraining && Phase == BusinessPhase.Preparing && policy <= TrainingPolicy.Stamina &&
+                (HiredOn.ContainsKey(id) || Draft?.Shifts.ContainsKey(id) == true));
+            var changes = new Dictionary<string, TrainingPolicy>(trainingDraft, StringComparer.Ordinal) { [id] = policy };
+            Save(BusinessPhase.Preparing, DraftSeats, draft: Draft, draftBuy: DraftPurchases,
+                defer: DraftDeferred, training: changes);
+        }
 
         public void SavePolicy(long generation, ServicePolicy policy)
         {
@@ -244,7 +265,7 @@ namespace PromptMatrixGame.Rules
             active = null;
         }
 
-        private sealed class Journal : IPolicyJournal
+        private sealed class Journal : ITrainingJournal
         {
             private readonly BusinessSave owner;
             private readonly ManualFloor floor;
@@ -255,6 +276,7 @@ namespace PromptMatrixGame.Rules
                 this.floor = floor;
                 this.initial = initial;
             }
+            public bool UsesTraining => owner.UsesTraining;
             public ServicePolicy Policy => owner.UsesPolicies ? owner.Policy : ServicePolicy.Standard;
             public string Fingerprint => owner.file.Fingerprint;
             public string Notice => owner.Notice;
@@ -348,6 +370,11 @@ namespace PromptMatrixGame.Rules
             w.Write(eligible.Length);
             foreach (var id in eligible) w.Write(id);
             foreach (var id in eligible) w.Write(starters.Contains(id));
+            if (UsesTraining)
+            {
+                w.Write((byte)1); // Growth rules, including initial level and XP scale.
+                foreach (var id in eligible) w.Write((byte)TrainingOf(id).Talent);
+            }
         }
 
         private void ReadRoster(BinaryReader r)
@@ -363,7 +390,14 @@ namespace PromptMatrixGame.Rules
                 if (flag == 1) selected.Add(id);
             }
             starters = selected.ToArray();
-            book = new DailyLedger(eligible, starters, equipmentEnabled: UsesEquipment);
+            Dictionary<string, StaffTalent> talents = null;
+            if (UsesTraining)
+            {
+                Require(r.ReadByte() == 1);
+                talents = eligible.ToDictionary(id => id, id => (StaffTalent)r.ReadByte(), StringComparer.Ordinal);
+            }
+            book = new DailyLedger(eligible, starters, equipmentEnabled: UsesEquipment,
+                trainingEnabled: UsesTraining, talents: talents);
         }
 
         // The package fixes the order and length. 255 denotes a candidate not yet hired.
@@ -418,6 +452,28 @@ namespace PromptMatrixGame.Rules
                 if (result.NextFatigue.TryGetValue(id, out int fatigue)) w.Write((byte)fatigue);
         }
 
+        private static TrainingPolicy ReadTraining(BinaryReader r)
+        {
+            var policy = (TrainingPolicy)r.ReadByte();
+            Require(policy <= TrainingPolicy.Stamina);
+            return policy;
+        }
+
+        private void WriteGrowth(BinaryWriter w, DailyResult result)
+        {
+            w.Write(result.ExtraActions);
+            foreach (var id in eligible)
+            {
+                if (!result.NextTraining.TryGetValue(id, out var state)) continue;
+                w.Write((ushort)state.SpeedCredit);
+                foreach (var skill in new[] { state.Service, state.Speed, state.Stamina })
+                {
+                    w.Write((byte)skill.Level);
+                    w.Write(skill.Points);
+                }
+            }
+        }
+
         private void WriteDay(BinaryWriter w, int day, int seats, byte[] bytes, DailyResult result,
             WorkSchedule openingSchedule = null, bool defer = false, Equipment buy = Equipment.None)
         {
@@ -438,6 +494,10 @@ namespace PromptMatrixGame.Rules
                 var schedule = result?.Schedule ?? openingSchedule ?? Floor.Schedule;
                 WriteStaff(w, schedule, result?.Deferred ?? (openingSchedule != null ? defer : book.Deferred),
                     result?.HiredOn ?? HiredOn, day, costs);
+                if (UsesTraining)
+                    foreach (var id in eligible)
+                        if (schedule.Shifts.ContainsKey(id))
+                            w.Write((byte)(result == null ? PlannedTraining(id) : result.NextTraining[id].Policy));
             }
             w.Write(bytes?.Length ?? 0);
             if (bytes != null) w.Write(bytes);
@@ -447,17 +507,25 @@ namespace PromptMatrixGame.Rules
             w.Write(result.Expenses);
             w.Write(result.Closing);
             if (UsesStaffing) WriteFatigue(w, result);
+            if (UsesTraining) WriteGrowth(w, result);
             if (UsesProgression) WriteVisits(w, result);
         }
 
         private void Save(BusinessPhase phase, int seats = 0, byte[] bytes = null, DailyResult result = null, Equipment buy = Equipment.None,
             WorkSchedule openingSchedule = null, bool defer = false,
-            WorkSchedule draft = null, Equipment draftBuy = Equipment.None, ServicePolicy? selection = null)
+            WorkSchedule draft = null, Equipment draftBuy = Equipment.None, ServicePolicy? selection = null,
+            Dictionary<string, TrainingPolicy> training = null)
         {
             if (selection.HasValue)
                 Require(UsesPolicies && phase == BusinessPhase.Preparing && Enum.IsDefined(typeof(ServicePolicy), selection.Value));
             // A policy-only edit is a draft write even when no staffing draft exists.
-            bool editing = draft != null || selection.HasValue;
+            bool editing = draft != null || selection.HasValue || training != null;
+            if (UsesTraining && editing)
+            {
+                training = (training ?? trainingDraft)
+                    .Where(p => HiredOn.ContainsKey(p.Key) || draft?.Shifts.ContainsKey(p.Key) == true)
+                    .ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+            }
             using var stream = new MemoryStream((int)postedDays.Length + 16384);
             using var w = new BinaryWriter(stream);
             int? purchased = (buy & Equipment.WaitingArea) != 0 ? book.NextDay : PurchaseDay;
@@ -503,8 +571,16 @@ namespace PromptMatrixGame.Rules
                     w.Write((byte)draftBuy);
                     WriteStaff(w, draft, defer, HiredOn, book.NextDay, Quote(draft, draftBuy));
                 }
+                if (UsesTraining)
+                    foreach (var id in eligible)
+                        w.Write(training != null && training.TryGetValue(id, out var value) ? (byte)value : byte.MaxValue);
             }
             file.Write(stream.ToArray());
+            if (UsesTraining)
+            {
+                if (editing) trainingDraft = training;
+                else trainingDraft.Clear();
+            }
             Draft = draft;
             DraftPurchases = draftBuy;
             DraftDeferred = draft != null && defer;
@@ -552,7 +628,7 @@ namespace PromptMatrixGame.Rules
         {
             using var r = new BinaryReader(new MemoryStream(bytes));
             int version = r.ReadInt32();
-            Require(version >= 1 && version <= PolicyRule && r.ReadString() == file.Fingerprint &&
+            Require(version >= 1 && version <= TrainingRule && r.ReadString() == file.Fingerprint &&
                 new Guid(r.ReadBytes(16)) == Id);
             Generation = r.ReadInt64();
             Phase = (BusinessPhase)r.ReadByte();
@@ -601,13 +677,17 @@ namespace PromptMatrixGame.Rules
                 if (UsesProgression) RestoreMorning(r);
                 bool defer = false;
                 var schedule = UsesStaffing ? ReadStaff(r, buy, out defer) : null;
+                Dictionary<string, TrainingPolicy> choices = null;
+                if (UsesTraining)
+                    choices = eligible.Where(schedule.Shifts.ContainsKey)
+                        .ToDictionary(id => id, id => ReadTraining(r), StringComparer.Ordinal);
                 // Never construct a five-seat floor from an unverified seat count.
                 var floor = NewFloor(UsesEquipment && seats == 5 ? 4 : seats, buy, schedule, defer);
                 int length = r.ReadInt32();
                 Require(length >= 0 && length <= bytes.Length - r.BaseStream.Position);
                 var payload = length == 0 ? null : r.ReadBytes(length);
                 uint seed = book.NextSeed;
-                book.Open(floor, buy, defer);
+                book.Open(floor, buy, defer, choices);
                 Require(floor.SeatCount == seats);
                 floor.Attach(new Journal(this, floor, payload));
                 Require(floor.DaySeed == seed);
@@ -619,6 +699,7 @@ namespace PromptMatrixGame.Rules
                     Require(result.Opening == r.ReadInt64() && result.Sales == r.ReadInt64() &&
                         result.Expenses == r.ReadInt64() && result.Closing == r.ReadInt64());
                     if (UsesStaffing) Verify(r, w => WriteFatigue(w, result));
+                    if (UsesTraining) Verify(r, w => WriteGrowth(w, result));
                     if (UsesProgression) Verify(r, w => WriteVisits(w, result));
                     journals.Add(payload);
                     expected += i == count - 1 && Phase == BusinessPhase.Posted ? 1 : 2;
@@ -644,6 +725,15 @@ namespace PromptMatrixGame.Rules
                     DraftDeferred = deferred;
                     Require(!deferred || (DraftPurchases == Equipment.None && CanDefer(Draft)));
                 }
+                if (UsesTraining)
+                    foreach (var id in eligible)
+                    {
+                        byte value = r.ReadByte();
+                        if (value == byte.MaxValue) continue;
+                        Require(draftWrites > 0 && value <= (byte)TrainingPolicy.Stamina &&
+                            (HiredOn.ContainsKey(id) || Draft?.Shifts.ContainsKey(id) == true));
+                        trainingDraft.Add(id, (TrainingPolicy)value);
+                    }
             }
             if (savedBlock != null)
             {

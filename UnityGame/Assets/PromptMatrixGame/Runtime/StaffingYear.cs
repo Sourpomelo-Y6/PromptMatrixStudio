@@ -21,6 +21,7 @@ namespace PromptMatrixGame.Rules
                 if(UsesPolicies) { w.Write((byte)d.Policy); w.Write((byte)Policy); }
                 WriteStaff(w,d.Schedule,d.Deferred,d.HiredOn,d.Day,d.Costs);
                 WriteFatigue(w,d);
+                if(UsesTraining) WriteGrowth(w,d);
                 if(UsesEquipment) w.Write((byte)d.Costs.Purchased);
                 foreach(var v in d.Visits)
                 {
@@ -50,7 +51,7 @@ namespace PromptMatrixGame.Rules
         }
 
         internal static void VerifyStaffingYear(string root,Func<string,string> resolve,bool restart,
-            Action<BusinessSave,int> render=null,bool equipment=false,bool policies=false)
+            Action<BusinessSave,int> render=null,bool equipment=false,bool policies=false,bool training=false)
         {
             var id=Guid.NewGuid();
             var staff=new[]{"staff","staff2","staff3","staff4","staff5"};
@@ -63,7 +64,7 @@ namespace PromptMatrixGame.Rules
                     (a,b,c,d)=>new NormalPlayAsset($"{a}-{b}-{c}-{d%3+1}","mock.png","台詞","描写")),
                 seed,seats,capacity:cap,interactions:types,affinity:Match);
             BusinessSave Load(bool create=false)=>new BusinessSave(root,resolve,new string('a',64),id,Factory,
-                create,guests,create?(uint?)42:null,create?staff.Take(4):null,create && equipment,create && policies);
+                create,guests,create?(uint?)42:null,create?staff.Take(4):null,create && equipment,create && policies,create && training);
             var b=Load(true);
             int days=policies && !restart ? 1000 : 365;
             using var log=new StreamWriter(resolve(Path.Combine(root,"year.csv"))){AutoFlush=true};
@@ -74,7 +75,7 @@ namespace PromptMatrixGame.Rules
             for(int day=1;day<=days;day++)
             {
                 bool benchmark=day==30 || day==100 || day==365 || day==1000;
-                bool disk=restart || benchmark || (policies && day<=365);
+                bool disk=restart || benchmark || (policies && !training && day<=365);
                 var choice=(ServicePolicy)((day-1)%3);
                 var buy=day==2 ? Equipment.WaitingArea :
                     equipment && day==10 ? Equipment.Comfort :
@@ -96,9 +97,9 @@ namespace PromptMatrixGame.Rules
                     // The same command log is committed in the morning snapshot, like Stage 11-H.
                     if(policies) b.Policy=choice;
                     f=b.NewFloor(4,buy,suggestion.Schedule,false);
-                    capture=new FixtureJournal(b.file.Fingerprint,b.Policy);
-                    f.Attach(capture);
+                    capture=new FixtureJournal(b.file.Fingerprint,b.Policy,training);
                     b.book.Open(f,buy);
+                    f.Attach(capture);
                 }
                 Require(f.ChangeMode(f.Revision,ServiceMode.Automatic));
                 var steps=new List<double>();
@@ -126,7 +127,7 @@ namespace PromptMatrixGame.Rules
                 if(equipment) Require(b.UsesEquipment && b.History.Last().Costs.Purchased==buy &&
                     f.SeatCount==(day>=15?5:4) && f.WaitingPatience==(day>=10?5:4));
                 if(policies) Require(b.UsesPolicies && f.Policy==choice && b.History.Last().Policy==choice &&
-                    (day>365 || b.Generation==commits+1));
+                    (training || day>365 || b.Generation==commits+1));
                 var row=b.StaffingRecord();
                 Require(b.CurrentPlan.Kind==forecast && b.Balance==2500+b.book.TotalNet);
                 void Record(string name,List<double> samples)
@@ -181,6 +182,8 @@ namespace PromptMatrixGame.Rules
 #if STAGE12I_DAILY
     public static class StaffingYearChecks
     {
+        public static void Training(string root)=>BusinessSave.VerifyStaffingYear(root,
+            PromptMatrixStudio.Common.StudioStorage.ResolveDataFile,false,null,true,true,true);
         public static void Run(string root,bool equipment=false,bool policies=false)=>BusinessSave.VerifyStaffingYear(root,
             PromptMatrixStudio.Common.StudioStorage.ResolveDataFile,true,null,equipment,policies);
     }
