@@ -76,24 +76,25 @@ namespace PromptMatrixGame
             if (!string.IsNullOrEmpty(saveVerification))
             {
 #if DEVELOPMENT_BUILD || UNITY_EDITOR
-                if (saveVerification=="h11-year" || saveVerification=="i12-year" || saveVerification=="i13-year")
+                if (saveVerification=="h11-year" || saveVerification=="i12-year" || saveVerification=="i13-year" || saveVerification=="i14-year")
                 {
                     try
                     {
                         var root = PackageReader.Resolve(serviceSaveRoot);
                         var results = Path.GetDirectoryName(root);
-                        if (Path.GetFileName(results) != "TestResults" || !Path.GetFileName(root).StartsWith(saveVerification=="i13-year" ? "13IP-" : saveVerification=="i12-year" ? "12IP-" : "11HP-", StringComparison.Ordinal))
+                        if (Path.GetFileName(results) != "TestResults" || !Path.GetFileName(root).StartsWith(saveVerification=="i14-year" ? "14IP-" : saveVerification=="i13-year" ? "13IP-" : saveVerification=="i12-year" ? "12IP-" : "11HP-", StringComparison.Ordinal))
                             throw new InvalidOperationException("長期検証専用の一時領域を指定してください。");
                         void RenderWindow(Rules.BusinessSave sample, int window)
                         {
                             business = sample;
                             page = FloorPage.Analysis;
                             analysisWindow = window;
-                            analysisTab = sample.UsesStaffing ? 4 : 0;
+                            analysisTab = sample.UsesPolicies ? 7 : sample.UsesStaffing ? 4 : 0;
                             DrawMulti();
                             Canvas.ForceUpdateCanvases();
                         }
-                        if (saveVerification=="i13-year") Rules.BusinessSave.VerifyStaffingYear(root, PackageReader.Resolve, false, RenderWindow, true);
+                        if (saveVerification=="i14-year") Rules.BusinessSave.VerifyStaffingYear(root, PackageReader.Resolve, false, RenderWindow, true, true);
+                        else if (saveVerification=="i13-year") Rules.BusinessSave.VerifyStaffingYear(root, PackageReader.Resolve, false, RenderWindow, true);
                         else if (saveVerification=="i12-year") Rules.BusinessSave.VerifyStaffingYear(root, PackageReader.Resolve, false, RenderWindow);
                         else Rules.BusinessSave.VerifyYears(root, PackageReader.Resolve, false, RenderWindow);
                         Application.Quit(0);
