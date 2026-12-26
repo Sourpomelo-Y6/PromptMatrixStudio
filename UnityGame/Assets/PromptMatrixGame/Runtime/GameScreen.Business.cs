@@ -29,7 +29,8 @@ namespace PromptMatrixGame
                 arrivalSeed = testBusinessRoot == null ? BitConverter.ToUInt32(id.ToByteArray(), 0) : 42u;
             var saved = new BusinessSave(BusinessRoot, StudioStorage.ResolveDataFile, standalone.ManifestFingerprint,
                 id, (seed, count, capacity) => standalone.OpenManualFloor(seed, null, count, ServiceMode.Manual, capacity), create,
-                standalone.Guests.Select(g => g.character_id), arrivalSeed, create && !verifyLegacyBusiness && !verifyPlanOnly ? founding : null);
+                standalone.Guests.Select(g => g.character_id), arrivalSeed, create && !verifyLegacyBusiness && !verifyPlanOnly ? founding : null,
+                newEquipment: create && !verifyLegacyBusiness && !verifyPlanOnly && !verifyStaffingOnly);
             business = saved;
             selected = null;
             multi = saved.Floor;
@@ -42,7 +43,8 @@ namespace PromptMatrixGame
 
         private void StartBusiness(bool buy)
         {
-            if (business.UsesStaffing) business.Open(business.Generation, seats, buy, pendingShifts, allowDebt);
+            if (business.UsesEquipment) business.Open(business.Generation, seats, purchases, pendingShifts, allowDebt);
+            else if (business.UsesStaffing) business.Open(business.Generation, seats, buy, pendingShifts, allowDebt);
             else business.Open(business.Generation, seats, buy);
             multi = business.Floor;
             page = FloorPage.Shop;
@@ -94,6 +96,7 @@ namespace PromptMatrixGame
             }
             switch (page)
             {
+                case FloorPage.Store: DrawStore(); break;
                 case FloorPage.Personnel: DrawPersonnel(); break;
                 case FloorPage.OnDuty:
                 case FloorPage.StaffResult: DrawStaffResult(); break;
@@ -209,7 +212,7 @@ namespace PromptMatrixGame
             Line(left, 1, "売上", $"+{d.Sales:N0} 円");
             if (business.UsesStaffing)
             {
-                Line(left, 2, "基本費・待合費", $"−{d.Expenses-d.Costs.Personnel:N0} 円");
+                Line(left, 2, business.UsesEquipment?"基本費・設備費":"基本費・待合費", $"−{d.Expenses-d.Costs.Personnel:N0} 円");
                 Line(left, 3, "人件費・雇用費", $"−{d.Costs.Personnel:N0} 円");
                 Key(left,"StaffResult","勤務結果と疲労を見る",.045f,.79f,.91f,.134f,()=>{teamOffset=0;page=FloorPage.StaffResult;},true,true);
             }

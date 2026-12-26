@@ -10,7 +10,7 @@ namespace PromptMatrixGame
 {
     public sealed partial class GameScreen
     {
-        private enum FloorPage { Setup, Shop, Assign, Detail, Switch, End, Ledger, Businesses, Prepare, Buy, Summary, History, Receipts, Retry, Progress, Analysis, Recruit, Personnel, StaffResult, OnDuty }
+        private enum FloorPage { Setup, Shop, Assign, Detail, Switch, End, Ledger, Businesses, Prepare, Buy, Summary, History, Receipts, Retry, Progress, Analysis, Recruit, Personnel, StaffResult, OnDuty, Store }
         private ManualFloor multi;
         private FloorPage page;
         private RectTransform multiRoot;
@@ -175,7 +175,7 @@ namespace PromptMatrixGame
             string heading = page switch
             {
                 FloorPage.Recruit => "初期メンバー", FloorPage.Personnel => "人員管理",
-                FloorPage.StaffResult => "勤務結果", FloorPage.OnDuty => "勤務状況",
+                FloorPage.Store => "店舗管理", FloorPage.StaffResult => "勤務結果", FloorPage.OnDuty => "勤務状況",
                 FloorPage.Businesses => "継続経営", FloorPage.Prepare => "開店準備", FloorPage.Buy => "購入確認",
                 FloorPage.Summary => "閉店収支", FloorPage.History => "営業履歴", FloorPage.Receipts => "来店別伝票",
                 FloorPage.Analysis => "期間分析", FloorPage.Retry => "確定待ち", FloorPage.Progress => "成長・常連",
@@ -302,7 +302,11 @@ namespace PromptMatrixGame
             {
                 int n = i + 1;
                 var v = multi.Occupied.FirstOrDefault(x => x.Seat == n);
-                var p = Sheet("Seat" + n, .025f + .326f*(i%2), .12f + .36f*(i/2), .307f, count == 2 ? .693f : .333f);
+                bool wide = count == 5 && i >= 3;
+                var p = count == 5
+                    ? Sheet("Seat" + n, .025f + (wide ? .326f*(i-3) : .217f*i), wide ? .48f : .12f,
+                        wide ? .307f : .204f, .333f)
+                    : Sheet("Seat" + n, .025f + .326f*(i%2), .12f + .36f*(i/2), .307f, count == 2 ? .693f : .333f);
                 bool tall = count == 2;
                 Note(p, $"席 {n}", .04f, .045f, .24f, .16f, 32, true, Pine);
                 var badge = Area(p, "Badge", .43f, .052f, .52f, tall ? .10f : .15f);
@@ -330,14 +334,15 @@ namespace PromptMatrixGame
                 Note(p, EmployeeName(v.Employee) + " ／ " + GuestName(v), x, .22f, .97f-x, .15f, 24, true);
                 Note(p, v.Reservation == null ? standalone.ById(id).name : "予約　" + ChoiceName(v),
                     x, .37f, .97f-x, .14f, 21);
-                Note(p, $"{v.State.Turns} / 10 手　体力 {v.State.Stamina} / 17", x, .52f, .97f-x, .13f, 21, true, Pine);
+                Note(p, count==5 && !wide ? $"{v.State.Turns}/10手　体力{v.State.Stamina}" :
+                    $"{v.State.Turns} / 10 手　体力 {v.State.Stamina} / 17", x, .52f, .97f-x, .13f, 21, true, Pine);
                 Fill(Area(p, "Track", .09f, .66f, .82f, .021f), Faded);
                 Fill(Area(p, "Energy", .09f, .66f, .82f*v.State.Stamina/17, .021f), Teal);
                 Key(p, "Visit" + n, IsManual(v) ? "席" + n + "を操作" : "詳細・手動介入", .07f, .72f, .86f, .235f,
                     () => ShowVisit(v), true, IsManual(v));
             }
             var q = Sheet("Queue", .68f, .12f, .295f, .693f);
-            Note(q, $"待機列　{multi.Queue.Count()} / {multi.WaitingCapacity}", .03f, .025f, .94f, .11f, 31, true, Pine);
+            Note(q, business?.UsesEquipment==true ? $"待合 {multi.Queue.Count()}/{multi.WaitingCapacity}　猶予 {multi.WaitingPatience}" : $"待機列　{multi.Queue.Count()} / {multi.WaitingCapacity}", .03f, .025f, .94f, .11f, 31, true, Pine);
             int j = 0;
             foreach (var v in multi.Queue)
             {

@@ -85,6 +85,7 @@ namespace PromptMatrixGame
         {
             analysisSource=page;
             analysisDay=chosenDay;
+            investmentDetails=false;
             analysisTab=analysisOffset=0;
             analysisFilter=null;
             analysisWindow=7;
@@ -108,7 +109,8 @@ namespace PromptMatrixGame
                     analysisFilter==ArrivalKind.Busy?(ArrivalKind?)null:(ArrivalKind)((int)analysisFilter.Value+1);});
             string previous=prev==null ? "前期間 —" : $"前期 {prev.FirstDay}～{prev.LastDay}日中{prev.Days.Count}日";
             Note(panel,$"第{p.FirstDay}～{p.LastDay}日中{p.Days.Count}日　{previous}",.465f,.022f,.522f,.097f,23,true,Pine);
-            string[] tabs=business.UsesStaffing ? new[]{"店舗","担当","客","日別伝票","人件費","勤務"} : new[]{"店舗","担当","客","日別伝票"};
+            string[] tabs=business.UsesEquipment ? new[]{"店舗","担当","客","日別伝票","人件費","勤務","設備投資"} :
+                business.UsesStaffing ? new[]{"店舗","担当","客","日別伝票","人件費","勤務"} : new[]{"店舗","担当","客","日別伝票"};
             for(int i=0;i<tabs.Length;i++)
             {
                 int t=i;
@@ -118,7 +120,8 @@ namespace PromptMatrixGame
             string Amount(double? value)=>value?.ToString("N0")??"—";
             void Row(int i,params string[] cells)=>ReportRow(panel,.26f+i*.115f,.109f,i==0,i,cells);
             int count=0;
-            if(analysisTab==4)
+            if(analysisTab==6 && business.UsesEquipment) DrawInvestment(panel,report);
+            else if(analysisTab==4)
             {
                 Row(0,"期間","在籍費","勤務手当","雇用費","合計","人件費率");
                 void StaffCost(int i,string title,PeriodSummary s)=>Row(i,title,$"{s.Retainers:N0}",$"{s.Wages:N0}",$"{s.Hiring:N0}",$"{s.Personnel:N0}",Rate(s.PersonnelRate));

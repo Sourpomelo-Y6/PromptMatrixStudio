@@ -8,7 +8,9 @@ namespace PromptMatrixGame
 {
     public sealed partial class GameScreen
     {
-        private bool verifyPlanOnly, expandWaiting, allowDebt, customShifts;
+        private bool verifyPlanOnly, verifyStaffingOnly, allowDebt, customShifts;
+        private Equipment purchases;
+        private bool expandWaiting => (purchases & Equipment.WaitingArea) != 0;
         private string[] playable;
         private readonly HashSet<string> founding = new HashSet<string>();
         private WorkSchedule pendingShifts;
@@ -70,7 +72,8 @@ namespace PromptMatrixGame
         private void ResetStaffing()
         {
             teamOffset=0;
-            expandWaiting=business.DraftPurchase;
+            seats=Math.Min(4,seats);
+            purchases=business.DraftPurchases;
             allowDebt=business.DraftDeferred;
             pendingShifts=business.Draft;
             policy=StaffingPolicy.Forecast;
@@ -82,7 +85,7 @@ namespace PromptMatrixGame
 
         private void ApplyPolicy(StaffingPolicy value,string[] hires=null)
         {
-            var advice=business.Suggest(value,seats,expandWaiting,hires??NewHires);
+            var advice=business.Suggest(value,seats,purchases,hires??NewHires);
             policy=value;
             customShifts=false;
             pendingShifts=advice.Schedule;
@@ -106,27 +109,33 @@ namespace PromptMatrixGame
 
         private void DrawStaffing()
         {
-            var q=business.Quote(pendingShifts,expandWaiting);
+            var q=business.Quote(pendingShifts,purchases);
             long missing=q.Shortfall(business.Balance);
-            bool credit=missing>0 && !expandWaiting && business.CanDefer(pendingShifts);
+            bool credit=missing>0 && purchases==Equipment.None && business.CanDefer(pendingShifts);
             if(!credit) allowDebt=false;
             if(page==FloorPage.Buy)
             {
                 var a=AccountPanel(false,"本日の費用");
-                Line(a,0,"基本費・待合維持",$"{DailyLedger.BasicCost+q.Maintenance:N0} 円");
-                Line(a,1,"待合の拡張",$"{q.Purchase:N0} 円");
+                Line(a,0,business.UsesEquipment?"基本費・設備維持":"基本費・待合維持",$"{DailyLedger.BasicCost+q.Maintenance:N0} 円");
+                Line(a,1,business.UsesEquipment?"設備購入":"待合の拡張",$"{q.Purchase:N0} 円");
                 Line(a,2,"在籍費",$"{q.Retainers:N0} 円");
                 Line(a,3,"勤務手当",$"{q.Wages:N0} 円");
                 Line(a,4,"追加雇用",$"{q.Hiring:N0} 円");
                 var b=AccountPanel(true,"開店の確認");
-                Line(b,0,"席数・待合",$"{seats} 席　{q.Capacity} 人");
+                Line(b,0,"席数・待合",$"{(q.Has(Equipment.FifthSeat)?5:seats)} 席　{q.Capacity} 人");
                 Line(b,1,"追加雇用",NewHires.Length+" 人");
                 Line(b,2,"支出合計",$"{q.Total:N0} 円",true);
                 Line(b,3,"売上前の残高",$"{business.Balance-q.Total:N0} 円");
                 if(credit) Key(b,"Debt",allowDebt?"後払いを取り消す":"後払いを選択",.045f,.79f,.91f,.13f,()=>allowDebt=!allowDebt,true,allowDebt);
                 else Line(b,4,"精算",missing==0?"閉店時":$"{missing:N0} 円不足");
                 if(credit) multiMessage="後払いは前半1人・追加投資なし・連続2日まで。残高下限は −1,500 円です。";
-                else if(missing>0) multiMessage="雇用や待合購入を取り消すか、節約重視で勤務人数を調整してください。";
+                else if(missing>0) multiMessage="雇用や設備購入を取り消すか、節約重視で勤務人数を調整してください。";
+                if(purchases!=0 && business.UsesEquipment && missing==0)
+                {
+                    var items=Area(multiRoot,"PurchaseList",.025f,.823f,.95f,.055f);
+                    Fill(items,Pine);
+                    Note(items,"購入予定　"+ItemList(purchases),0,0,1,1,22,true,Paper);
+                }
                 Footer(0,"Back","編成に戻る",()=>page=FloorPage.Prepare);
                 Footer(3,"ConfirmOpen","確定して開店",()=>StartBusiness(expandWaiting),missing==0||allowDebt,true);
                 return;
@@ -140,13 +149,20 @@ namespace PromptMatrixGame
             for(int j=0;j<3;j++)
             {
                 int n=j+2;
-                Key(left,"Seats"+n,n+" 席",.03f+.318f*j,.41f,.30f,.10f,()=>{seats=n;ApplyPolicy(policy);},true,n==seats);
+                if(q.Has(Equipment.FifthSeat))
+                {
+                    if(j==0) ReportRow(left,.41f,.10f,true,0,"5席　繁忙日は最大5人で編成");
+                }
+                else Key(left,"Seats"+n,n+" 席",.03f+.318f*j,.41f,.30f,.10f,()=>{seats=n;ApplyPolicy(policy);},true,n==seats);
                 var mode=(ServiceMode)j;
                 Key(left,"Mode"+mode,ModeName(mode),.03f+.318f*j,.526f,.30f,.10f,()=>openingMode=mode,true,openingMode==mode);
             }
             bool owned=business.PurchaseDay.HasValue;
-            Key(left,"Waiting",owned?"待合 3人　拡張済み":expandWaiting?"待合の拡張を取り消す":"待合 2→3人　購入500円＋日額50円",
-                .03f,.65f,.94f,.108f,()=>{expandWaiting=!expandWaiting;allowDebt=false;},!owned,expandWaiting);
+            if(business.UsesEquipment)
+                Key(left,"Store",purchases==0?"店舗管理・設備投資":$"店舗管理　購入予定 {q.Purchase:N0} 円",
+                    .03f,.65f,.94f,.108f,()=>{storeIndex=0;page=FloorPage.Store;},true,true);
+            else Key(left,"Waiting",owned?"待合 3人　拡張済み":expandWaiting?"待合の拡張を取り消す":"待合 2→3人　購入500円＋日額50円",
+                .03f,.65f,.94f,.108f,()=>{purchases^=Equipment.WaitingArea;allowDebt=false;},!owned,expandWaiting);
             Note(left,$"人件費 {q.Personnel:N0} 円　支出計 {q.Total:N0} 円",.02f,.77f,.96f,.094f,23,true);
             ReportRow(left,.87f,.105f,true,0,missing==0?$"費用控除後　{business.Balance-q.Total:N0} 円":credit?"後払いが利用できます":$"{missing:N0} 円不足　編成を見直してください");
             var right=Sheet("Schedule",.407f,.111f,.569f,.70f);
@@ -179,14 +195,16 @@ namespace PromptMatrixGame
             if(multiMessage==null)
             {
                 var last=business.History.LastOrDefault();
-                string hint=last==null?"勤務ボタンで変更　　前半 0～7 ／ 後半 8～19　　休日は疲労を50回復":
+                string hint=business.NeedsRecovery && NewHires.Length==0 ?
+                    $"全員休業で疲労を{business.MorningRecovery}回復しました。休業分の費用はかかりません。" :
+                    last==null?$"勤務ボタンで変更　　前半 0～7 ／ 後半 8～19　　休日は疲労を{EmployeeShift.RecoveryAmount(q.Has(Equipment.RestRoom))}回復":
                     $"前日売上 {last.Sales:N0} 円　　満員退店 {last.Count(VisitStatus.Full)} 人　　待ち切れ {last.Count(VisitStatus.Timeout)} 人　　勤務ボタンで変更";
                 var strip=Area(multiRoot,"Tip",.025f,.823f,.95f,.055f);
                 Fill(strip,Pine);
                 Note(strip,hint,0,0,1,1,21,true,Paper);
             }
             Footer(0,"Exit","保存して中断",()=>{
-                business.SaveDraft(business.Generation,seats,pendingShifts,expandWaiting,allowDebt);
+                business.SaveDraft(business.Generation,seats,pendingShifts,purchases,allowDebt);
                 LeaveMulti();
             });
             HistoryKey(1);

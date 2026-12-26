@@ -48,7 +48,96 @@ namespace PromptMatrixGame
             Click("EnterNormalFromPreview");
             verifyLegacyBusiness = stage.StartsWith("g10-", StringComparison.Ordinal) || stage.StartsWith("f9-", StringComparison.Ordinal);
             verifyPlanOnly=stage.StartsWith("g11-",StringComparison.Ordinal);
-            if(stage.StartsWith("h12-",StringComparison.Ordinal))
+            verifyStaffingOnly=stage.StartsWith("h12-",StringComparison.Ordinal);
+            if(stage.StartsWith("h13-",StringComparison.Ordinal))
+            {
+                Click("Business");
+                void OpenShop()
+                {
+                    Click("Open"); Click("ConfirmOpen");
+                    Check(page==FloorPage.Shop && business.UsesEquipment,"format 6");
+                }
+                void EndShop()
+                {
+                    Click("Run");
+                    for(int i=0;i<60 && multi.Running;i++){nextTick=0;UpdateMulti();}
+                    Check(page==FloorPage.Summary,"posted");
+                }
+                string progress=null;
+                if(stage=="h13-start")
+                {
+                    Click("NewBusiness"); Click("CreateTeam"); Click("ModeAutomatic");
+                    Check(business.RuleVersion==6,"new");
+                    Shot("01-opening");
+                    Click("Store"); Click("Item1"); Shot("02-locked");
+                    Check(!Find("ToggleItem").interactable,"requires waiting");
+                    Click("Item0"); Click("ToggleItem"); Shot("03-waiting");
+                    Click("Item3"); Click("ToggleItem"); Shot("04-short");
+                    Check(business.Quote(pendingShifts,purchases).Shortfall(business.Balance)>0,"shortfall");
+                    Click("CostReview"); Check(!Find("ConfirmOpen").interactable,"blocked"); Click("Back");
+                    Click("Store"); Click("Item3"); Click("ToggleItem"); Click("Back");
+                    for(int n=1;n<=4;n++)
+                    {
+                        if(n==3) { Click("Manage"); Click("Candidate"); Click("Hire"); Click("Back"); }
+                        OpenShop(); EndShop(); Click("NextDay");
+                    }
+                    Click("Store"); Click("Item2"); Click("ToggleItem"); Shot("05-seat"); Click("Back");
+                    foreach(var id in pendingShifts.Shifts.Where(x=>x.Value.Kind==ShiftKind.Off).Select(x=>x.Key).ToArray())
+                        Click("Shift"+id);
+                    Check(pendingShifts.Shifts.Values.All(s=>s.StatusAt(0)==ShiftStatus.Available),"manual staffing");
+                    progress=$"days={business.History.Count} balance={business.Balance} purchase={purchases}";
+                    Click("Exit");
+                }
+                else if(stage=="h13-draft")
+                {
+                    Click("Resume0");
+                    Check(day==5 && purchases==Equipment.FifthSeat && business.Owned==Equipment.WaitingArea,"draft");
+                    Click("ModeAutomatic"); Shot("06-draft");
+                    Click("Open"); Shot("07-costs"); Click("ConfirmOpen");
+                    Check(multi.SeatCount==5,"five seats");
+                    for(int t=0;t<7;t++) Click("Step");
+                    Check(multi.Occupied.Count()==5,"all five");
+                    Shot("08-shop");
+                    progress=$"days={business.History.Count} balance={business.Balance} occupied={multi.Occupied.Count()}";
+                    Click("Exit");
+                }
+                else
+                {
+                    Click("Resume0");
+                    Check(multi.SeatCount==5 && multi.Time==7 && multi.Occupied.Count()==5 && business.CurrentCosts.Purchase==3000,"replay");
+                    Shot("09-resumed");
+                    EndShop(); Click("NextDay");
+                    Check(business.CurrentPlan.Kind==ArrivalKind.Busy && pendingShifts.Shifts.Values.Count(s=>s.Kind==ShiftKind.FullDay)==5,"busy forecast");
+                    Shot("09b-forecast");
+                    Click("Store"); Click("Item1"); Click("ToggleItem");
+                    Shot("10-comfort"); Click("Item3"); Click("ToggleItem"); Shot("11-rest"); Click("Back");
+                    OpenShop();
+                    Check(multi.WaitingPatience==5 && business.CurrentCosts.Maintenance==95,"all");
+                    EndShop(); Shot("12-summary");
+                    for(int n=7;n<=14;n++)
+                    {
+                        business.PrepareNext(business.Generation);
+                        multi=null; day++; ResetStaffing();
+                        StartBusiness(false);
+                        for(int i=0;!multi.Finished && i<60;i++) Check(multi.Advance(multi.Revision),"automatic day");
+                        business.Close(business.Generation);
+                    }
+                    page=FloorPage.Summary;
+                    DrawMulti();
+                    Check(business.History.Sum(d=>d.Costs.Purchase)==6100 &&
+                        business.Balance==2500+business.History.Sum(d=>d.Net),"once");
+                    Click("Analyze"); Click("Tab6"); Click("Review2"); Shot("13-invest");
+                    Click("ReviewDetails"); Shot("13b-details"); Click("ReviewDetails");
+                    Click("Review1"); Shot("14-usage"); Click("Window30"); Click("Filter"); Click("Review3"); Shot("15-filter"); Click("Back");
+                    Click("NextDay"); Click("Store"); Click("Item2"); Shot("16-owned"); Click("Back");
+                    Click("ModeManual"); OpenShop(); Click("Step"); Click("Assign5"); Shot("17-manual"); Click("CommitSeat");
+                    Check(multi.Occupied.Any(v=>v.Seat==5),"manual fifth seat");
+                    progress=$"days={business.History.Count} balance={business.Balance} purchased=6100";
+                }
+                File.WriteAllText(Path.Combine(root,stage+".txt"),$"{Screen.width}x{Screen.height} checks={checks} {progress}");
+                return;
+            }
+            if(verifyStaffingOnly)
             {
                 Click("Business");
                 void FinishShift()
