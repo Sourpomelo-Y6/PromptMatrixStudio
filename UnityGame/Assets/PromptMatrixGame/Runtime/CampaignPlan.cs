@@ -4,9 +4,7 @@ using System.Linq;
 
 namespace PromptMatrixGame.Rules
 {
-    internal enum CampaignAd { None, Flyer, Social, Regulars, Large }
     internal enum CampaignSeason { Spring, Summer, Autumn, Winter }
-    internal enum ArrivalSource { Natural, Advertisement, Event }
     internal enum CampaignIssue { None, NoNewGuests, NoRegulars, OutsideEvent, EventFull, InsufficientFunds }
 
     internal readonly struct CampaignCalendar
@@ -45,9 +43,11 @@ namespace PromptMatrixGame.Rules
     internal sealed class CampaignPlan
     {
         public const int Limit = 5;
-        public const int Reserve = 1500;
+        public const int Reserve = CampaignCharge.Reserve;
         public const int EventPrice = 300;
         public ArrivalPlan Natural { get; }
+        public ArrivalPlan Forecast { get; }
+        public CampaignCharge Charge => new CampaignCharge(Ad, Spread, AdCost, EventCost);
         public IReadOnlyList<CampaignArrival> Arrivals { get; }
         public CampaignAd Ad { get; }
         public bool Spread { get; }
@@ -74,6 +74,9 @@ namespace PromptMatrixGame.Rules
             Issue = issue;
             // Stable sort preserves the natural order, then ad, then event within a tick.
             Arrivals = Array.AsReadOnly(visits.OrderBy(v => v.Time).ToArray());
+            Forecast = visits.Count == natural.Times.Count ? natural : new ArrivalPlan(natural,
+                Arrivals.Select(v => v.Time).ToArray(), Arrivals.Select(v => v.Guest).ToArray(),
+                Arrivals.Select(v => v.Preferred).ToArray());
             AdCount = visits.Count(v => v.Source == ArrivalSource.Advertisement);
             EventCount = visits.Count - natural.Times.Count - AdCount;
             Trimmed = participate ? new CampaignCalendar(natural.Day).EventSlots - EventCount : 0;

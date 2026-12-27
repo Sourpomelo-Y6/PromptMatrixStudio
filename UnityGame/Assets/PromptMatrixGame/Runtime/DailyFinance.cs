@@ -6,6 +6,17 @@ namespace PromptMatrixGame.Rules
 {
     internal sealed partial class ManualFloor
     {
+        internal CampaignCharge Campaign { get; private set; }
+        internal void SetCampaign(CampaignCharge charge, IEnumerable<ArrivalSource> sources)
+        {
+            if (Revision != 0 || EquipmentApplied || arrivalSources != null)
+                throw new InvalidOperationException("集客条件を再設定できません。");
+            var copy = sources.ToArray();
+            if (copy.Length != arrivals.Length) throw new ArgumentException("来店経路の件数が不正です。");
+            arrivalSources = copy;
+            Campaign = charge;
+        }
+
         internal bool EquipmentApplied { get; private set; }
 
         // Apply only after the ledger has validated the entire opening transaction.
@@ -44,6 +55,7 @@ namespace PromptMatrixGame.Rules
     internal sealed class DailyVisit
     {
         public Guid Id { get; }
+        public ArrivalSource Source { get; }
         public string Guest { get; }
         public VisitStatus Status { get; }
         public int? Paid { get; }
@@ -71,6 +83,7 @@ namespace PromptMatrixGame.Rules
         internal DailyVisit(FloorVisit visit, WorkSchedule schedule = null, StaffGrowth growth = null)
         {
             Id = visit.Id;
+            Source = visit.Source;
             Guest = visit.Guest;
             Status = visit.Status;
             WaitReasons = visit.WaitReasons;
@@ -135,6 +148,27 @@ namespace PromptMatrixGame.Rules
         RestRoom = 8
     }
 
+    internal enum CampaignAd { None, Flyer, Social, Regulars, Large }
+
+    // Zero-initialized for previous formats and standalone floors.
+    internal readonly struct CampaignCharge
+    {
+        public const int Reserve = 1500;
+        public CampaignAd Ad { get; }
+        public bool Spread { get; }
+        public int AdCost { get; }
+        public int EventCost { get; }
+        public int Total => AdCost + EventCost;
+
+        internal CampaignCharge(CampaignAd ad, bool spread, int adCost, int eventCost)
+        {
+            Ad = ad;
+            Spread = spread;
+            AdCost = adCost;
+            EventCost = eventCost;
+        }
+    }
+
     internal readonly struct DailyCosts
     {
         public const long Price = 500;
@@ -147,7 +181,15 @@ namespace PromptMatrixGame.Rules
         public long Wages { get; }
         public long Hiring { get; }
         public long Personnel => Retainers + Wages + Hiring;
-        public long Total => DailyLedger.BasicCost + Purchase + Maintenance + Personnel;
+        public CampaignCharge Campaign { get; }
+        public long Total => DailyLedger.BasicCost + Purchase + Maintenance + Personnel + Campaign.Total;
+        public long RequiredBalance => Campaign.Total == 0 ? Total : checked(Total + CampaignCharge.Reserve);
+
+        internal DailyCosts(DailyCosts ordinary, CampaignCharge campaign)
+        {
+            this = ordinary;
+            Campaign = campaign;
+        }
         public bool Has(Equipment item) => (Owned & item) == item;
         public int Capacity => (Owned & Equipment.WaitingArea) == 0 ? 2 : 3;
 
@@ -174,6 +216,7 @@ namespace PromptMatrixGame.Rules
             if ((buy & Equipment.FifthSeat) != 0 && priorStaff < 5)
                 throw new InvalidOperationException("前日までに5人以上の在籍が必要です。");
 
+            Campaign = default;
             Purchased = buy;
             Owned = owned | buy;
             long purchase = 0, maintenance = 0;
@@ -203,7 +246,8 @@ namespace PromptMatrixGame.Rules
 
         // Legacy businesses only check funding for equipment purchases.
         public long Shortfall(long balance) =>
-            (Purchase == 0 && Personnel == 0) || balance >= Total ? 0 : checked(Total - balance);
+            (Purchase == 0 && Personnel == 0 && Campaign.Total == 0) || balance >= RequiredBalance
+                ? 0 : checked(RequiredBalance - balance);
     }
 
     internal sealed class DailyResult
@@ -432,6 +476,11 @@ namespace PromptMatrixGame.Rules
                 floor.Finished || floor.ReloadRequired || (current != null && posted == null))
                 throw new InvalidOperationException("新しい営業日を開始できません。");
             var next = eligible == null ? Quote(purchases == Equipment.WaitingArea) : Quote(floor.Schedule, purchases);
+            if (floor.Campaign.Total != 0)
+            {
+                if (defer) throw new InvalidOperationException("集客費は繰り延べできません。");
+                next = new DailyCosts(next, floor.Campaign);
+            }
             bool funded = defer ? eligible != null && purchases == Equipment.None && CanDefer(floor.Schedule) : next.Shortfall(Balance) == 0;
             if (!funded || floor.EquipmentApplied ||
                 floor.WaitingCapacity != next.Capacity || floor.WaitingPatience != 4)

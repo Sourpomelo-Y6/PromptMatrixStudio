@@ -45,12 +45,12 @@ namespace PromptMatrixGame.Rules
         public bool ExtensionPossible => Schedule.Shifts.Values.Any(s => s.Kind == ShiftKind.Early);
 
         private StaffingAdvice(DailyLedger book, WorkSchedule schedule, Equipment buy,
-            IReadOnlyDictionary<string,int> regulars, string reason)
+            IReadOnlyDictionary<string,int> regulars, string reason, CampaignCharge campaign)
         {
             Schedule = schedule;
-            Costs = book.Quote(schedule, buy);
+            Costs = new DailyCosts(book.Quote(schedule, buy), campaign);
             Shortfall = Costs.Shortfall(book.Balance);
-            CanDefer = buy == Equipment.None && Shortfall > 0 && book.CanDefer(schedule);
+            CanDefer = campaign.Total == 0 && buy == Equipment.None && Shortfall > 0 && book.CanDefer(schedule);
             Regulars = regulars;
             Reason = reason;
         }
@@ -72,7 +72,7 @@ namespace PromptMatrixGame.Rules
 
         internal static StaffingAdvice Create(DailyLedger book, StaffingPolicy policy, int seats,
             ArrivalKind kind, IEnumerable<string> guests, OpeningConditions morning, Equipment buy,
-            IEnumerable<string> hires = null)
+            IEnumerable<string> hires = null, CampaignCharge campaign = default)
         {
             // seats is the base floor configuration, before opening purchases.
             if (seats < 2 || seats > 4) throw new ArgumentOutOfRangeException(nameof(seats));
@@ -161,14 +161,15 @@ namespace PromptMatrixGame.Rules
             WorkSchedule Build() => new WorkSchedule(chosen.ToDictionary(p => p.Key,
                 p => new EmployeeShift(p.Value, Fatigue(p.Key))));
             var schedule = Build();
-            if (policy == StaffingPolicy.Economy && book.Quote(schedule, buy).Shortfall(book.Balance) > 0)
+            if (policy == StaffingPolicy.Economy &&
+                new DailyCosts(book.Quote(schedule, buy), campaign).Shortfall(book.Balance) > 0)
             {
                 foreach (var id in pool) chosen[id] = ShiftKind.Off;
                 chosen[pool[0]] = ShiftKind.Early;
                 schedule = Build();
                 reason += " 資金不足のため前半1人の最低費用を提示。";
             }
-            return new StaffingAdvice(book, schedule, buy, counts, reason);
+            return new StaffingAdvice(book, schedule, buy, counts, reason, campaign);
         }
     }
 }

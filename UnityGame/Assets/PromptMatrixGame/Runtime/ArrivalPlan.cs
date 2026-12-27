@@ -157,6 +157,7 @@ namespace PromptMatrixGame.Rules
         public IReadOnlyList<string> Guests { get; }
         public IReadOnlyList<string> PreferredEmployees { get; }
         public string Outlook { get; }
+        private string Pattern { get; }
         public string RegularBand { get; }
         public bool PreferenceOverlap { get; }
 
@@ -176,37 +177,57 @@ namespace PromptMatrixGame.Rules
             var ids = roster.ToArray();
             if (day < 1 || ids.Length == 0 || ids.Any(string.IsNullOrWhiteSpace))
                 throw new ArgumentException("営業日または客名簿が不正です。");
-            (int[] times, string outlook) = kind switch
+            (int[] times, string band, string pattern) = kind switch
             {
-                ArrivalKind.Normal => (new[] { 0, 0, 3, 5, 8, 10, 13, 16 }, "7～8人・分散"),
-                ArrivalKind.Quiet => (new[] { 0, 4, 8, 12, 16 }, "4～6人・少なめ"),
-                ArrivalKind.Early => (new[] { 0, 0, 1, 1, 5, 6, 7 }, "7～8人・前半に集中"),
-                ArrivalKind.Late => (new[] { 0, 0, 1, 1, 8, 9, 10 }, "7～8人・後半に第2波"),
-                ArrivalKind.Busy => (new[] { 0, 0, 3, 5, 8, 9, 10, 11, 13, 16 }, "9～10人・終日多め"),
+                ArrivalKind.Normal => (new[] { 0, 0, 3, 5, 8, 10, 13, 16 }, "7～8人", "分散"),
+                ArrivalKind.Quiet => (new[] { 0, 4, 8, 12, 16 }, "4～6人", "少なめ"),
+                ArrivalKind.Early => (new[] { 0, 0, 1, 1, 5, 6, 7 }, "7～8人", "前半に集中"),
+                ArrivalKind.Late => (new[] { 0, 0, 1, 1, 8, 9, 10 }, "7～8人", "後半に第2波"),
+                ArrivalKind.Busy => (new[] { 0, 0, 3, 5, 8, 9, 10, 11, 13, 16 }, "9～10人", "終日多め"),
                 _ => throw new ArgumentOutOfRangeException(nameof(kind))
             };
-            Outlook = outlook;
+            Pattern = pattern;
+            Outlook = band + "・" + pattern;
             Times = Array.AsReadOnly(times);
             var guests = new string[times.Length];
             selection?.Fill(ids, guests);
+            if (selection == null)
+                for (int i = 0; i < guests.Length; i++) guests[i] = ids[i % ids.Length];
+            Guests = Array.AsReadOnly(guests);
+            PreferredEmployees = Array.AsReadOnly(guests.Select(preferred).ToArray());
+            (RegularBand, PreferenceOverlap) = Summarize(Times, PreferredEmployees);
+        }
+
+        // Merged demand retains the natural pattern even when staffing switches to Busy.
+        internal ArrivalPlan(ArrivalPlan natural, int[] times, string[] guests, string[] preferences)
+        {
+            Day = natural.Day;
+            Kind = natural.Kind;
+            Times = Array.AsReadOnly(times);
+            Guests = Array.AsReadOnly(guests);
+            PreferredEmployees = Array.AsReadOnly(preferences);
+            (RegularBand, PreferenceOverlap) = Summarize(Times, PreferredEmployees);
+            int lower = Math.Min(14, times.Length - (times.Length % 2 == 0 ? 1 : 0));
+            Pattern = natural.Pattern;
+            Outlook = $"{lower}～{lower + 1}人・自然来店は{Pattern}";
+        }
+
+        private static (string, bool) Summarize(IReadOnlyList<int> times, IReadOnlyList<string> preferences)
+        {
             var last = new Dictionary<string, int>(StringComparer.Ordinal);
-            var preferences = new string[times.Length];
             int regulars = 0;
-            for (int i = 0; i < times.Length; i++)
+            bool overlap = false;
+            for (int i = 0; i < times.Count; i++)
             {
-                if (selection == null) guests[i] = ids[i % ids.Length];
-                string employee = preferred(guests[i]);
-                preferences[i] = employee;
+                string employee = preferences[i];
                 if (employee == null) continue;
                 regulars++;
                 if (last.TryGetValue(employee, out int time) && times[i] - time < 4)
-                    PreferenceOverlap = true;
+                    overlap = true;
                 last[employee] = times[i];
             }
-            Guests = Array.AsReadOnly(guests);
-            PreferredEmployees = Array.AsReadOnly(preferences);
-            RegularBand = regulars == 0 ? "0件" : regulars <= 2 ? "1～2件" :
-                regulars <= 4 ? "3～4件" : "5件以上";
+            return (regulars == 0 ? "0件" : regulars <= 2 ? "1～2件" :
+                regulars <= 4 ? "3～4件" : "5件以上", overlap);
         }
     }
 }

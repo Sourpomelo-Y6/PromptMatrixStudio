@@ -8,12 +8,15 @@ namespace PromptMatrixGame.Rules
     [Flags]
     internal enum WaitReason : byte { None = 0, NoSeat = 1, NoStaff = 2, NoInteraction = 4 }
 
+    internal enum ArrivalSource { Natural, Advertisement, Event }
+
     internal enum VisitStatus { Waiting, Seated, Full, Timeout, Closing, Completed, Cancelled }
 
     internal sealed class FloorVisit
     {
         public Guid Id { get; internal set; } = Guid.NewGuid();
         public int Number { get; }
+        public ArrivalSource Source { get; internal set; }
         public string Guest { get; }
         public int Arrival { get; }
         public VisitStatus Status { get; internal set; }
@@ -71,6 +74,7 @@ namespace PromptMatrixGame.Rules
         private readonly HashSet<string> employees;
         private readonly string[] guests;
         private readonly int[] arrivals;
+        private ArrivalSource[] arrivalSources;
         private readonly int capacity;
         private int patience;
         private uint seed;
@@ -296,6 +300,7 @@ namespace PromptMatrixGame.Rules
                     while (visits.Count < arrivals.Length && arrivals[visits.Count] == Time)
                     {
                         var arrival = new FloorVisit(visits.Count + 1, guests[visits.Count % guests.Length], Time);
+                        if (arrivalSources != null) arrival.Source = arrivalSources[visits.Count];
                         int waiting = Queue.Count();
                         if (waiting >= capacity) arrival.Status = VisitStatus.Full;
                         else arrival.QueuePositionAtArrival = waiting + 1;
