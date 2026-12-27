@@ -106,6 +106,7 @@ namespace PromptMatrixGame
             {
                 case FloorPage.Store: DrawStore(); break;
                 case FloorPage.Personnel: DrawPersonnel(); break;
+                case FloorPage.Affinity: DrawAffinity(); break;
                 case FloorPage.GrowthResult: DrawGrowthResult(); break;
                 case FloorPage.OnDuty:
                 case FloorPage.StaffResult: DrawStaffResult(); break;

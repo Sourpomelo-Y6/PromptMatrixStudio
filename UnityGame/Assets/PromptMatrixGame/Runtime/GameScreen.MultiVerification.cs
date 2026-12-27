@@ -52,13 +52,62 @@ namespace PromptMatrixGame
             verifyEquipmentOnly=stage.StartsWith("h13-",StringComparison.Ordinal);
             verifyPolicyOnly=stage.StartsWith("h14-",StringComparison.Ordinal);
             verifyTrainingOnly=stage.StartsWith("h15-",StringComparison.Ordinal) || stage.StartsWith("f15-",StringComparison.Ordinal);
+            if(stage.StartsWith("h16-",StringComparison.Ordinal))
+            {
+                Click("Business");
+                if(stage=="h16-start")
+                {
+                    Click("NewBusiness"); Click("CreateTeam");
+                    Check(business.UsesCustomers,"format 9");
+                    Shot("01-prepare"); Click("Affinity"); Click("Customer1"); Shot("02-likes");
+                    Click("Back"); Click("Exit");
+                }
+                else
+                {
+                    Click("Resume0"); Click("ModeAutomatic");
+                    bool first=false;
+                    for(int n=1;n<=14;n++)
+                    {
+                        if(n==3){Click("Manage"); Click("Candidate"); Click("Hire"); Click("Back");}
+                        Click("Open"); Click("ConfirmOpen"); Click("Run");
+                        for(int t=0;t<60 && multi.Running;t++){nextTick=0;UpdateMulti();}
+                        Check(page==FloorPage.Summary,"posted");
+                        if(!first && business.CustomerIds.Any(g=>business.Customers.Preferred(g)!=null))
+                        {
+                            Shot("03-summary"); Click("Affinity");
+                            Click("Customer"+Array.FindIndex(standalone.Guests,g=>business.Customers.Preferred(g.character_id)!=null));
+                            Shot("04-new"); Click("Back"); first=true;
+                        }
+                        if(n<14) Click("NextDay");
+                    }
+                    Check(first,"first request");
+                    Click("Analyze"); Click("Tab9");
+                    var stats=new BusinessAnalysis(business,7).Current.Customers;
+                    Check(multiRoot.GetComponentsInChildren<Text>().Any(t=>t.text.Contains("指名 "+stats.Total.Requests+"件")),"count");
+                    Shot("05-guest"); Click("CustomerView6"); Shot("06-pairs");
+                    Click("NextRows"); Click("PrevRows"); Click("CustomerView1"); Shot("06-stars");
+                    Click("CustomerView2"); Shot("07-request"); Click("CustomerView3"); Shot("08-staff");
+                    Click("CustomerView4"); Shot("09-backup"); Click("NextRows"); Shot("10-more");
+                    Click("CustomerView5"); Click("CustomerPrevious"); Shot("11-history");
+                    Click("Window30"); Check(!Find("CustomerPrevious").interactable,"short");
+                    Click("Filter"); Click("CustomerView1"); Shot("12-filter"); Click("Back"); Click("NextDay");
+                    Click("Affinity"); Shot("13-matrix"); Click("CustomerAnalysis"); Click("Back"); Click("Back");
+                    Click("ModeSemiAutomatic"); Click("Open"); Click("ConfirmOpen"); Click("Step");
+                    Click("Assign"); Shot("14-seat"); Click("CommitSeat"); Shot("15-shop");
+                    Click("Assign");
+                    Check(multi.Recommend(selected.Id).Fallback==PreferenceFallback.Busy,"busy backup");
+                    Shot("16-backup");
+                }
+                File.WriteAllText(Path.Combine(root,stage+".txt"),$"{Screen.width}x{Screen.height} checks={checks}");
+                return;
+            }
             if(stage.StartsWith("h15-",StringComparison.Ordinal))
             {
                 Click("Business");
                 if(stage=="h15-start")
                 {
                     Click("NewBusiness"); Shot("01-team"); Click("CreateTeam");
-                    Check(business.UsesTraining,"format");
+                    Check(business.UsesTraining && !business.UsesCustomers && Find("Affinity")==null,"format");
                     Shot("02-shifts"); Click("Trainstaff"); Click("Training2");
                     Check(business.PlannedTraining("staff")==TrainingPolicy.Speed,"focus");
                     Shot("03-focus"); Click("Candidate"); Check(!Find("Training1").interactable,"candidate");

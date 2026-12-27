@@ -28,6 +28,7 @@ namespace PromptMatrixGame
             RecommendationReason.Affinity => "相性一致",
             RecommendationReason.Skill => "得意な交流",
             RecommendationReason.OnlyAvailable => "唯一の候補",
+            RecommendationReason.FewerCompletions => "担当件数が少ないため",
             RecommendationReason.EmployeeId => "同順位の先頭",
             _ => "—"
         };
@@ -116,7 +117,7 @@ namespace PromptMatrixGame
                 var color = since.HasValue && !fresh ? Paper : Pine;
                 Note(row,g.name,.015f,0,.39f,1,27,true,color);
                 string info = since.HasValue ? (fresh ? "この日に常連化" : $"第{since}日から常連") +
-                    $"\n希望　{StaffLabel(opening.Preferred(id))}" : $"満足した日　{totals?.SatisfiedDays.Count ?? 0} / 3";
+                    $"\n希望　{StaffLabel(business.UsesCustomers ? business.PreferredOn(through+1,id) : opening.Preferred(id))}" : $"満足した日　{totals?.SatisfiedDays.Count ?? 0} / 3";
                 Note(row,info,.41f,0,.57f,1,23,true,color);
             }
             if (guests.Length <= 3)

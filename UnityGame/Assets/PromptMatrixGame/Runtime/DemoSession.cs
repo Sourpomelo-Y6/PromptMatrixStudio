@@ -221,6 +221,7 @@ namespace PromptMatrixGame
         private IEnumerable<string> Preferences(Character employee = null) =>
             package.features.Where(f => Customer.preferred_feature_ids.Contains(f.feature_id)
                 && (employee == null || employee.feature_ids.Contains(f.feature_id))).Select(f => f.name);
+        internal string FeatureName(string id) => package.features.First(f => f.feature_id == id).name;
         internal string CustomerPreferences => string.Join("、", Preferences().DefaultIfEmpty("指定なし"));
         public string MatchingFeatures => package == null || Employee == null || Customer == null ? ""
             : string.Join("、", Preferences(Employee).DefaultIfEmpty("なし"));

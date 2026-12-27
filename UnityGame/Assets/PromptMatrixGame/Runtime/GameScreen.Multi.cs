@@ -10,7 +10,7 @@ namespace PromptMatrixGame
 {
     public sealed partial class GameScreen
     {
-        private enum FloorPage { Setup, Shop, Assign, Detail, Switch, End, Ledger, Businesses, Prepare, Buy, Summary, History, Receipts, Retry, Progress, Analysis, Recruit, Personnel, StaffResult, OnDuty, Store, GrowthResult }
+        private enum FloorPage { Setup, Shop, Assign, Detail, Switch, End, Ledger, Businesses, Prepare, Buy, Summary, History, Receipts, Retry, Progress, Analysis, Recruit, Personnel, StaffResult, OnDuty, Store, GrowthResult, Affinity }
         private ManualFloor multi;
         private FloorPage page;
         private RectTransform multiRoot;
@@ -175,6 +175,7 @@ namespace PromptMatrixGame
             string heading = page switch
             {
                 FloorPage.Recruit => "初期メンバー", FloorPage.Personnel => "人員管理",
+                FloorPage.Affinity => "相性・指名",
                 FloorPage.GrowthResult => "本日の育成", FloorPage.Store => "店舗管理", FloorPage.StaffResult => "勤務結果", FloorPage.OnDuty => "勤務状況",
                 FloorPage.Businesses => "継続経営", FloorPage.Prepare => "開店準備", FloorPage.Buy => "購入確認",
                 FloorPage.Summary => "閉店収支", FloorPage.History => "営業履歴", FloorPage.Receipts => "来店別伝票",
@@ -183,6 +184,8 @@ namespace PromptMatrixGame
                 FloorPage.Shop => business?.UsesPolicies==true ? "店内　"+ServiceLabel(multi.Policy) : "店内", FloorPage.Switch => "交流の切り替え", FloorPage.End => "終了確認",
                 _ => selected.Intervening ? $"席{selected.Seat}　手動介入" : $"席{selected.Seat}　接客詳細"
             };
+            bool customerLink = business?.UsesCustomers == true && (page == FloorPage.Prepare || page == FloorPage.Summary);
+            if (customerLink) heading = $"第{day}日　" + heading;
             Note(multiRoot, heading, .012f, .008f, .22f, .068f, 36, true, Paper);
             bool browsing = page == FloorPage.History || page == FloorPage.Receipts || PastProgress;
             bool showProgress = business?.RuleVersion >= OpeningConditions.Regulars &&
@@ -192,13 +195,14 @@ namespace PromptMatrixGame
             if (analyze) Key(multiRoot, "Analyze", "期間分析", .595f, .009f, .137f, .068f, BeginAnalysis);
             string context = page == FloorPage.Analysis ? $"第{business.History.Count}日まで" : browsing ? $"第{chosenDay+1}日　閲覧中" : page == FloorPage.Businesses ?
                 "経営一覧" : $"第{day}日　{ModeName(multi?.Mode ?? openingMode)}";
-            Note(multiRoot, context, .24f, .01f, .18f, .064f, 26, true, Brass);
+            if (customerLink) CustomerLink();
+            else Note(multiRoot, context, .24f, .01f, .18f, .064f, 26, true, Brass);
             if (business != null && (int)page >= (int)FloorPage.Prepare)
             {
                 if (analyze || page == FloorPage.Analysis)
                     Note(multiRoot, $"{(page == FloorPage.Prepare ? "期首" : "期末")}資金 {(browsing ? business.History[chosenDay].Closing : business.Balance):N0} 円",
                         .738f, .01f, .25f, .064f, 25, true, Paper);
-                else Note(multiRoot, $"経営 {business.Id.ToString("N").Substring(0, 8)}　　{(browsing || page == FloorPage.Summary || page == FloorPage.GrowthResult || page == FloorPage.StaffResult || (page == FloorPage.Progress && progressSource == FloorPage.Summary) ? "期末" : "期首")}資金 {(browsing ? business.History[chosenDay].Closing : business.Balance):N0} 円", showProgress ? .59f : .515f, .01f, showProgress ? .4f : .47f, .064f, 25, true, Paper);
+                else Note(multiRoot, $"経営 {business.Id.ToString("N").Substring(0, 8)}　　{(browsing || page == FloorPage.Summary || (page == FloorPage.Affinity && affinitySource == FloorPage.Summary) || page == FloorPage.GrowthResult || page == FloorPage.StaffResult || (page == FloorPage.Progress && progressSource == FloorPage.Summary) ? "期末" : "期首")}資金 {(browsing ? business.History[chosenDay].Closing : business.Balance):N0} 円", showProgress ? .59f : .515f, .01f, showProgress ? .4f : .47f, .064f, 25, true, Paper);
             }
             else if (multi != null)
             {
@@ -332,7 +336,11 @@ namespace PromptMatrixGame
                 catch (Exception ex) when (PackageReader.IsDataError(ex)) { multiMessage = ex.Message; multi.Pause(); }
                 float x = path == null ? .035f : .34f;
                 Note(p, EmployeeName(v.Employee) + " ／ " + GuestName(v), x, .22f, .97f-x, .15f, 24, true);
-                Note(p, v.Reservation == null ? standalone.ById(id).name : "予約　" + ChoiceName(v),
+                string activity = v.Reservation == null ? standalone.ById(id).name : "予約　" + ChoiceName(v);
+                if (business?.UsesCustomers == true)
+                    activity = StarsLabel(v.Employee, v.Guest) + (v.Advice?.PreferredEmployee == null ? " " :
+                        v.Advice.PreferredEmployee == v.Employee ? " 指名 " : " 代替 ") + activity;
+                Note(p, activity,
                     x, .37f, .97f-x, .14f, 21);
                 Note(p, count==5 && !wide ? $"{v.State.Turns}/10手　体力{v.State.Stamina}" :
                     $"{v.State.Turns} / 10 手　体力 {v.State.Stamina} / 17", x, .52f, .97f-x, .13f, 21, true, Pine);
@@ -424,7 +432,9 @@ namespace PromptMatrixGame
                 Note(left, hint + "\n" + detail, .04f, .69f, .92f, .23f, 23, true, Pine);
             }
             else Note(left, "配席だけでは時計も\n体力も進みません。", .04f, .69f, .92f, .23f, 22);
-            Note(center, "担当", .04f, .04f, .92f, .12f, 32, true, Pine);
+            if (business?.UsesCustomers == true)
+                Note(center,"担当　／　前日までの完了件数",.04f,.04f,.92f,.12f,25,true,Pine);
+            else Note(center, "担当", .04f, .04f, .92f, .12f, 32, true, Pine);
             var staff = standalone.Employees;
             var guest = standalone.Guests.First(g => g.character_id == selected.Guest);
             int offset = employeeIndex / 4 * 4;
@@ -438,6 +448,13 @@ namespace PromptMatrixGame
                 if (advice?.Employee == e.character_id) match = "おすすめ";
                 else if (used == null && multi.RegularsEnabled && multi.Opening.Skilled(e.character_id, type.interaction_type_id)) match = "得意";
                 if (multi.Schedule != null && !Available(e.character_id)) match = DutyLabel(e.character_id);
+                if (business?.UsesCustomers == true)
+                {
+                    if (used == null && Available(e.character_id) && advice?.Employee != e.character_id)
+                        match = multi.Opening.Skilled(e.character_id, type.interaction_type_id) ? "得意" : "";
+                    if (multi.Opening.Preferred(selected.Guest) == e.character_id) match = "指名 " + match;
+                    match = StarsLabel(e.character_id, selected.Guest) + $"　{business.Customers.Completed(e.character_id)}件　" + match;
+                }
                 Key(center, "Employee" + index, e.name + "　" + match, .045f, .18f + .167f*(i-offset), .91f, .147f,
                     () => employeeIndex = index, Available(e.character_id), index == employeeIndex);
             }
@@ -448,7 +465,9 @@ namespace PromptMatrixGame
             var free = FreeSeats().ToArray();
             Key(right, "SeatNext", $"席 {seatNumber}" + (free.Length > 1 ? "  ▶" : ""), .065f, .185f, .87f, .16f,
                 () => seatNumber = free[(Array.IndexOf(free,seatNumber)+1)%free.Length], free.Length > 1, true);
-            FitArtwork(Area(right, "Table", .15f, .36f, .7f, .225f), Resources.Load<Texture2D>("Store/Table"));
+            if (business?.UsesCustomers == true)
+                Note(right, AffinityDetail(staff[employeeIndex].character_id, guest), .035f,.36f,.93f,.225f,22,true,Pine);
+            else FitArtwork(Area(right, "Table", .15f, .36f, .7f, .225f), Resources.Load<Texture2D>("Store/Table"));
             Note(right, "最初の交流", .03f, .60f, .94f, .1f, 24, true);
             Key(right, "NextType", type.name + "  ▶", .045f, .72f, .91f, .215f,
                 () => typeIndex = (typeIndex+1)%standalone.Interactions.Length);
