@@ -38,7 +38,7 @@ public static partial class TrainingSaveChecks
                 seed,seats,capacity:cap,interactions:Types),version!=0,
             Guests,version!=0?(uint?)42:null,version!=0?Staff.Take(4):null,version>=6,version>=7,version>=8,
             version>=8?new Dictionary<string,StaffTalent>{{"a",StaffTalent.Speed},{"e",StaffTalent.Generalist}}:null,
-            customerFactory:version==9 || version==0 ? customers : null);
+            customerFactory:version>=9 || version==0 ? customers : null, newCampaigns:version==10);
 
     static string State(BusinessSave b)
     {

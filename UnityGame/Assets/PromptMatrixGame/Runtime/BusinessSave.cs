@@ -27,8 +27,107 @@ namespace PromptMatrixGame.Rules
         public bool UsesEquipment => RuleVersion == EquipmentRule || UsesPolicies;
         private const int TrainingRule = 8;
         private const int CustomerRule = 9;
+        private const int CampaignRule = 10;
+        public bool UsesCampaigns => RuleVersion == CampaignRule;
+
+        // Keep the natural forecast inputs from the first selection, even after a manual
+        // shift, purchase or hiring edit. Never persist mutable UI state or RNG state.
+        private sealed class CampaignRecord
+        {
+            public int Seats;
+            public Equipment Purchases;
+            public string[] Hires;
+            public CampaignPlan Plan;
+        }
+
+        private readonly List<CampaignRecord> campaigns = new List<CampaignRecord>();
+        private CampaignRecord CurrentRecord => campaigns.Count == 0 ? null : campaigns[campaigns.Count - 1];
+        public CampaignPlan CurrentCampaign => CurrentRecord?.Plan;
+        public CampaignPlan CampaignOn(int day) => campaigns[day - 1]?.Plan;
+
+        private CampaignRecord Calculate(ArrivalPlan natural, OpeningConditions morning, int seats,
+            Equipment purchases, string[] hires, CampaignAd ad, bool participate, bool spread)
+        {
+            var forecast = StaffingAdvice.Create(book, StaffingPolicy.Forecast, seats,
+                natural.Kind, roster, morning, purchases, hires);
+            int capacity = forecast.Costs.Has(Equipment.FifthSeat) ? 5 : seats;
+            var snapshot = CampaignMorning.FromHistory(arrivalSeed, natural, roster, morning,
+                History, capacity, forecast);
+            return new CampaignRecord
+            {
+                Seats = seats, Purchases = purchases, Hires = hires,
+                Plan = snapshot.Preview(ad, participate, spread)
+            };
+        }
+
+        private CampaignRecord Selection(int seats, WorkSchedule schedule, Equipment buy,
+            CampaignAd ad, bool participate, bool spread)
+        {
+            Require(UsesCampaigns && Phase == BusinessPhase.Preparing && seats >= 2 && seats <= 4);
+            book.Quote(schedule, buy);
+            var anchor = CurrentRecord;
+            return Calculate(anchor?.Plan.Natural ?? CurrentPlan, Opening, anchor?.Seats ?? seats,
+                anchor?.Purchases ?? buy, anchor?.Hires ?? eligible.Where(id =>
+                    !HiredOn.ContainsKey(id) && schedule.Shifts.ContainsKey(id)).ToArray(), ad, participate, spread);
+        }
+
+        public CampaignPlan PreviewCampaign(int seats, WorkSchedule schedule, Equipment buy,
+            CampaignAd ad, bool participate = false, bool spread = false) =>
+            Selection(seats, schedule, buy, ad, participate, spread).Plan;
+
+        public void SaveCampaign(long generation, int seats, WorkSchedule schedule, Equipment buy,
+            CampaignAd ad, bool participate = false, bool spread = false)
+        {
+            Check(generation);
+            var record = Selection(seats, schedule, buy, ad, participate, spread);
+            var issue = record.Plan.Check(Balance, book.Quote(schedule, buy).Total);
+            if (issue != CampaignIssue.None)
+                throw new InvalidOperationException("集客条件を再選択してください。 " + issue);
+            Save(BusinessPhase.Preparing, seats, draft: schedule, draftBuy: buy, campaign: record);
+        }
+
+        private void WriteCampaign(BinaryWriter w, CampaignRecord record)
+        {
+            w.Write((byte)1); // calendar, pricing and draw rules
+            w.Write(record != null);
+            if (record == null) return;
+            var plan = record.Plan;
+            w.Write((byte)record.Seats);
+            w.Write((byte)record.Purchases);
+            foreach (var id in eligible) w.Write(record.Hires.Contains(id));
+            w.Write((byte)plan.Ad);
+            w.Write(plan.EventRequested);
+            w.Write(plan.Spread);
+            w.Write(plan.AdCost);
+            w.Write(plan.EventCost);
+            w.Write(plan.Trimmed);
+            w.Write(plan.EventFallback);
+            WritePlan(w, plan.Forecast);
+            foreach (var v in plan.Arrivals) w.Write((byte)v.Source);
+        }
+
+        private CampaignRecord ReadCampaign(BinaryReader r, ArrivalPlan natural, OpeningConditions morning)
+        {
+            long start = r.BaseStream.Position;
+            Require(r.ReadByte() == 1);
+            CampaignRecord record = null;
+            if (r.ReadBoolean())
+            {
+                int seats = r.ReadByte();
+                var buy = (Equipment)r.ReadByte();
+                var hires = eligible.Where(_ => r.ReadBoolean()).ToArray();
+                Require(hires.All(id => !HiredOn.ContainsKey(id)));
+                record = Calculate(natural, morning, seats, buy, hires,
+                    (CampaignAd)r.ReadByte(), r.ReadBoolean(), r.ReadBoolean());
+                Require(record.Plan.Issue == CampaignIssue.None);
+            }
+            r.BaseStream.Position = start;
+            Verify(r, w => WriteCampaign(w, record));
+            return record;
+        }
+
         private readonly Func<ICustomerDay> customerFactory;
-        public bool UsesCustomers => RuleVersion == CustomerRule;
+        public bool UsesCustomers => RuleVersion == CustomerRule || UsesCampaigns;
         public ICustomerDay Customers => book.Customers;
         internal IEnumerable<string> CustomerIds => roster;
         internal string PreferredOn(int day, string guest) => day == Customers.Day
@@ -53,9 +152,10 @@ namespace PromptMatrixGame.Rules
         public IEnumerable<int> RecoveryDays => History.Where(d => d.RecoveredBeforeOpening).Select(d => d.Day);
         public IReadOnlyDictionary<string, int> HiredOn => book.HiredOn;
         public IEnumerable<string> Candidates => book.Candidates;
-        public DailyCosts Quote(WorkSchedule schedule, bool buy = false) => book.Quote(schedule, buy);
-        public DailyCosts Quote(WorkSchedule schedule, Equipment buy) => book.Quote(schedule, buy);
-        public bool CanDefer(WorkSchedule schedule) => book.CanDefer(schedule);
+        public DailyCosts Quote(WorkSchedule schedule, bool buy = false) => Quote(schedule, Waiting(buy));
+        public DailyCosts Quote(WorkSchedule schedule, Equipment buy) =>
+            new DailyCosts(book.Quote(schedule, buy), CurrentCampaign?.Charge ?? default);
+        public bool CanDefer(WorkSchedule schedule) => (CurrentCampaign?.Total ?? 0) == 0 && book.CanDefer(schedule);
         private readonly string[] roster;
         private uint arrivalSeed;
         private ArrivalBlock block;
@@ -113,10 +213,11 @@ namespace PromptMatrixGame.Rules
             IEnumerable<string> arrivalRoster = null, uint? newArrivalSeed = null,
             IEnumerable<string> initialEmployees = null, bool newEquipment = false, bool newPolicies = false,
             bool newTraining = false, IReadOnlyDictionary<string, StaffTalent> talents = null,
-            Func<ICustomerDay> customerFactory = null)
+            Func<ICustomerDay> customerFactory = null, bool newCampaigns = false)
         {
             if (id == Guid.Empty) throw new ArgumentException(nameof(id));
             if (create && customerFactory != null && !newTraining) throw new ArgumentException(nameof(customerFactory));
+            if (newCampaigns && (!create || customerFactory == null)) throw new ArgumentException(nameof(newCampaigns));
             this.customerFactory = customerFactory;
             Id = id;
             roster = arrivalRoster?.ToArray();
@@ -141,7 +242,7 @@ namespace PromptMatrixGame.Rules
                 arrivalSeed = newArrivalSeed.GetValueOrDefault();
                 if (initialEmployees != null)
                 {
-                    RuleVersion = customerFactory != null ? CustomerRule : newTraining ? TrainingRule : newPolicies ? PolicyRule : newEquipment ? EquipmentRule : StaffingRule;
+                    RuleVersion = newCampaigns ? CampaignRule : customerFactory != null ? CustomerRule : newTraining ? TrainingRule : newPolicies ? PolicyRule : newEquipment ? EquipmentRule : StaffingRule;
                     eligible = factory(2, 4, 2).PlayableEmployees();
                     starters = initialEmployees.OrderBy(id => id, StringComparer.Ordinal).ToArray();
                     book = new DailyLedger(eligible, starters, equipmentEnabled: UsesEquipment,
@@ -193,6 +294,8 @@ namespace PromptMatrixGame.Rules
             }
             if (UsesProgression) floor.SetOpening(Opening, RuleVersion);
             if (UsesStaffing) floor.SetSchedule(schedule);
+            if (CurrentCampaign != null && CurrentCampaign.Total > 0)
+                floor.SetCampaign(CurrentCampaign.Charge, CurrentCampaign.Arrivals.Select(v => v.Source));
             return floor;
         }
 
@@ -332,6 +435,7 @@ namespace PromptMatrixGame.Rules
             {
                 w.Write(v.Id.ToByteArray());
                 w.Write(v.Guest);
+                if (UsesCampaigns) w.Write((byte)v.Source);
                 w.Write((byte)v.Status);
                 w.Write(v.Employee ?? "");
                 w.Write(v.Paid ?? -1);
@@ -520,7 +624,9 @@ namespace PromptMatrixGame.Rules
             if (UsesPolicies) w.Write((byte)(result?.Policy ?? Policy));
             w.Write(seats);
             if (UsesProgression) mornings[day - 1].Write(w);
-            if (RuleVersion >= PlannedRule) WritePlan(w, plans[day - 1]);
+            if (RuleVersion >= PlannedRule) WritePlan(w, UsesCampaigns
+                ? campaigns[day - 1]?.Plan.Natural ?? plans[day - 1] : plans[day - 1]);
+            if (UsesCampaigns) WriteCampaign(w, campaigns[day - 1]);
             if (UsesStaffing)
             {
                 var schedule = result?.Schedule ?? openingSchedule ?? Floor.Schedule;
@@ -546,7 +652,7 @@ namespace PromptMatrixGame.Rules
         private void Save(BusinessPhase phase, int seats = 0, byte[] bytes = null, DailyResult result = null, Equipment buy = Equipment.None,
             WorkSchedule openingSchedule = null, bool defer = false,
             WorkSchedule draft = null, Equipment draftBuy = Equipment.None, ServicePolicy? selection = null,
-            Dictionary<string, TrainingPolicy> training = null)
+            Dictionary<string, TrainingPolicy> training = null, CampaignRecord campaign = null)
         {
             if (selection.HasValue)
                 Require(UsesPolicies && phase == BusinessPhase.Preparing && Enum.IsDefined(typeof(ServicePolicy), selection.Value));
@@ -564,7 +670,8 @@ namespace PromptMatrixGame.Rules
             var next = UsesProgression && phase == BusinessPhase.Preparing ?
                 (editing ? Opening : NextMorning()) : null;
             var nextBlock = RuleVersion >= PlannedRule && next != null && !editing ? BlockFor(next.Day) : block;
-            var pending = editing ? CurrentPlan : nextBlock != null && next != null ? nextBlock.Plan(next, roster, History) : null;
+            var pendingCampaign = editing ? campaign ?? CurrentRecord : null;
+            var pending = editing ? pendingCampaign?.Plan.Natural ?? CurrentPlan : nextBlock != null && next != null ? nextBlock.Plan(next, roster, History) : null;
             w.Write(RuleVersion >= PlannedRule ? RuleVersion : UsesProgression ? 3 : purchased.HasValue ? 2 : 1);
             w.Write(file.Fingerprint);
             w.Write(Id.ToByteArray());
@@ -594,6 +701,7 @@ namespace PromptMatrixGame.Rules
                 WriteDay(w, book.NextDay, seats, bytes, result, openingSchedule, defer, buy);
             next?.Write(w);
             if (pending != null) WritePlan(w, pending);
+            if (UsesCampaigns && pending != null) WriteCampaign(w, pendingCampaign);
             if (UsesStaffing && phase == BusinessPhase.Preparing)
             {
                 if (UsesPolicies) w.Write((byte)(selection ?? Policy));
@@ -601,7 +709,8 @@ namespace PromptMatrixGame.Rules
                 if (draft != null)
                 {
                     w.Write((byte)draftBuy);
-                    WriteStaff(w, draft, defer, HiredOn, book.NextDay, Quote(draft, draftBuy));
+                    WriteStaff(w, draft, defer, HiredOn, book.NextDay,
+                        new DailyCosts(book.Quote(draft, draftBuy), pendingCampaign?.Plan.Charge ?? default));
                 }
                 if (UsesTraining)
                     foreach (var id in eligible)
@@ -619,6 +728,11 @@ namespace PromptMatrixGame.Rules
             DraftSeats = draft == null ? 0 : seats;
             if (editing)
             {
+                if (campaign != null)
+                {
+                    campaigns[campaigns.Count - 1] = campaign;
+                    plans[plans.Count - 1] = campaign.Plan.Forecast;
+                }
                 Policy = selection ?? Policy;
                 draftWrites++;
                 Generation++;
@@ -628,6 +742,7 @@ namespace PromptMatrixGame.Rules
             {
                 block = nextBlock;
                 plans.Add(pending);
+                if (UsesCampaigns) campaigns.Add(null);
             }
             if (next != null) AddMorning(next);
             PurchaseDay = purchased;
@@ -644,6 +759,12 @@ namespace PromptMatrixGame.Rules
                 block = BlockFor(morning.Day);
                 var plan = block.Plan(morning, roster, History);
                 Verify(r, w => WritePlan(w, plan));
+                if (UsesCampaigns)
+                {
+                    var record = ReadCampaign(r, plan, morning);
+                    campaigns.Add(record);
+                    plan = record?.Plan.Forecast ?? plan;
+                }
                 plans.Add(plan);
             }
             AddMorning(morning);
@@ -667,7 +788,7 @@ namespace PromptMatrixGame.Rules
         {
             using var r = new BinaryReader(new MemoryStream(bytes));
             int version = r.ReadInt32();
-            Require(version >= 1 && version <= CustomerRule && r.ReadString() == file.Fingerprint &&
+            Require(version >= 1 && version <= CampaignRule && r.ReadString() == file.Fingerprint &&
                 new Guid(r.ReadBytes(16)) == Id);
             Generation = r.ReadInt64();
             Phase = (BusinessPhase)r.ReadByte();
@@ -754,6 +875,7 @@ namespace PromptMatrixGame.Rules
             {
                 if (UsesPolicies) Policy = ReadPolicy(r);
                 DraftSeats = r.ReadInt32();
+                Require(CurrentCampaign == null || DraftSeats != 0);
                 if (DraftSeats != 0)
                 {
                     Require(draftWrites > 0 && DraftSeats >= 2 && DraftSeats <= 4);

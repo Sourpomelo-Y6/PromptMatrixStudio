@@ -18,7 +18,7 @@ if($Design){
 }
 Add-Type -CompilerOptions '/define:DEBUG' -Path "$repo/PromptMatrixStudio/Common/StudioStorage.cs",
     "$runtime/NormalPlaySession.cs","$runtime/NormalPlaySessionV2.cs","$runtime/NormalPlaySessionV3.cs",
-    "$runtime/CustomerAffinity.cs","$runtime/WorkSchedule.cs",$growth,"$runtime/ManualFloor.cs",$floor,"$runtime/FloorStorage.cs",
+    "$runtime/CustomerAffinity.cs","$runtime/CampaignPlan.cs","$runtime/WorkSchedule.cs",$growth,"$runtime/ManualFloor.cs",$floor,"$runtime/FloorStorage.cs",
     "$runtime/DailyFinance.cs","$runtime/ServiceRecords.cs","$runtime/OpeningConditions.cs",
     "$runtime/ArrivalPlan.cs","$runtime/BusinessSave.cs","$runtime/BusinessAnalysis.cs","$runtime/StaffingAdvice.cs","$PSScriptRoot/CampaignTrials.cs"
 if($Design){[CampaignTrials]::Design($run.FullName,$Days,$Overlap.IsPresent)}else{[CampaignTrials]::Run($run.FullName,$Days,$Extended.IsPresent)}

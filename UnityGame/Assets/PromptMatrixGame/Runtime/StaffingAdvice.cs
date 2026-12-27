@@ -28,7 +28,8 @@ namespace PromptMatrixGame.Rules
             IEnumerable<string> hires = null)
         {
             Require(UsesStaffing && Phase == BusinessPhase.Preparing);
-            return StaffingAdvice.Create(book, policy, seats, CurrentPlan.Kind, roster, Opening, buy, hires);
+            return StaffingAdvice.Create(book, policy, seats, CurrentCampaign?.StaffingKind ?? CurrentPlan.Kind,
+                roster, Opening, buy, hires, CurrentCampaign?.Charge ?? default);
         }
     }
 

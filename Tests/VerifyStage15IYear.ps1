@@ -8,5 +8,5 @@ Add-Type -CompilerOptions '/define:DEBUG,STAGE12I_DAILY' -Path "$repo/PromptMatr
     "$runtime/NormalPlaySession.cs","$runtime/NormalPlaySessionV2.cs","$runtime/NormalPlaySessionV3.cs",
     "$runtime/WorkSchedule.cs","$runtime/StaffGrowth.cs","$runtime/ManualFloor.cs","$runtime/AutomaticFloor.cs","$runtime/FloorStorage.cs",
     "$runtime/DailyFinance.cs","$runtime/ServiceRecords.cs","$runtime/OpeningConditions.cs",
-    "$runtime/ArrivalPlan.cs","$runtime/BusinessSave.cs","$runtime/BusinessAnalysis.cs","$runtime/CustomerAffinity.cs","$runtime/BusinessLongRun.cs","$runtime/StaffingAdvice.cs","$runtime/StaffingYear.cs"
+    "$runtime/ArrivalPlan.cs","$runtime/BusinessSave.cs","$runtime/BusinessAnalysis.cs","$runtime/CustomerAffinity.cs","$runtime/CampaignPlan.cs","$runtime/BusinessLongRun.cs","$runtime/StaffingAdvice.cs","$runtime/StaffingYear.cs"
 [PromptMatrixGame.Rules.StaffingYearChecks]::Endurance($run.FullName)
