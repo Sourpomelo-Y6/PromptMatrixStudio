@@ -6,6 +6,7 @@
 
 - [開発仕様](SPECIFICATION.md) — 初期48セル、生成手順、ゲーム側の読込契約、段階別の完了条件。
 - [実装着手計画](IMPLEMENTATION_PLAN.md) — 最初に作るサンプル、特徴設定、一日分のゲーム試作、生成機能の実装順と完了条件。
+- [第17-D　集客計算と来店計画](STAGE_17D_CAMPAIGN.md)
 - [第17-C　集客のバランス設計](STAGE_17C_DESIGN.md)
 - [第17-B　集客の比較実験](STAGE_17B_ANALYSIS.md)
 - [第17-A　集客の基本計画](STAGE_17A_PLAN.md) — 広告、四季のイベント、需要と受入能力の比較。
