@@ -296,12 +296,11 @@ namespace PromptMatrixGame.Rules
     }
 
     // One instance per business. Only completed days affect the balance.
-    internal interface ICustomerDay
+    internal interface ICustomerDay : ICustomerSeating
     {
         int Day { get; }
         string Preferred(string guest);
-        int Completed(string employee);
-        (int Stars, int Points) Affinity(string employee, string guest);
+        void WriteDefinition(System.IO.BinaryWriter writer, string[] employees, string[] guests);
         ICustomerDay Next(DailyResult result);
     }
 
@@ -437,7 +436,7 @@ namespace PromptMatrixGame.Rules
             if (!funded || floor.EquipmentApplied ||
                 floor.WaitingCapacity != next.Capacity || floor.WaitingPatience != 4)
                 throw new InvalidOperationException("開店資金または待合条件が不正です。");
-            if (floor.Opening?.Customers != Customers || (Customers != null && !floor.RegularsEnabled))
+            if (floor.CustomerSeating != Customers || (Customers != null && !floor.RegularsEnabled))
                 throw new InvalidOperationException("顧客の朝の条件が一致しません。");
             floor.CheckCustomerRoster();
             if (floor.UsesTraining || (!UsesTraining && policies != null)) throw new InvalidOperationException();

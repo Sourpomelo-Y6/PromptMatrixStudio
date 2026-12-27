@@ -14,6 +14,7 @@ namespace PromptMatrixGame.Rules
         {
             if (Revision != 0 || Opening != null) throw new InvalidOperationException();
             Opening = opening;
+            CustomerSeating = opening.Customers;
             if (ruleVersion >= OpeningConditions.Growth) IsSkilled = opening.Skilled;
             if (ruleVersion >= OpeningConditions.Regulars) Preferred = opening.Preferred;
         }
@@ -129,6 +130,14 @@ namespace PromptMatrixGame.Rules
                     .ThenBy(p => p.Key.Employee, StringComparer.Ordinal).First();
                 regulars.Add(group.Key, (days[RegularAt - 1], best.Key.Employee));
             }
+        }
+
+        // Only the active morning needs the rolling customer state.
+        internal OpeningConditions Archive()
+        {
+            var copy = (OpeningConditions)MemberwiseClone();
+            copy.Customers = null;
+            return copy;
         }
 
         internal void Write(BinaryWriter w)

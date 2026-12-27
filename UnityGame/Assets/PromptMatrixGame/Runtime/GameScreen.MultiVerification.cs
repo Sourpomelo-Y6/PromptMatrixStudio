@@ -51,6 +51,7 @@ namespace PromptMatrixGame
             verifyStaffingOnly=stage.StartsWith("h12-",StringComparison.Ordinal);
             verifyEquipmentOnly=stage.StartsWith("h13-",StringComparison.Ordinal);
             verifyPolicyOnly=stage.StartsWith("h14-",StringComparison.Ordinal);
+            verifyTrainingOnly=stage.StartsWith("h15-",StringComparison.Ordinal) || stage.StartsWith("f15-",StringComparison.Ordinal);
             if(stage.StartsWith("h15-",StringComparison.Ordinal))
             {
                 Click("Business");
@@ -181,16 +182,17 @@ namespace PromptMatrixGame
                     $"{Screen.width}x{Screen.height} checks={checks} {result}");
                 return;
             }
-            bool trainingCheck=stage.StartsWith("f15-",StringComparison.Ordinal);
+            bool customerCheck=stage.StartsWith("f16-",StringComparison.Ordinal);
+            bool trainingCheck=customerCheck || stage.StartsWith("f15-",StringComparison.Ordinal);
             if(trainingCheck || stage.StartsWith("f14-",StringComparison.Ordinal))
             {
                 Click("Business");
                 verifyPolicyOnly=!trainingCheck;
-                string prefix=trainingCheck?"f15-":"f14-";
+                string prefix=customerCheck?"f16-":trainingCheck?"f15-":"f14-";
                 if(stage==prefix+"create")
                 {
                     Click("NewBusiness"); Click("CreateTeam");
-                    Check(business.RuleVersion==(trainingCheck?8:7) && business.Policy==ServicePolicy.Standard,"new policy slot");
+                    Check(business.RuleVersion==(customerCheck?9:trainingCheck?8:7) && business.Policy==ServicePolicy.Standard,"new policy slot");
                     business.SaveDraft(business.Generation,seats,pendingShifts,purchases,allowDebt,ServicePolicy.Turnover);
                     if(trainingCheck) business.SaveTraining(business.Generation,business.HiredOn.Keys.First(),TrainingPolicy.Speed);
                 }
@@ -199,6 +201,8 @@ namespace PromptMatrixGame
                     Click("Resume0");
                     Check(business.UsesPolicies && business.Policy==ServicePolicy.Turnover,"policy");
                     Check(business.UsesTraining==trainingCheck,"training format");
+                    Check(business.UsesCustomers==customerCheck,"customer format");
+                    if(customerCheck) Check(business.Customers.Day==business.History.Count+1,"customer day");
                     if(trainingCheck) Check(business.PlannedTraining(business.HiredOn.Keys.First())==TrainingPolicy.Speed,"training policy");
                     if(stage==prefix+"open")
                     {

@@ -8,6 +8,8 @@ namespace PromptMatrixGame.Rules
     internal sealed class CustomerDay : ICustomerDay
     {
         private readonly Dictionary<(string Employee, string Guest), CustomerAffinity> table;
+        private readonly Dictionary<string, string[]> traits;
+        private readonly Dictionary<string, CustomerPreferences> preferences;
         public CustomerMorning Morning { get; }
         public int Day => Morning.Day;
         public string Preferred(string guest) => Morning.Preferred(guest);
@@ -17,17 +19,43 @@ namespace PromptMatrixGame.Rules
         {
             Morning = new CustomerMorning();
             table = new Dictionary<(string, string), CustomerAffinity>();
-            foreach (var guest in guests)
+            traits = staff.ToDictionary(p => p.Key,
+                p => p.Value.Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToArray(),
+                StringComparer.Ordinal);
+            preferences = guests.ToDictionary(p => p.Key, p => new CustomerPreferences(p.Value), StringComparer.Ordinal);
+            foreach (var guest in preferences)
+                foreach (var employee in traits)
+                    table.Add((employee.Key, guest.Key), guest.Value.Evaluate(employee.Value));
+        }
+
+        public void WriteDefinition(System.IO.BinaryWriter writer, string[] employees, string[] guests)
+        {
+            void WriteIds(string id, IReadOnlyList<string> ids)
             {
-                var likes = new CustomerPreferences(guest.Value);
-                foreach (var employee in staff)
-                    table.Add((employee.Key, guest.Key), likes.Evaluate(employee.Value));
+                writer.Write(id);
+                writer.Write(ids.Count);
+                foreach (var feature in ids) writer.Write(feature);
+            }
+            writer.Write((byte)1); // Affinity scoring and preference rules.
+            writer.Write(employees.Length);
+            foreach (var id in employees)
+            {
+                if (!traits.TryGetValue(id, out var ids)) throw new ArgumentException(nameof(employees));
+                WriteIds(id, ids);
+            }
+            writer.Write(guests.Length);
+            foreach (var id in guests)
+            {
+                if (!preferences.TryGetValue(id, out var likes)) throw new ArgumentException(nameof(guests));
+                WriteIds(id, likes.Features);
             }
         }
 
         private CustomerDay(CustomerDay previous, DailyResult result)
         {
             table = previous.table;
+            traits = previous.traits;
+            preferences = previous.preferences;
             Morning = previous.Morning.Next(result);
         }
 

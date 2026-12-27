@@ -1,6 +1,6 @@
 # PromptMatrixStudio ゲーム完成までの全体計画図（第1～30段階）
 
-**現在地は[第16-Eの営業統合](STAGE_16E_FLOOR.md)完了、次は第16-Fの形式9の保存・再開。** 第13段階の基準は `a8596dc`。[検証記録](STAGE_13I_REGRESSION.md)には模擬データでの365日再現と未実施の試験を記載している。
+**現在地は[第16-Fの形式9の保存・再開](STAGE_16F_SAVE.md)完了、次は第16-Gの顧客別・相性別・指名別分析。** 第13段階の基準は `a8596dc`。[検証記録](STAGE_13I_REGRESSION.md)には模擬データでの365日再現と未実施の試験を記載している。
 
 制作ツールで用意した画像と文章をUnityゲームに取り込み、スタッフの育成、店舗経営、顧客との交流を楽しめるゲームを目指す。第24段階で開始からエンディングまで通して遊べるようにし、第30段階でVersion 1.0を完成させる。
 
@@ -46,7 +46,7 @@ flowchart TD
 | Ⅱ | 13 | 設備投資 | 店舗拡張、設備、最大5席、投資分析 |
 | Ⅱ | **14** | **接客方針** | 店舗の個性化、[比較実験](STAGE_14B_ANALYSIS.md)と[3方針の設計](STAGE_14C_DESIGN.md)、[長期保存の改善](STAGE_14D_SAVE.md)、[営業中の接客方針](STAGE_14E_POLICY.md)、[形式7の保存と再開](STAGE_14F_SAVE.md)、[方針別の経営分析](STAGE_14G_ANALYSIS.md)、[Unity画面](STAGE_14H_UNITY.md)、[総合回帰](STAGE_14I_REGRESSION.md)完了 |
 | Ⅱ | 15 | スタッフ育成 | [基本計画](STAGE_15A_PLAN.md)、[成長方式と能力効果の比較実験](STAGE_15B_ANALYSIS.md)、[育成バランス設計](STAGE_15C_DESIGN.md)、[育成の基礎実装](STAGE_15D_GROWTH.md)、[営業への統合](STAGE_15E_FLOOR.md)、[形式8の保存・再開](STAGE_15F_SAVE.md)、[育成分析](STAGE_15G_ANALYSIS.md)、[Unity画面](STAGE_15H_UNITY.md)、[総合回帰](STAGE_15I_REGRESSION.md)完了 |
-| Ⅱ | 16 | 顧客との相性 | 好み、相性、指名。[基本計画](STAGE_16A_PLAN.md)、[比較実験](STAGE_16B_ANALYSIS.md)、[バランス設計](STAGE_16C_DESIGN.md)、[基礎実装](STAGE_16D_AFFINITY.md)、[営業統合](STAGE_16E_FLOOR.md)完了 |
+| Ⅱ | 16 | 顧客との相性 | 好み、相性、指名。[基本計画](STAGE_16A_PLAN.md)、[比較実験](STAGE_16B_ANALYSIS.md)、[バランス設計](STAGE_16C_DESIGN.md)、[基礎実装](STAGE_16D_AFFINITY.md)、[営業統合](STAGE_16E_FLOOR.md)、[形式9の保存・再開](STAGE_16F_SAVE.md)完了 |
 | Ⅱ | 17 | 集客 | 広告、季節イベント |
 | Ⅱ | 18 | 経営目標 | 店舗評判、目標、実績を通じて経営戦略を評価できる |
 | Ⅲ | 19 | キャラクターの個性 | 性格、特徴、固有能力、反応傾向 |

@@ -114,10 +114,10 @@ namespace PromptMatrixGame.Rules
 
         internal void CheckCustomerRoster()
         {
-            if (Opening?.Customers == null) return;
+            if (CustomerSeating == null) return;
             foreach (var guest in guests.Distinct(StringComparer.Ordinal))
                 foreach (var employee in employees)
-                    Opening.Customers.Affinity(employee, guest);
+                    CustomerSeating.Affinity(employee, guest);
         }
 
         private bool OnDuty(string employee) => Schedule == null ||
@@ -197,9 +197,9 @@ namespace PromptMatrixGame.Rules
             // Stable per arrival, independent of the order of manual seat selection.
             uint random = unchecked(seed + (uint)(v.Number - 1) * 0x9E3779B9u);
             var play = start(employee, v.Guest, initial, random);
-            if (Opening?.Customers != null)
+            if (CustomerSeating != null)
             {
-                var affinity = Opening.Customers.Affinity(employee, v.Guest);
+                var affinity = CustomerSeating.Affinity(employee, v.Guest);
                 play.SetAffinity(affinity.Stars, affinity.Points);
             }
             return play;

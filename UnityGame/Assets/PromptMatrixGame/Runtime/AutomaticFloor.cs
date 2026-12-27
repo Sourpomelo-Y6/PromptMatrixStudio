@@ -10,6 +10,12 @@ namespace PromptMatrixGame.Rules
     internal enum RecommendationReason : byte { None, OnlyAvailable, Affinity, Skill, EmployeeId, RegularPreference, FewerCompletions }
     internal enum PreferenceFallback : byte { None, Busy, Absent, NoInteraction, ManualChoice, BeforeShift, ShiftEnded, DayOff, NeedsRest }
 
+    internal interface ICustomerSeating
+    {
+        int Completed(string employee);
+        (int Stars, int Points) Affinity(string employee, string guest);
+    }
+
     internal sealed class SeatAdvice
     {
         public string Employee { get; }
@@ -34,6 +40,7 @@ namespace PromptMatrixGame.Rules
 
     internal sealed partial class ManualFloor
     {
+        internal ICustomerSeating CustomerSeating { get; private set; }
         private readonly string[] interactionOrder;
         private readonly Func<string, string, bool> matches;
         public ServicePolicy Policy { get; }
@@ -108,7 +115,7 @@ namespace PromptMatrixGame.Rules
             if (initial != null && interactionOrder.Length > 0 && !interactionOrder.Contains(initial)) return null;
             var choices = initial == null ? interactionOrder : new[] { initial };
             var candidates = new System.Collections.Generic.List<(string Employee, string First, string Skill, int Stars, int Load)>();
-            var customers = Opening?.Customers;
+            var customers = CustomerSeating;
             foreach (var employee in employees)
             {
                 if (!OnDuty(employee)) continue;

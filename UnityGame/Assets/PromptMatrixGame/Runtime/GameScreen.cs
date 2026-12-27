@@ -105,7 +105,7 @@ namespace PromptMatrixGame
                     yield break;
                 }
 #endif
-                if (saveVerification.StartsWith("h15-", StringComparison.Ordinal) || saveVerification.StartsWith("h14-", StringComparison.Ordinal) || saveVerification.StartsWith("f14-", StringComparison.Ordinal) || saveVerification.StartsWith("f15-", StringComparison.Ordinal) || saveVerification.StartsWith("h13-", StringComparison.Ordinal) || saveVerification.StartsWith("h12-", StringComparison.Ordinal) || saveVerification.StartsWith("g11-", StringComparison.Ordinal) || saveVerification.StartsWith("g10-", StringComparison.Ordinal) || saveVerification.StartsWith("f9-", StringComparison.Ordinal) || saveVerification.StartsWith("f8-", StringComparison.Ordinal))
+                if (saveVerification.StartsWith("h15-", StringComparison.Ordinal) || saveVerification.StartsWith("h14-", StringComparison.Ordinal) || saveVerification.StartsWith("f14-", StringComparison.Ordinal) || saveVerification.StartsWith("f16-", StringComparison.Ordinal) || saveVerification.StartsWith("f15-", StringComparison.Ordinal) || saveVerification.StartsWith("h13-", StringComparison.Ordinal) || saveVerification.StartsWith("h12-", StringComparison.Ordinal) || saveVerification.StartsWith("g11-", StringComparison.Ordinal) || saveVerification.StartsWith("g10-", StringComparison.Ordinal) || saveVerification.StartsWith("f9-", StringComparison.Ordinal) || saveVerification.StartsWith("f8-", StringComparison.Ordinal))
                 {
                     yield return null;
                     try { VerifyMulti(saveVerification); Application.Quit(0); }

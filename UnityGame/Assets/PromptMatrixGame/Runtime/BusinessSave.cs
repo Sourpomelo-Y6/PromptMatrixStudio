@@ -26,7 +26,11 @@ namespace PromptMatrixGame.Rules
         public bool UsesStaffing => RuleVersion == StaffingRule || UsesEquipment;
         public bool UsesEquipment => RuleVersion == EquipmentRule || UsesPolicies;
         private const int TrainingRule = 8;
-        public bool UsesTraining => RuleVersion == TrainingRule;
+        private const int CustomerRule = 9;
+        private readonly Func<ICustomerDay> customerFactory;
+        public bool UsesCustomers => RuleVersion == CustomerRule;
+        public ICustomerDay Customers => book.Customers;
+        public bool UsesTraining => RuleVersion == TrainingRule || UsesCustomers;
         public bool UsesPolicies => RuleVersion == PolicyRule || UsesTraining;
         private Dictionary<string, TrainingPolicy> trainingDraft = new Dictionary<string, TrainingPolicy>(StringComparer.Ordinal);
         public StaffGrowth TrainingOf(string id) => book.TrainingOf(id);
@@ -59,7 +63,7 @@ namespace PromptMatrixGame.Rules
         public bool UsesProgression => RuleVersion != 0;
         public OpeningConditions Opening => UsesProgression ? mornings[mornings.Count - 1] : null;
         private readonly OpeningConditions.Progress progress = new OpeningConditions.Progress();
-        private OpeningConditions NextMorning() => progress.Next(History);
+        private OpeningConditions NextMorning() => progress.Next(History, book.Customers);
 
         // Cache the wire representation of immutable posted days, never the current transaction.
         private readonly MemoryStream postedDays = new MemoryStream();
@@ -105,9 +109,12 @@ namespace PromptMatrixGame.Rules
             Guid id, Func<uint, int, int, ManualFloor> factory, bool create,
             IEnumerable<string> arrivalRoster = null, uint? newArrivalSeed = null,
             IEnumerable<string> initialEmployees = null, bool newEquipment = false, bool newPolicies = false,
-            bool newTraining = false, IReadOnlyDictionary<string, StaffTalent> talents = null)
+            bool newTraining = false, IReadOnlyDictionary<string, StaffTalent> talents = null,
+            Func<ICustomerDay> customerFactory = null)
         {
             if (id == Guid.Empty) throw new ArgumentException(nameof(id));
+            if (create && customerFactory != null && !newTraining) throw new ArgumentException(nameof(customerFactory));
+            this.customerFactory = customerFactory;
             Id = id;
             roster = arrivalRoster?.ToArray();
             if (newArrivalSeed.HasValue && (!create || roster == null))
@@ -131,11 +138,11 @@ namespace PromptMatrixGame.Rules
                 arrivalSeed = newArrivalSeed.GetValueOrDefault();
                 if (initialEmployees != null)
                 {
-                    RuleVersion = newTraining ? TrainingRule : newPolicies ? PolicyRule : newEquipment ? EquipmentRule : StaffingRule;
+                    RuleVersion = customerFactory != null ? CustomerRule : newTraining ? TrainingRule : newPolicies ? PolicyRule : newEquipment ? EquipmentRule : StaffingRule;
                     eligible = factory(2, 4, 2).PlayableEmployees();
                     starters = initialEmployees.OrderBy(id => id, StringComparer.Ordinal).ToArray();
                     book = new DailyLedger(eligible, starters, equipmentEnabled: UsesEquipment,
-                        trainingEnabled: UsesTraining, talents: talents);
+                        trainingEnabled: UsesTraining, talents: talents, customers: InitialCustomers());
                 }
                 Save(BusinessPhase.Preparing);
             }
@@ -275,7 +282,7 @@ namespace PromptMatrixGame.Rules
             active = null;
         }
 
-        private sealed class Journal : ITrainingJournal
+        private sealed class Journal : ICustomerJournal
         {
             private readonly BusinessSave owner;
             private readonly ManualFloor floor;
@@ -287,6 +294,7 @@ namespace PromptMatrixGame.Rules
                 this.initial = initial;
             }
             public bool UsesTraining => owner.UsesTraining;
+            public ICustomerSeating Seating => owner.Customers;
             public ServicePolicy Policy => owner.UsesPolicies ? owner.Policy : ServicePolicy.Standard;
             public string Fingerprint => owner.file.Fingerprint;
             public string Notice => owner.Notice;
@@ -374,6 +382,14 @@ namespace PromptMatrixGame.Rules
             foreach (var kind in value.Days) w.Write((byte)kind);
         }
 
+        private ICustomerDay InitialCustomers()
+        {
+            if (!UsesCustomers) return null;
+            var customers = customerFactory?.Invoke();
+            Require(customers != null && customers.Day == 1);
+            return customers;
+        }
+
         private void WriteRoster(BinaryWriter w)
         {
             w.Write(book.HirePrice);
@@ -384,6 +400,7 @@ namespace PromptMatrixGame.Rules
             {
                 w.Write((byte)1); // Growth rules, including initial level and XP scale.
                 foreach (var id in eligible) w.Write((byte)TrainingOf(id).Talent);
+                if (UsesCustomers) Customers.WriteDefinition(w, eligible, roster);
             }
         }
 
@@ -406,8 +423,10 @@ namespace PromptMatrixGame.Rules
                 Require(r.ReadByte() == 1);
                 talents = eligible.ToDictionary(id => id, id => (StaffTalent)r.ReadByte(), StringComparer.Ordinal);
             }
+            var customers = InitialCustomers();
+            if (UsesCustomers) Verify(r, w => customers.WriteDefinition(w, eligible, roster));
             book = new DailyLedger(eligible, starters, equipmentEnabled: UsesEquipment,
-                trainingEnabled: UsesTraining, talents: talents);
+                trainingEnabled: UsesTraining, talents: talents, customers: customers);
         }
 
         // The package fixes the order and length. 255 denotes a candidate not yet hired.
@@ -607,7 +626,7 @@ namespace PromptMatrixGame.Rules
                 block = nextBlock;
                 plans.Add(pending);
             }
-            if (next != null) mornings.Add(next);
+            if (next != null) AddMorning(next);
             PurchaseDay = purchased;
             Generation++;
             Phase = phase;
@@ -624,6 +643,13 @@ namespace PromptMatrixGame.Rules
                 Verify(r, w => WritePlan(w, plan));
                 plans.Add(plan);
             }
+            AddMorning(morning);
+        }
+
+        private void AddMorning(OpeningConditions morning)
+        {
+            if (UsesCustomers && mornings.Count != 0)
+                mornings[mornings.Count - 1] = Opening.Archive();
             mornings.Add(morning);
         }
 
@@ -638,7 +664,7 @@ namespace PromptMatrixGame.Rules
         {
             using var r = new BinaryReader(new MemoryStream(bytes));
             int version = r.ReadInt32();
-            Require(version >= 1 && version <= TrainingRule && r.ReadString() == file.Fingerprint &&
+            Require(version >= 1 && version <= CustomerRule && r.ReadString() == file.Fingerprint &&
                 new Guid(r.ReadBytes(16)) == Id);
             Generation = r.ReadInt64();
             Phase = (BusinessPhase)r.ReadByte();
