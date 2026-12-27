@@ -15,6 +15,9 @@ namespace PromptMatrixGame.Rules
         public long? NetChange => Current.Net - Previous?.Net;
         public long? SalesChange => Current.Sales - Previous?.Sales;
         public int? VisitChange => Current.Visits.Count - Previous?.Visits.Count;
+        public long? CampaignCostChange => Current.Campaigns?.Total.Added.Cost - Previous?.Campaigns?.Total.Added.Cost;
+        public int? AddedVisitChange => Current.Campaigns?.Total.Added.Visits - Previous?.Campaigns?.Total.Added.Visits;
+        public long? AddedSalesChange => Current.Campaigns?.Total.Added.Sales - Previous?.Campaigns?.Total.Added.Sales;
         public long? EquipmentCostChange => Current.EquipmentCost - Previous?.EquipmentCost;
         public double? OccupancyChange => Current.Activity.Occupancy - Previous?.Activity.Occupancy;
         public IReadOnlyDictionary<Equipment, InvestmentReview> Investments { get; }
@@ -265,6 +268,11 @@ namespace PromptMatrixGame.Rules
         public TrainingPeriod Training => training.Value;
         private readonly Lazy<CustomerPeriod> customers;
         public CustomerPeriod Customers => customers?.Value;
+        private readonly Lazy<CampaignPeriod> campaigns;
+        public CampaignPeriod Campaigns => campaigns?.Value;
+        public long AdCost { get; }
+        public long EventCost { get; }
+        public long CampaignCost => AdCost + EventCost;
         public long EquipmentCost => Purchases + Maintenance;
         public long BasicCosts => DailyLedger.BasicCost * Days.Count;
         public long Purchases { get; }
@@ -281,7 +289,7 @@ namespace PromptMatrixGame.Rules
         public int WaitedForStaff { get; }
         public int WaitedForInteraction { get; }
         public int OffShiftRequests { get; }
-        public long Expenses => BasicCosts + Purchases + Maintenance + Personnel;
+        public long Expenses => BasicCosts + Purchases + Maintenance + Personnel + CampaignCost;
         public long Net => Sales - Expenses;
         public int Completed { get; }
         public int Cancelled { get; }
@@ -323,8 +331,11 @@ namespace PromptMatrixGame.Rules
             Activity = new EquipmentPeriod(days);
             training = new Lazy<TrainingPeriod>(() => new TrainingPeriod(history, Days));
             // Other tabs need no lifetime scan. Keep the posted cutoff fixed as the ledger grows.
+            var dates = new Lazy<Dictionary<string, GuestDates>>(() => GuestDates.Build(history, end));
+            if (business?.UsesCampaigns == true)
+                campaigns = new Lazy<CampaignPeriod>(() => new CampaignPeriod(business, this, dates.Value));
             policies = new Lazy<IReadOnlyDictionary<ServicePolicy, PolicySummary>>(
-                () => PolicySummary.Build(history, plans, Days, end));
+                () => PolicySummary.Build(plans, Days, dates.Value));
             Visits = visits.AsReadOnly();
             if (business?.UsesCustomers == true)
             {
@@ -333,6 +344,8 @@ namespace PromptMatrixGame.Rules
                 customers = new Lazy<CustomerPeriod>(() => new CustomerPeriod(business, this, roster, end));
             }
             Sales = days.Sum(d => d.Sales);
+            AdCost = days.Sum(d => (long)d.Costs.Campaign.AdCost);
+            EventCost = days.Sum(d => (long)d.Costs.Campaign.EventCost);
             Purchases = days.Sum(d => d.Costs.Purchase);
             Maintenance = days.Sum(d => d.Costs.Maintenance);
             Retainers = days.Sum(d => d.Costs.Retainers);
@@ -624,6 +637,189 @@ namespace PromptMatrixGame.Rules
         }
     }
 
+    // Shared by policy and campaign reports, independent of the selected calendar filter.
+    internal sealed class GuestDates
+    {
+        public int First, LastSatisfied, SatisfiedDays;
+        public int? RegularSince;
+        public DailyVisit FirstVisit, QualifyingVisit;
+
+        internal static Dictionary<string, GuestDates> Build(IReadOnlyList<DailyResult> history, int end)
+        {
+            // Earlier visits count even outside the period, arrival filter or policy.
+            var dates = new Dictionary<string, GuestDates>(StringComparer.Ordinal);
+            for (int i = 0; i < end; i++)
+            {
+                var day = history[i];
+                foreach (var v in day.Visits)
+                {
+                    if (!dates.TryGetValue(v.Guest, out var guest))
+                        dates.Add(v.Guest, guest = new GuestDates { First = day.Day, FirstVisit = v });
+                    if (day.RegularsEnabled && v.Status == VisitStatus.Completed &&
+                        v.Satisfaction >= ServiceRecords.SatisfactionThreshold && guest.LastSatisfied != day.Day)
+                    {
+                        guest.LastSatisfied = day.Day;
+                        if (++guest.SatisfiedDays == OpeningConditions.RegularAt)
+                        {
+                            guest.RegularSince = day.Day;
+                            guest.QualifyingVisit = v;
+                        }
+                    }
+                }
+            }
+            return dates;
+        }
+    }
+
+    internal enum CampaignUsage { None, Advertising, Event, Combined }
+
+    // A receipt has one source. Fees are attributed to that source, never to each visit.
+    internal sealed class CampaignTraffic
+    {
+        public int Visits { get; }
+        public int FirstDayVisits { get; }
+        public int ReturningVisits => Visits - FirstDayVisits - RegularVisits;
+        public int RegularVisits { get; }
+        public int NewGuests { get; }
+        public int NewRegulars { get; }
+        public int Completed { get; }
+        public int Full { get; }
+        public int Timeout { get; }
+        public int Closing { get; }
+        public int Cancelled { get; }
+        public int Requests { get; }
+        public int Met { get; }
+        public int UnseatedRequests { get; }
+        public long Sales { get; }
+        public long Cost { get; }
+        // Not incremental profit: existing guests, staffing and other costs can also change.
+        public long SalesLessCost => Sales - Cost;
+        public double? SalesPerCost => Cost == 0 ? (double?)null : (double)Sales / Cost;
+        public double? CostPerVisit => PeriodSummary.Ratio(Cost, Visits);
+        public double? CostPerCompletion => PeriodSummary.Ratio(Cost, Completed);
+        public double? CompletionRate => PeriodSummary.Ratio(Completed, Visits);
+        public double? DepartureRate => PeriodSummary.Ratio(Full + Timeout + Closing, Visits);
+        public double? MatchRate => PeriodSummary.Ratio(Met, Requests);
+
+        internal CampaignTraffic(IEnumerable<VisitDetail> rows, long cost, Dictionary<string, GuestDates> dates)
+        {
+            Cost = cost;
+            foreach (var row in rows)
+            {
+                var v = row.Receipt;
+                var guest = dates[v.Guest];
+                Visits++;
+                if (guest.First == row.Day) FirstDayVisits++;
+                if (guest.RegularSince < row.Day) RegularVisits++;
+                if (guest.FirstVisit == v) NewGuests++;
+                if (guest.QualifyingVisit == v) NewRegulars++;
+                if (v.Employee == null && row.MorningPreference != null) UnseatedRequests++;
+                switch (v.Status)
+                {
+                    case VisitStatus.Completed:
+                        Completed++;
+                        Sales += v.Paid.Value;
+                        if (v.PreferredEmployee != null)
+                        {
+                            Requests++;
+                            if (v.Employee == v.PreferredEmployee) Met++;
+                        }
+                        break;
+                    case VisitStatus.Cancelled: Cancelled++; break;
+                    case VisitStatus.Full: Full++; break;
+                    case VisitStatus.Timeout: Timeout++; break;
+                    case VisitStatus.Closing: Closing++; break;
+                    default: throw new InvalidOperationException("未確定の集客伝票です。");
+                }
+            }
+        }
+    }
+
+    // Net covers whole operating days. Only the source breakdown isolates promoted guests.
+    internal sealed class CampaignSummary
+    {
+        public int Days { get; }
+        public int AdDays { get; }
+        public int SpreadDays { get; }
+        public int EventDays { get; }
+        public int CombinedDays { get; }
+        public int Trimmed { get; }
+        public int FallbackDays { get; }
+        public long Sales { get; }
+        public long Expenses { get; }
+        public long Net => Sales - Expenses;
+        public double? NetPerDay => PeriodSummary.Ratio(Net, Days);
+        public CampaignTraffic Natural { get; }
+        public CampaignTraffic Advertising { get; }
+        public CampaignTraffic Events { get; }
+        public CampaignTraffic Added { get; }
+
+        internal CampaignSummary(BusinessSave business, IEnumerable<DailyResult> days,
+            ILookup<int, VisitDetail> visits, Dictionary<string, GuestDates> dates)
+        {
+            long ads = 0, events = 0;
+            var rows = new List<VisitDetail>();
+            foreach (var day in days)
+            {
+                var charge = day.Costs.Campaign;
+                Days++;
+                Sales += day.Sales;
+                Expenses += day.Expenses;
+                ads += charge.AdCost;
+                events += charge.EventCost;
+                if (charge.AdCost > 0) AdDays++;
+                if (charge.Spread) SpreadDays++;
+                if (charge.EventCost > 0)
+                {
+                    EventDays++;
+                    if (charge.AdCost > 0) CombinedDays++;
+                    var plan = business.CampaignOn(day.Day);
+                    Trimmed += plan.Trimmed;
+                    if (plan.EventFallback) FallbackDays++;
+                }
+                rows.AddRange(visits[day.Day]);
+            }
+            var sources = rows.ToLookup(v => v.Receipt.Source);
+            Natural = new CampaignTraffic(sources[ArrivalSource.Natural], 0, dates);
+            Advertising = new CampaignTraffic(sources[ArrivalSource.Advertisement], ads, dates);
+            Events = new CampaignTraffic(sources[ArrivalSource.Event], events, dates);
+            Added = new CampaignTraffic(rows.Where(v => v.Receipt.Source != ArrivalSource.Natural), ads + events, dates);
+        }
+    }
+
+    internal sealed class CampaignPeriod
+    {
+        public CampaignSummary Total { get; }
+        public IReadOnlyDictionary<int, CampaignSummary> Daily { get; }
+        public IReadOnlyDictionary<CampaignAd, CampaignSummary> ByAd { get; }
+        public IReadOnlyDictionary<CampaignSeason, CampaignSummary> ByEvent { get; }
+        public IReadOnlyDictionary<CampaignUsage, CampaignSummary> ByUsage { get; }
+
+        internal CampaignPeriod(BusinessSave business, PeriodSummary period, Dictionary<string, GuestDates> dates)
+        {
+            var visits = period.Visits.ToLookup(v => v.Day);
+            CampaignSummary Group(IEnumerable<DailyResult> days) => new CampaignSummary(business, days, visits, dates);
+            IReadOnlyDictionary<T, CampaignSummary> Split<T>(ILookup<T, DailyResult> groups) where T : struct, Enum =>
+                new ReadOnlyDictionary<T, CampaignSummary>(Enum.GetValues(typeof(T)).Cast<T>()
+                    .ToDictionary(key => key, key => Group(groups[key])));
+
+            Total = Group(period.Days);
+            Daily = new ReadOnlyDictionary<int, CampaignSummary>(period.Days.ToDictionary(
+                d => d.Day, d => Group(new[] { d })));
+            ByAd = Split(period.Days.ToLookup(d => d.Costs.Campaign.Ad));
+            ByEvent = Split(period.Days.Where(d => d.Costs.Campaign.EventCost > 0)
+                .ToLookup(d => new CampaignCalendar(d.Day).Season));
+            ByUsage = Split(period.Days.ToLookup(d => Usage(d.Costs.Campaign)));
+        }
+
+        private static CampaignUsage Usage(CampaignCharge charge)
+        {
+            if (charge.EventCost > 0)
+                return charge.AdCost > 0 ? CampaignUsage.Combined : CampaignUsage.Event;
+            return charge.AdCost > 0 ? CampaignUsage.Advertising : CampaignUsage.None;
+        }
+    }
+
     // Include manually served guests and all expenses on days with this opening policy.
     internal sealed class PolicySummary
     {
@@ -654,33 +850,9 @@ namespace PromptMatrixGame.Rules
         public double? AverageScore { get; }
         public double? AverageRawScore { get; }
 
-        private sealed class GuestDates
-        {
-            public int First, LastSatisfied, SatisfiedDays;
-            public int? RegularSince;
-        }
-
         internal static IReadOnlyDictionary<ServicePolicy, PolicySummary> Build(
-            IReadOnlyList<DailyResult> history, IReadOnlyList<ArrivalPlan> plans,
-            IReadOnlyList<DailyResult> days, int end)
+            IReadOnlyList<ArrivalPlan> plans, IReadOnlyList<DailyResult> days, Dictionary<string, GuestDates> dates)
         {
-            // Earlier visits count even outside the period, arrival filter or policy.
-            var dates = new Dictionary<string, GuestDates>(StringComparer.Ordinal);
-            for (int i = 0; i < end; i++)
-            {
-                var day = history[i];
-                foreach (var v in day.Visits)
-                {
-                    if (!dates.TryGetValue(v.Guest, out var guest))
-                        dates.Add(v.Guest, guest = new GuestDates { First = day.Day });
-                    if (day.RegularsEnabled && v.Status == VisitStatus.Completed &&
-                        v.Satisfaction >= ServiceRecords.SatisfactionThreshold && guest.LastSatisfied != day.Day)
-                    {
-                        guest.LastSatisfied = day.Day;
-                        if (++guest.SatisfiedDays == OpeningConditions.RegularAt) guest.RegularSince = day.Day;
-                    }
-                }
-            }
             var groups = days.ToLookup(d => d.Policy);
             return new ReadOnlyDictionary<ServicePolicy, PolicySummary>(
                 Enum.GetValues(typeof(ServicePolicy)).Cast<ServicePolicy>().ToDictionary(
