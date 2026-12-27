@@ -27,11 +27,32 @@ public static class CampaignTrials
             {MaxDegreeOfParallelism=4}, x=>Trial(root,days,x.seats,x.wait,x.seed,x.strategy,extended));
     }
 
-    static void Trial(string root,int days,int seats,int wait,uint seed,char strategy,bool extended)
+    // Stage 17-C only. The Debug copy of StaffGrowth reads this on the trial worker.
+    [ThreadStatic] public static int InitialLevel;
+
+    public static void Design(string root,int days,bool overlap)
+    {
+        var options=overlap?new[]{"A0","V0","N300","N300v"}:new[]{"A0","V0","T300","U300","B200","B300","B400","N200","N300","N450",
+            "r150","r250","r350","E400","E600","E800","B300v","N300v","r250v","E600v","U300v","T300v","E600w"};
+        var cases=from level in new[]{20,60,90} from seats in new[]{2,3,4,5} from wait in new[]{0,1}
+                  from seed in new uint[]{1,42,99} from option in options
+                  select (level,seats,wait,seed,option);
+        System.Threading.Tasks.Parallel.ForEach(cases,new System.Threading.Tasks.ParallelOptions
+            {MaxDegreeOfParallelism=4}, x=>{
+                InitialLevel=x.level;
+                Trial(root,days,x.seats,x.wait,x.seed,x.option[0],true,x.option,overlap);
+            });
+    }
+
+    static void Trial(string root,int days,int seats,int wait,uint seed,char strategy,bool extended,string option=null,bool overlap=false)
     {
         var Guests=extended?Enumerable.Range(1,32).Select(i=>"guest"+i).ToArray():Small;
         long spent=0;
-        using var file=new StreamWriter(Path.Combine(root,$"{seats}-{wait}-{seed}-{(char.IsLower(strategy)?"alt":"")}{strategy}.csv"));
+        bool design=option!=null;
+        bool festival=design && (option.EndsWith("v") || option.EndsWith("w"));
+        int? priceOverride=design?int.Parse(option.Substring(1).TrimEnd('v','w')):(int?)null;
+        string label=design?$"{InitialLevel}-{option}":(char.IsLower(strategy)?"alt":"")+strategy;
+        using var file=new StreamWriter(Path.Combine(root,$"{seats}-{wait}-{seed}-{label}.csv"));
         file.WriteLine("seats,wait,seed,strategy,day,kind,extra,fee,profit,done,full,timeout,closing,requests,served,fatigue,levels,maxLoad,regularExtra,newExtra,away,blocked,rest,capped,trim,uniqueNew,balance");
         bool Match(string s,string g)=>Stars(s,g,Guests)>0;
         bool Available(string t,string a,string r)=>t=="A" || t=="B" ||
@@ -66,17 +87,17 @@ public static class CampaignTrials
                 baseSeats,k,Guests,m,buy,day==8?new[]{"staff5"}:null);
             var original=Advice(plan.Kind);
             int capacity=day<15?baseSeats:seats;
-            int cap=strategy=='Y'?3:strategy=='Z'?7:5;
+            int cap=option=="E600w"?7:strategy=='Y'?3:strategy=='Z'?7:5;
             int trim=0,blocked=0,rest=0;
             int Spare(bool early)=>Math.Min(capacity,early?original.EarlyCount:original.LateCount)*2
                 -list.Count(v=>(v.t<8)==early);
-            void Add(char target,int count,int price,Random rng)
+            void Add(char target,int count,int price,Random rng,bool seasonal=false)
             {
-
                 var pool=Guests.Where(g=>target=='C'?!seen.Contains(g):target!='D'||m.RegularSince(g).HasValue).ToArray();
-                if(pool.Length==0 && (strategy=='N'||strategy=='r')) return;
+                if(!seasonal && pool.Length==0 && (strategy=='N'||strategy=='r')) return;
                 if(pool.Length==0) pool=Guests;
-                fee+=price;
+                if(design && list.Count==natural+cap) return;
+                fee+=seasonal?price:(priceOverride??price);
                 trim+=Math.Max(0,list.Count-natural+count-cap);
                 for(int i=0;i<count && list.Count<natural+cap;i++)
                 {
@@ -84,7 +105,7 @@ public static class CampaignTrials
                     if(!seen.Contains(g)) fresh++;
                     if(m.RegularSince(g).HasValue) regular++;
                     int t=target=='W'?2+i*6:rng.Next(17);
-                    if("JTU".Contains(strategy))
+                    if(!seasonal && "JTU".Contains(strategy))
                     {
                         bool early=Spare(true)>Spare(false);
                         t=Enumerable.Range(early?0:8,early?8:9)
@@ -108,10 +129,12 @@ public static class CampaignTrials
                 case 'E':Add(ad,random.Next(3,6),1000/scale,random);break;
             }
             int period=strategy=='W'?20:strategy=='X'?31:30;
-            if("HVWXIYZ".Contains(strategy) && (day-1)%period>=period-3)
+            // Stress an early spring event while the 32-person roster still has new guests.
+            bool eventDay=overlap ? day>=2 && day<=4 : (day-1)%period>=period-3;
+            if((festival || "HVWXIYZ".Contains(strategy)) && eventDay)
             {
                 char season="CBDW"[(day-1)/period%4];
-                Add(season,season=='B'?4:3,strategy=='V'?300:600,new Random((int)seed*10000+day+2000000));
+                Add(season,season=='B'?4:3,festival || strategy=='V'?300:600,new Random((int)seed*10000+day+2000000),true);
             }
             var roster=list.Count>=10?Advice(ArrivalKind.Busy):original;
             var schedule=roster.Schedule;
