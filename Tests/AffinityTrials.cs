@@ -12,25 +12,33 @@ public static class AffinityTrials
     // Priority first, ordinary preferences after it.
     static readonly string[] Likes={"abc","cde","eab","bcd"};
     static readonly string[] Traits={"ab","cd","ea","bc","de"};
-    static string mode;
+    static string mode, scenario;
+    static bool absent;
+    public static bool Available(string id)=>!absent || id!="staff";
+    static bool Spread=>mode=="Spread" || mode=="Stable" || mode=="Window" || mode=="Gap6";
+    static int Gap=>mode=="Gap6"?6:mode=="Stable" || mode=="Window"?4:2;
     static int[] loads;
     static int Stars(string s,string g)
     {
         string t=Traits[Array.IndexOf(Staff,s)], p=Likes[Array.IndexOf(Guests,g)];
+        if(scenario=="Empty") return 0;
+        if(scenario=="Popular" || scenario=="Leave") p="abc";
         return (t.Contains(p[0])?2:0)+t.Intersect(p.Skip(1)).Count();
     }
     public static int Rank(string s,string g)=>mode=="Binary"?Math.Min(1,Stars(s,g)):Stars(s,g);
-    public static int Load(string s)=>(mode=="Spread" || mode=="Stable")?loads[Array.IndexOf(Staff,s)]:0;
+    public static int Load(string s)=>Spread?loads[Array.IndexOf(Staff,s)]:0;
 
-    public static void Run(string root)
+    public static void Run(string root,bool design)
     {
         using var file=new StreamWriter(Path.Combine(root,"days.csv"));
-        file.WriteLine("seed,policy,mode,day,done,lost,sales,profit,score,requests,served,changes,rookie,fatigue,staff,levels,maxLoad,alternativeScore,first");
+        file.WriteLine((design?"scenario,awayPicks,":"")+"seed,policy,mode,day,done,lost,sales,profit,score,requests,served,changes,rookie,fatigue,staff,levels,maxLoad,alternativeScore,first");
+        foreach(string testCase in design ? new[]{"Base","Popular","Late","Leave","Empty"} : new[]{""})
         foreach(uint seed in new uint[]{1,42,99})
         foreach(ServicePolicy policy in Enum.GetValues(typeof(ServicePolicy)))
         {
+            scenario=testCase;
             var plans=new List<ArrivalPlan>();
-            foreach(string test in new[]{"Binary","Rank","Tier","Recent","Blend","Spread","Stable"})
+            foreach(string test in design ? new[]{"Binary","Stable","Window","Gap6"} : new[]{"Binary","Rank","Tier","Recent","Blend","Spread","Stable"})
             {
                 mode=test;
                 Trial(file,seed,policy,plans);
@@ -53,8 +61,9 @@ public static class AffinityTrials
         var book=new DailyLedger(Staff,Staff.Take(4),equipmentEnabled:true,trainingEnabled:true);
         var block=new ArrivalBlock(seed);
         var progress=new OpeningConditions.Progress();
-        for(int day=1;day<=1000;day++)
+        for(int day=1;day<=(scenario==""?1000:365);day++)
         {
+            absent=scenario=="Leave" && day>=101 && day<=160;
             if(day==block.FirstDay+10) block=block.Next();
             var m=progress.Next(book.History);
             int changes=0,first=0;
@@ -63,17 +72,17 @@ public static class AffinityTrials
                 string pick=m.Preferred(g);
                 if(pick==null) continue;
                 previous.TryGetValue(g,out var old);
-                if(mode=="Recent" || mode=="Blend" || (mode=="Spread" || mode=="Stable"))
+                if(mode=="Recent" || mode=="Blend" || Spread)
                 {
                     int Value(string s)
                     {
                         var history=days[(g,s)];
                         int recent=history.Count(d=>d>=day-30);
-                        return mode=="Recent"?recent:Math.Min(10,history.Count)+2*recent;
+                        return mode=="Recent"?recent:mode=="Window"?2*recent:Math.Min(10,history.Count)+2*recent;
                     }
                     string best=Staff.OrderByDescending(Value).ThenByDescending(s=>days[(g,s)].LastOrDefault())
                         .ThenBy(s=>s,StringComparer.Ordinal).First();
-                    pick=old!=null && Value(best)-Value(old)<(mode=="Stable"?4:2)?old:best;
+                    pick=old!=null && Value(best)-Value(old)<Gap?old:best;
                     m.Pick(g,pick);
                 }
                 if(old==null) first++;
@@ -82,10 +91,12 @@ public static class AffinityTrials
             }
             if(mode=="Binary") plans.Add(block.Plan(m,Guests,book.History));
             var plan=plans[day-1];
-            var buy=day switch {2=>Equipment.WaitingArea,10=>Equipment.Comfort,15=>Equipment.FifthSeat,
+            var buy=day switch {2=>Equipment.WaitingArea,10=>Equipment.Comfort,15 when scenario!="Late"=>Equipment.FifthSeat,
+                102 when scenario=="Late"=>Equipment.FifthSeat,
                 20=>Equipment.RestRoom,_=>Equipment.None};
             var roster=StaffingAdvice.Create(book,StaffingPolicy.Forecast,4,plan.Kind,Guests,m,buy,
-                day==3?new[]{"staff5"}:null);
+                day==(scenario=="Late"?101:3)?new[]{"staff5"}:null);
+            if(absent && roster.Schedule.Shifts["staff"].Kind!=ShiftKind.Off) throw new Exception("leave");
             var f=plan.Open(roster.Schedule.Shifts.Keys,Start,book.NextSeed,4,roster.Costs.Capacity,Types,Match,policy);
             f.SetOpening(m,5);
             f.SetSchedule(roster.Schedule);
@@ -109,6 +120,7 @@ public static class AffinityTrials
             int served=requests.Count(v=>v.Employee==v.PreferredEmployee);
             int alt=requests.Where(v=>v.Employee!=v.PreferredEmployee).Sum(v=>v.Satisfaction.Value);
             int levels=r.NextTraining.Values.Sum(t=>t.Service.Level+t.Speed.Level+t.Stamina.Level);
+            if(scenario!="") file.Write($"{scenario},{previous.Values.Count(id=>id=="staff")},");
             file.WriteLine($"{seed},{policy},{mode},{day},{done.Length},{plan.Guests.Count-done.Length},{r.Sales},{r.Sales-r.Expenses},{done.Sum(v=>v.Satisfaction.Value)},{requests.Length},{served},{changes},{(previous.ContainsValue("staff5")?1:0)},{r.NextFatigue.Values.Sum()},{r.NextFatigue.Count},{levels},{loads.Max()},{alt},{first}");
         }
     }

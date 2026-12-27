@@ -1,8 +1,10 @@
 #requires -Version 7.0
+param([switch]$Stage16C)
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot -Parent
 $runtime="$repo/UnityGame/Assets/PromptMatrixGame/Runtime"
-$run=New-Item -ItemType Directory "$repo/TestResults/16B-$([guid]::NewGuid().ToString('N'))"
+$stage=if($Stage16C){'16C'}else{'16B'}
+$run=New-Item -ItemType Directory "$repo/TestResults/$stage-$([guid]::NewGuid().ToString('N'))"
 Write-Host $run.FullName
 function Edit-TrialSource($name,$changes) {
     $source=Get-Content "$runtime/$name.cs" -Raw
@@ -28,9 +30,12 @@ Edit-TrialSource AutomaticFloor @{
 Edit-TrialSource OpeningConditions @{
     'private OpeningConditions(int day)'='internal void Pick(string g,string s) => regulars[g]=(RegularSince(g).Value,s); private OpeningConditions(int day)'
 }
+Edit-TrialSource StaffingAdvice @{
+    'ids.Where(id => Fatigue(id) < EmployeeShift.Limit)'='ids.Where(id => Fatigue(id) < EmployeeShift.Limit && AffinityTrials.Available(id))'
+}
 Add-Type -CompilerOptions '/define:DEBUG' -Path "$repo/PromptMatrixStudio/Common/StudioStorage.cs",
     "$runtime/NormalPlaySession.cs","$run/NormalPlaySessionV2.cs","$run/NormalPlaySessionV3.cs",
     "$runtime/WorkSchedule.cs","$runtime/StaffGrowth.cs","$runtime/ManualFloor.cs","$run/AutomaticFloor.cs","$runtime/FloorStorage.cs",
     "$runtime/DailyFinance.cs","$runtime/ServiceRecords.cs","$run/OpeningConditions.cs",
-    "$runtime/ArrivalPlan.cs","$runtime/BusinessSave.cs","$runtime/BusinessAnalysis.cs","$runtime/StaffingAdvice.cs","$PSScriptRoot/AffinityTrials.cs"
-[AffinityTrials]::Run($run.FullName)
+    "$runtime/ArrivalPlan.cs","$runtime/BusinessSave.cs","$runtime/BusinessAnalysis.cs","$run/StaffingAdvice.cs","$PSScriptRoot/AffinityTrials.cs"
+[AffinityTrials]::Run($run.FullName,$Stage16C.IsPresent)
