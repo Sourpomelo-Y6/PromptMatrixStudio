@@ -324,13 +324,13 @@ namespace PromptMatrixGame.Rules
             : this(state, history, NormalPlayRulesV2.TurnLimit, state.Turns) { }
 
         internal NormalPlayScoreV2(NormalPlayStateV2 state, IReadOnlyList<NormalPlayTurnV2> history,
-            int turnLimit, int billedActions)
+            int turnLimit, int billedActions, int? affinityPoints = null)
         {
             limit = turnLimit;
             BilledActions = billedActions;
             End = state.End;
             Turns = state.Turns;
-            Affinity = state.Matches ? 5 : 0;
+            Affinity = affinityPoints ?? (state.Matches ? 5 : 0);
             Intimacy = state.Intimacy / 10;
             Excitement = state.Excitement / 10;
             Burden = -(state.Burden / 5);

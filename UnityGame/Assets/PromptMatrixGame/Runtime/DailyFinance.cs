@@ -296,6 +296,15 @@ namespace PromptMatrixGame.Rules
     }
 
     // One instance per business. Only completed days affect the balance.
+    internal interface ICustomerDay
+    {
+        int Day { get; }
+        string Preferred(string guest);
+        int Completed(string employee);
+        (int Stars, int Points) Affinity(string employee, string guest);
+        ICustomerDay Next(DailyResult result);
+    }
+
     internal sealed class DailyLedger
     {
         public const long BasicCost = 300;
@@ -319,6 +328,7 @@ namespace PromptMatrixGame.Rules
             eligible.Where(id => !HiredOn.ContainsKey(id)).OrderBy(id => id, StringComparer.Ordinal);
 
         private readonly IReadOnlyDictionary<string, StaffGrowth> initialTraining;
+        public ICustomerDay Customers { get; private set; }
         public bool UsesTraining => initialTraining != null;
         public StaffGrowth TrainingOf(string id)
         {
@@ -330,9 +340,13 @@ namespace PromptMatrixGame.Rules
         // Supply only package employees with playable interactions.
         public DailyLedger(IEnumerable<string> candidates, IEnumerable<string> starters,
             long hirePrice = DefaultHirePrice, bool equipmentEnabled = false,
-            bool trainingEnabled = false, IReadOnlyDictionary<string, StaffTalent> talents = null) : this(2500)
+            bool trainingEnabled = false, IReadOnlyDictionary<string, StaffTalent> talents = null,
+            ICustomerDay customers = null) : this(2500)
         {
             if (hirePrice <= 0 || hirePrice > int.MaxValue) throw new ArgumentOutOfRangeException(nameof(hirePrice));
+            if (customers != null && (!trainingEnabled || customers.Day != 1))
+                throw new ArgumentException(nameof(customers));
+            Customers = customers;
             HirePrice = hirePrice;
             EquipmentEnabled = equipmentEnabled;
             if (trainingEnabled)
@@ -423,6 +437,9 @@ namespace PromptMatrixGame.Rules
             if (!funded || floor.EquipmentApplied ||
                 floor.WaitingCapacity != next.Capacity || floor.WaitingPatience != 4)
                 throw new InvalidOperationException("開店資金または待合条件が不正です。");
+            if (floor.Opening?.Customers != Customers || (Customers != null && !floor.RegularsEnabled))
+                throw new InvalidOperationException("顧客の朝の条件が一致しません。");
+            floor.CheckCustomerRoster();
             if (floor.UsesTraining || (!UsesTraining && policies != null)) throw new InvalidOperationException();
             if (UsesTraining)
             {
@@ -457,10 +474,12 @@ namespace PromptMatrixGame.Rules
             if (posted != null) return posted;
             if (posting) throw new InvalidOperationException("精算を保存中です。");
             var result = new DailyResult(floor, NextDay, Balance, costs, HiredOn, deferred, recovered);
+            var tomorrow = Customers?.Next(result);
             posting = true;
             try { persist?.Invoke(result); }
             finally { posting = false; }
             history.Add(result);
+            Customers = tomorrow;
             posted = result;
             return result;
         }

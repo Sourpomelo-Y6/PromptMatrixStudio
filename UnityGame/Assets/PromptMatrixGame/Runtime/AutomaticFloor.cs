@@ -7,7 +7,7 @@ namespace PromptMatrixGame.Rules
     internal enum ServicePolicy : byte { Standard = 0, Turnover = 1, UnitPrice = 2 }
     internal enum ServiceMode : byte { Manual, SemiAutomatic, Automatic }
 
-    internal enum RecommendationReason : byte { None, OnlyAvailable, Affinity, Skill, EmployeeId, RegularPreference }
+    internal enum RecommendationReason : byte { None, OnlyAvailable, Affinity, Skill, EmployeeId, RegularPreference, FewerCompletions }
     internal enum PreferenceFallback : byte { None, Busy, Absent, NoInteraction, ManualChoice, BeforeShift, ShiftEnded, DayOff, NeedsRest }
 
     internal sealed class SeatAdvice
@@ -107,7 +107,8 @@ namespace PromptMatrixGame.Rules
             if (visit?.Status != VisitStatus.Waiting || Remaining(visit) <= 0) return null;
             if (initial != null && interactionOrder.Length > 0 && !interactionOrder.Contains(initial)) return null;
             var choices = initial == null ? interactionOrder : new[] { initial };
-            var candidates = new System.Collections.Generic.List<(string Employee, string First, string Skill, bool Match)>();
+            var candidates = new System.Collections.Generic.List<(string Employee, string First, string Skill, int Stars, int Load)>();
+            var customers = Opening?.Customers;
             foreach (var employee in employees)
             {
                 if (!OnDuty(employee)) continue;
@@ -123,18 +124,24 @@ namespace PromptMatrixGame.Rules
                     first ??= interaction;
                     if (trained) skill = interaction;
                 }
-                if (first != null) candidates.Add((employee, first, skill, matches(employee, visit.Guest)));
+                if (first != null)
+                {
+                    int stars = customers?.Affinity(employee, visit.Guest).Stars ?? (matches(employee, visit.Guest) ? 1 : 0);
+                    candidates.Add((employee, first, skill, stars, customers?.Completed(employee) ?? 0));
+                }
             }
             if (candidates.Count == 0) return null;
             var preferred = Preferred?.Invoke(visit.Guest);
             var ranked = candidates.OrderByDescending(c => c.Employee == preferred)
-                .ThenByDescending(c => c.Match).ThenByDescending(c => c.Skill != null)
+                .ThenByDescending(c => c.Stars).ThenByDescending(c => c.Skill != null)
+                .ThenBy(c => c.Load)
                 .ThenBy(c => c.Employee, StringComparer.Ordinal).ToArray();
             var best = ranked[0];
             var reason = best.Employee == preferred ? RecommendationReason.RegularPreference :
                 ranked.Length == 1 ? RecommendationReason.OnlyAvailable :
-                best.Match != ranked[1].Match ? RecommendationReason.Affinity :
+                best.Stars != ranked[1].Stars ? RecommendationReason.Affinity :
                 best.Skill != null && ranked[1].Skill == null ? RecommendationReason.Skill :
+                best.Load != ranked[1].Load ? RecommendationReason.FewerCompletions :
                 RecommendationReason.EmployeeId;
             var fallback = preferred == null || best.Employee == preferred ? PreferenceFallback.None :
                 !employees.Contains(preferred) ? PreferenceFallback.Absent :

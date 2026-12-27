@@ -34,6 +34,7 @@ namespace PromptMatrixGame.Rules
             new Dictionary<string, (int, string)>(StringComparer.Ordinal);
 
         public int Day { get; }
+        internal ICustomerDay Customers { get; private set; }
         public bool Skilled(string employee, string interaction) => skills.Contains((employee, interaction));
         public string Preferred(string guest) => regulars.TryGetValue(guest, out var r) ? r.Employee : null;
         public int? RegularSince(string guest) => regulars.TryGetValue(guest, out var r) ? r.Since : (int?)null;
@@ -59,8 +60,10 @@ namespace PromptMatrixGame.Rules
                 }
             }
 
-            internal OpeningConditions Next(IReadOnlyList<DailyResult> history)
+            internal OpeningConditions Next(IReadOnlyList<DailyResult> history, ICustomerDay customers = null)
             {
+                if (customers != null && customers.Day != history.Count + 1)
+                    throw new InvalidOperationException("営業日と顧客履歴が一致しません。");
                 while (through < history.Count)
                 {
                     var day = history[through];
@@ -83,7 +86,7 @@ namespace PromptMatrixGame.Rules
                     through++;
                 }
 
-                var next = new OpeningConditions(through + 1);
+                var next = new OpeningConditions(through + 1) { Customers = customers };
                 foreach (var skill in proficiency)
                     if (skill.Value >= SkilledAt) next.skills.Add(skill.Key);
                 foreach (var entry in pairs)
@@ -91,6 +94,11 @@ namespace PromptMatrixGame.Rules
                     var (employee, guest) = entry.Key;
                     int since = guests[guest].Since;
                     if (since == 0) continue;
+                    if (customers != null)
+                    {
+                        next.regulars[guest] = (since, customers.Preferred(guest));
+                        continue;
+                    }
                     if (next.regulars.TryGetValue(guest, out var current))
                     {
                         var best = pairs[(current.Employee, guest)];

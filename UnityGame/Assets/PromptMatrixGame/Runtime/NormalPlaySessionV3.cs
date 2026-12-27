@@ -95,6 +95,17 @@ namespace PromptMatrixGame.Rules
             if (Availability(initial) != SwitchBlock.None) throw new InvalidDataException("開始可能な行動がありません。");
         }
 
+        private int? affinityPoints;
+        internal void SetAffinity(int stars, int points)
+        {
+            if (State.Turns != 0 || Phase != PlayPhaseV3.Ready || affinityPoints.HasValue)
+                throw new InvalidOperationException();
+            affinityPoints = points;
+            if (State.Matches != (stars > 0))
+                State = new NormalPlayStateV2(stars > 0, State.Seed, 0, InitialStamina, 0, 0, 0,
+                    null, null, null, false, NormalPlayEndV2.None);
+        }
+
         // Stage a whole floor turn without advancing another seat on a failed load.
         // State, history entries and assets are immutable. Only the lists need copying.
         internal NormalPlaySessionV3 ForkForCommit() => new NormalPlaySessionV3(this);
@@ -108,6 +119,7 @@ namespace PromptMatrixGame.Rules
             InitialStamina = source.InitialStamina;
             Phase = source.Phase;
             Score = source.Score;
+            affinityPoints = source.affinityPoints;
             State = source.State;
             Cursor = new PlayCursor(source.InteractionId, State.Turns, source.Cursor.Revision);
             entries.AddRange(source.entries);
@@ -213,7 +225,7 @@ namespace PromptMatrixGame.Rules
         }
 
         private NormalPlayScoreV2 Evaluate(NormalPlayStateV2 final) =>
-            ActionCount == 0 ? null : new NormalPlayScoreV2(final, actions, TurnLimit, ActionCount);
+            ActionCount == 0 ? null : new NormalPlayScoreV2(final, actions, TurnLimit, ActionCount, affinityPoints);
 
         public int? ManualFeeEstimate => !busy && (Phase == PlayPhaseV3.Ready || Phase == PlayPhaseV3.ConfirmingEnd)
             ? Evaluate(State.Finish())?.Fee ?? 0 : (int?)null;

@@ -112,6 +112,14 @@ namespace PromptMatrixGame.Rules
             Schedule = schedule;
         }
 
+        internal void CheckCustomerRoster()
+        {
+            if (Opening?.Customers == null) return;
+            foreach (var guest in guests.Distinct(StringComparer.Ordinal))
+                foreach (var employee in employees)
+                    Opening.Customers.Affinity(employee, guest);
+        }
+
         private bool OnDuty(string employee) => Schedule == null ||
             Schedule.Shifts[employee].StatusAt(Time) == ShiftStatus.Available;
 
@@ -188,7 +196,13 @@ namespace PromptMatrixGame.Rules
         {
             // Stable per arrival, independent of the order of manual seat selection.
             uint random = unchecked(seed + (uint)(v.Number - 1) * 0x9E3779B9u);
-            return start(employee, v.Guest, initial, random);
+            var play = start(employee, v.Guest, initial, random);
+            if (Opening?.Customers != null)
+            {
+                var affinity = Opening.Customers.Affinity(employee, v.Guest);
+                play.SetAffinity(affinity.Stars, affinity.Points);
+            }
+            return play;
         }
 
         private void Assign(FloorVisit v, int seat, string employee, string initial)

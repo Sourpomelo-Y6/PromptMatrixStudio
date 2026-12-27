@@ -4,6 +4,44 @@ using System.Linq;
 
 namespace PromptMatrixGame.Rules
 {
+    // The feature table is frozen at the start of a business and shared between mornings.
+    internal sealed class CustomerDay : ICustomerDay
+    {
+        private readonly Dictionary<(string Employee, string Guest), CustomerAffinity> table;
+        public CustomerMorning Morning { get; }
+        public int Day => Morning.Day;
+        public string Preferred(string guest) => Morning.Preferred(guest);
+        public int Completed(string employee) => Morning.Completed(employee);
+
+        public CustomerDay(IReadOnlyDictionary<string, string[]> staff, IReadOnlyDictionary<string, string[]> guests)
+        {
+            Morning = new CustomerMorning();
+            table = new Dictionary<(string, string), CustomerAffinity>();
+            foreach (var guest in guests)
+            {
+                var likes = new CustomerPreferences(guest.Value);
+                foreach (var employee in staff)
+                    table.Add((employee.Key, guest.Key), likes.Evaluate(employee.Value));
+            }
+        }
+
+        private CustomerDay(CustomerDay previous, DailyResult result)
+        {
+            table = previous.table;
+            Morning = previous.Morning.Next(result);
+        }
+
+        public CustomerAffinity Details(string employee, string guest) =>
+            table.TryGetValue((employee, guest), out var match) ? match :
+                throw new ArgumentException("担当または顧客の相性情報がありません。");
+        public (int Stars, int Points) Affinity(string employee, string guest)
+        {
+            var match = Details(employee, guest);
+            return (match.Stars, match.Points);
+        }
+        public ICustomerDay Next(DailyResult result) => new CustomerDay(this, result);
+    }
+
     internal sealed class CustomerPreferences
     {
         public IReadOnlyList<string> Features { get; }

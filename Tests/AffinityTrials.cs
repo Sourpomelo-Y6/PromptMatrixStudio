@@ -28,7 +28,7 @@ public static class AffinityTrials
     public static int Rank(string s,string g)=>mode=="Binary"?Math.Min(1,Stars(s,g)):Stars(s,g);
     public static int Load(string s)=>Spread?loads[Array.IndexOf(Staff,s)]:0;
 
-    public static void Run(string root,bool design)
+    public static void Run(string root,bool design,bool integrated)
     {
         using var file=new StreamWriter(Path.Combine(root,"days.csv"));
         file.WriteLine((design?"scenario,awayPicks,":"")+"seed,policy,mode,day,done,lost,sales,profit,score,requests,served,changes,rookie,fatigue,staff,levels,maxLoad,alternativeScore,first");
@@ -38,15 +38,15 @@ public static class AffinityTrials
         {
             scenario=testCase;
             var plans=new List<ArrivalPlan>();
-            foreach(string test in design ? new[]{"Binary","Stable","Window","Gap6"} : new[]{"Binary","Rank","Tier","Recent","Blend","Spread","Stable"})
+            foreach(string test in integrated ? new[]{"Binary","Stable"} : design ? new[]{"Binary","Stable","Window","Gap6"} : new[]{"Binary","Rank","Tier","Recent","Blend","Spread","Stable"})
             {
                 mode=test;
-                Trial(file,seed,policy,plans);
+                Trial(file,seed,policy,plans,integrated && test=="Stable");
             }
         }
     }
 
-    static void Trial(StreamWriter file,uint seed,ServicePolicy policy,List<ArrivalPlan> plans)
+    static void Trial(StreamWriter file,uint seed,ServicePolicy policy,List<ArrivalPlan> plans,bool integrated)
     {
         loads=new int[5];
         var previous=new Dictionary<string,string>();
@@ -55,10 +55,20 @@ public static class AffinityTrials
         bool Match(string s,string g)=>Stars(s,g)>0;
         bool Available(string t,string a,string r)=>t=="A" || t=="B" ||
             (t=="C" && (a==NormalPlayRulesV2.Match || a==NormalPlayRulesV2.Direct));
-        NormalPlaySessionV3 Start(string s,string g,string i,uint n)=>new NormalPlaySessionV3(
-            Types,i,Match(s,g),n,Available,(a,b,c,d)=>new NormalPlayAsset(a+b+c+d,"mock.png","台詞","描写"))
-            {TrialPoints=mode=="Binary" || mode=="Rank" ? (int?)null : new[]{0,3,5,8}[Stars(s,g)]};
-        var book=new DailyLedger(Staff,Staff.Take(4),equipmentEnabled:true,trainingEnabled:true);
+        NormalPlaySessionV3 Start(string s,string g,string i,uint n)
+        {
+            var play=new NormalPlaySessionV3(Types,i,Match(s,g),n,Available,
+                (a,b,c,d)=>new NormalPlayAsset(a+b+c+d,"mock.png","台詞","描写"));
+            if(!integrated && mode!="Binary" && mode!="Rank")
+                play.SetAffinity(Stars(s,g),new[]{0,3,5,8}[Stars(s,g)]);
+            return play;
+        }
+        string[] Features(string value)=>value.Select(c=>c.ToString()).ToArray();
+        var customers=integrated ? new CustomerDay(
+            Staff.ToDictionary(s=>s,s=>Features(Traits[Array.IndexOf(Staff,s)])),
+            Guests.ToDictionary(g=>g,g=>Features(scenario=="Empty"?"":scenario=="Leave" || scenario=="Popular"
+                ?"abc":Likes[Array.IndexOf(Guests,g)]))) : null;
+        var book=new DailyLedger(Staff,Staff.Take(4),equipmentEnabled:true,trainingEnabled:true,customers:customers);
         var block=new ArrivalBlock(seed);
         var progress=new OpeningConditions.Progress();
         var morning=new CustomerMorning();
@@ -66,7 +76,7 @@ public static class AffinityTrials
         {
             absent=scenario=="Leave" && day>=101 && day<=160;
             if(day==block.FirstDay+10) block=block.Next();
-            var m=progress.Next(book.History);
+            var m=progress.Next(book.History,book.Customers);
             int changes=0,first=0;
             foreach(var g in Guests)
             {
@@ -84,7 +94,8 @@ public static class AffinityTrials
                     string best=Staff.OrderByDescending(Value).ThenByDescending(s=>days[(g,s)].LastOrDefault())
                         .ThenBy(s=>s,StringComparer.Ordinal).First();
                     pick=old!=null && Value(best)-Value(old)<Gap?old:best;
-                    m.Pick(g,pick);
+                    if(!integrated) m.Pick(g,pick);
+                    else if(m.Preferred(g)!=pick) throw new Exception("integrated preference");
                 }
                 if(old==null) first++;
                 else if(old!=pick) changes++;
@@ -114,6 +125,10 @@ public static class AffinityTrials
                 20=>Equipment.RestRoom,_=>Equipment.None};
             var roster=StaffingAdvice.Create(book,StaffingPolicy.Forecast,4,plan.Kind,Guests,m,buy,
                 day==(scenario=="Late"?101:3)?new[]{"staff5"}:null);
+            if(integrated)
+                foreach(var s in roster.Schedule.Shifts.Keys)
+                    if(roster.Regulars[s]!=Guests.Count(g=>morning.Preferred(g)==s))
+                        throw new Exception("roster preference");
             if(absent && roster.Schedule.Shifts["staff"].Kind!=ShiftKind.Off) throw new Exception("leave");
             var f=plan.Open(roster.Schedule.Shifts.Keys,Start,book.NextSeed,4,roster.Costs.Capacity,Types,Match,policy);
             f.SetOpening(m,5);
@@ -124,7 +139,11 @@ public static class AffinityTrials
                 if(!f.Advance(f.Revision)) throw new Exception(f.Error);
             if(!f.Finished) throw new Exception("unfinished");
             var r=book.Close(f);
-            if(mode=="Stable") morning=morning.Next(r);
+            if(mode=="Stable") morning=integrated ? ((CustomerDay)book.Customers).Morning : morning.Next(r);
+            if(integrated)
+                foreach(var v in f.Visits.Where(v=>v.Status==VisitStatus.Completed))
+                    if(v.Score.Affinity!=new[]{0,3,5,8}[Stars(v.Employee,v.Guest)])
+                        throw new Exception("integrated affinity");
             var done=r.Visits.Where(v=>v.Status==VisitStatus.Completed).ToArray();
             if(r.Visits.Count!=plan.Guests.Count || done.Length!=f.Completed || r.Sales!=f.Sales)
                 throw new Exception("ledger");

@@ -247,6 +247,8 @@ namespace PromptMatrixGame.Rules
 
         internal void Attach(IFloorStorage store, bool restoreSeats = false)
         {
+            if (Opening?.Customers != null)
+                throw new InvalidOperationException("顧客相性に対応した保存形式が必要です。");
             if (UsesTraining && (!(store is ITrainingJournal trained) || !trained.UsesTraining)) throw new InvalidOperationException("育成に対応した保存形式が必要です。");
             // Legacy journals replay automatic choices without a policy field.
             if (Policy != ServicePolicy.Standard && (!(store is IPolicyJournal journalStore) || journalStore.Policy != Policy))
