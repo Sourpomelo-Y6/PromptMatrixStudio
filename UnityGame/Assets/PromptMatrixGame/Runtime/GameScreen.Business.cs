@@ -104,6 +104,8 @@ namespace PromptMatrixGame
             }
             switch (page)
             {
+                case FloorPage.Campaign: DrawCampaign(); break;
+                case FloorPage.CampaignResult: DailyCampaign(); break;
                 case FloorPage.Store: DrawStore(); break;
                 case FloorPage.Personnel: DrawPersonnel(); break;
                 case FloorPage.Affinity: DrawAffinity(); break;
@@ -222,13 +224,14 @@ namespace PromptMatrixGame
             Line(left, 1, "売上", $"+{d.Sales:N0} 円");
             if (business.UsesStaffing)
             {
-                Line(left, 2, business.UsesEquipment?"基本費・設備費":"基本費・待合費", $"−{d.Expenses-d.Costs.Personnel:N0} 円");
+                Line(left, 2, business.UsesCampaigns?"基本・設備・集客":business.UsesEquipment?"基本費・設備費":"基本費・待合費", $"−{d.Expenses-d.Costs.Personnel:N0} 円");
                 Line(left, 3, "人件費・雇用費", $"−{d.Costs.Personnel:N0} 円");
                 if (business.UsesTraining)
                 {
-                    Key(left,"StaffResult","勤務と疲労",.045f,.79f,.39f,.134f,()=>{teamOffset=0;page=FloorPage.StaffResult;});
+                    if(business.UsesCampaigns) Key(left,"CampaignResult",$"集客 {d.Costs.Campaign.Total:N0}円",.657f,.79f,.298f,.134f,()=>page=FloorPage.CampaignResult);
+                    Key(left,"StaffResult","勤務と疲労",.045f,.79f,business.UsesCampaigns?.27f:.39f,.134f,()=>{teamOffset=0;page=FloorPage.StaffResult;});
                     int gain=TodayTraining().Count(r=>r.ServiceGain+r.SpeedGain+r.StaminaGain>0);
-                    Key(left,"GrowthResult",gain>0?$"能力アップ {gain}人":"育成結果を見る",.45f,.79f,.505f,.134f,
+                    Key(left,"GrowthResult",gain>0?$"能力アップ {gain}人":"育成結果を見る",business.UsesCampaigns?.325f:.45f,.79f,business.UsesCampaigns?.322f:.505f,.134f,
                         ()=>{teamOffset=0;page=FloorPage.GrowthResult;},true,true);
                 }
                 else Key(left,"StaffResult","勤務結果と疲労を見る",.045f,.79f,.91f,.134f,()=>{teamOffset=0;page=FloorPage.StaffResult;},true,true);

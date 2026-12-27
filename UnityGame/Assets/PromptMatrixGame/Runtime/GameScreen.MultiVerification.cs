@@ -53,6 +53,65 @@ namespace PromptMatrixGame
             verifyPolicyOnly=stage.StartsWith("h14-",StringComparison.Ordinal);
             verifyTrainingOnly=stage.StartsWith("h15-",StringComparison.Ordinal) || stage.StartsWith("f15-",StringComparison.Ordinal);
             verifyCustomersOnly=stage.StartsWith("f16-",StringComparison.Ordinal) || stage.StartsWith("h16-",StringComparison.Ordinal);
+            if(stage.StartsWith("h17-",StringComparison.Ordinal))
+            {
+                Click("Business");
+                if(stage=="h17-start")
+                {
+                    Click("NewBusiness"); Click("CreateTeam");
+                    Check(business.UsesCampaigns,"format 10");
+                    Shot("01-prepare"); Click("Campaign"); Click("Ad4");
+                    Check(!Find("SaveCampaign").interactable,"reserve"); Shot("02-funds"); Click("Back");
+                    foreach(var id in pendingShifts.Shifts.Keys.Skip(1).ToArray())
+                        for(int j=0;j<4 && pendingShifts.Shifts[id].Kind!=ShiftKind.Off;j++) Click("Shift"+id);
+                    Click("Campaign"); Click("Ad2"); Shot("03-social"); Click("SaveCampaign"); Click("Exit");
+                }
+                else
+                {
+                    Click("Resume0"); Click("ModeAutomatic");
+                    int last=stage=="h17-run"?14:30;
+                    if(last==14) Check(business.CurrentCampaign?.Ad==CampaignAd.Social,"resume");
+                    for(int n=last==14?1:15;n<=last;n++)
+                    {
+                        Check(day==n,"day");
+                        if(n==2) Click("Policy0");
+                        if(n==21){ Click("Campaign"); Shot("05-notice"); Click("Back"); }
+                        if(n>=28 || n==3)
+                        {
+                            Click("Campaign");
+                            if(n!=28){Click("Ad1"); Click("Spread");}
+                            if(n>=28) Click("Event");
+                            if(n==30) Shot("06-combined");
+                            Click("SaveCampaign");
+                        }
+                        Click("Open"); if(n==1) Shot("04-open");
+                        Click("ConfirmOpen"); Click("Run");
+                        // Run the same automatic ticks without rebuilding the canvas between unattended steps.
+                        for(int t=0;t<60 && multi.Running;t++) multi.Pump();
+                        Check(multi.Finished,"automatic service");
+                        page=FloorPage.Ledger;
+                        DrawMulti();
+                        Check(page==FloorPage.Summary,"posted");
+                        if(n<30) Click("NextDay");
+                    }
+                    if(last==14) Click("Exit");
+                    else
+                    {
+                        Shot("07-summary"); Click("Receipts"); Shot("07-receipts"); Click("Back");
+                        Click("CampaignResult");
+                        var total=new BusinessAnalysis(business,7).Current.Campaigns.Total;
+                        Check(total.AdDays==2 && total.EventDays==3 && total.Added.Cost==1500,"campaign ledger");
+                        Check(multiRoot.GetComponentsInChildren<Text>().Any(t=>t.text.Contains($"店舗純収支　{business.History.Last().Net:N0} 円")),"daily net");
+                        Shot("08-result"); Click("CampaignAnalysis");
+                        Shot("09-source"); Click("CampaignPrevious"); Shot("10-previous"); Click("Window30");
+                        Click("CampaignView1"); Shot("11-ads"); Click("CampaignView2"); Click("CampaignMetric"); Shot("12-events");
+                        Click("CampaignView3"); Click("CampaignMetric"); Shot("13-combined");
+                        Click("CampaignMetric"); Shot("14-cost"); Click("Filter"); Shot("15-filter");
+                    }
+                }
+                File.WriteAllText(Path.Combine(root,stage+".txt"),$"{Screen.width}x{Screen.height} checks={checks}");
+                return;
+            }
             if(stage.StartsWith("h16-",StringComparison.Ordinal))
             {
                 Click("Business");

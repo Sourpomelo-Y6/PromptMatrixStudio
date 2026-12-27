@@ -161,12 +161,14 @@ namespace PromptMatrixGame
                 Line(a,4,"追加雇用",$"{q.Hiring:N0} 円");
                 var b=AccountPanel(true,business.UsesPolicies ? "開店の確認　／　"+ServiceLabel(business.Policy) : "開店の確認");
                 Line(b,0,"席数・待合",$"{(q.Has(Equipment.FifthSeat)?5:seats)} 席　{q.Capacity} 人");
-                Line(b,1,"追加雇用",NewHires.Length+" 人");
+                if(business.UsesCampaigns) Line(b,1,$"雇用{NewHires.Length}人・集客費",$"{q.Campaign.Total:N0} 円");
+                else Line(b,1,"追加雇用",NewHires.Length+" 人");
                 Line(b,2,"支出合計",$"{q.Total:N0} 円",true);
                 Line(b,3,"売上前の残高",$"{business.Balance-q.Total:N0} 円");
                 if(credit) Key(b,"Debt",allowDebt?"後払いを取り消す":"後払いを選択",.045f,.79f,.91f,.13f,()=>allowDebt=!allowDebt,true,allowDebt);
                 else Line(b,4,"精算",missing==0?"閉店時":$"{missing:N0} 円不足");
                 if(credit) multiMessage="後払いは前半1人・追加投資なし・連続2日まで。残高下限は −1,500 円です。";
+                else if(missing>0 && q.Campaign.Total>0) multiMessage="有料の集客には費用控除後に1,500円必要です。集客設定か勤務・設備を見直してください。";
                 else if(missing>0) multiMessage="雇用や設備購入を取り消すか、節約重視で勤務人数を調整してください。";
                 if(purchases!=0 && business.UsesEquipment && missing==0)
                 {
@@ -183,7 +185,8 @@ namespace PromptMatrixGame
             float height=business.UsesPolicies ? .598f : .70f;
             var left=Sheet("Forecast",.024f,top,.37f,height);
             var plan=business.CurrentPlan;
-            Note(left,"本日の来店予測",.03f,.012f,.94f,.10f,30,true,Pine);
+            if(business.UsesCampaigns) CampaignLink(left);
+            else Note(left,"本日の来店予測",.03f,.012f,.94f,.10f,30,true,Pine);
             ReportRow(left,.12f,.106f,true,0,plan.Outlook);
             Note(left,$"常連 {plan.RegularBand}　{(plan.PreferenceOverlap?"希望が重なる可能性":"希望の重なりなし")}",.02f,.235f,.96f,.08f,21,true);
             Note(left,$"明日の見込み　{KindNames[(int)business.Tomorrow]}",.02f,.316f,.96f,.075f,23,true,Pine);

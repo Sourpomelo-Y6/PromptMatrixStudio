@@ -77,7 +77,7 @@ namespace PromptMatrixGame
                     : v.Status==VisitStatus.Full ? "待合満員" : v.Status==VisitStatus.Timeout ? "待ち切れ" : "閉店";
                 string preferred=plan.PreferredEmployees[i];
                 ReportRow(panel,.18f+i*step,step-.003f,false,i,plan.Times[i].ToString(),
-                    standalone.Guests.First(g=>g.character_id==v.Guest).name,preferred==null?"—":StaffLabel(preferred),
+                    standalone.Guests.First(g=>g.character_id==v.Guest).name+(business.UsesCampaigns?"・"+Sources[(int)v.Source]:""),preferred==null?"—":StaffLabel(preferred),
                     v.Employee==null?"—":StaffLabel(v.Employee),v.Satisfaction.HasValue?(v.RawSatisfaction!=v.Satisfaction?$"{v.RawSatisfaction}→{v.Satisfaction}点":$"{v.Satisfaction}点"):v.Status==VisitStatus.Cancelled?"取消":"退店",
                     reason,v.Paid?.ToString("N0")??"—");
             }
@@ -87,6 +87,7 @@ namespace PromptMatrixGame
         private void BeginAnalysis()
         {
             trainingByPolicy=trainingFatigue=trainingPrevious=false;
+            campaignView=campaignMetric=0; campaignPrevious=false;
             customerView=0; customerPrevious=false;
             serviceReport=0;
             previousPolicies=false;
@@ -166,7 +167,7 @@ namespace PromptMatrixGame
             {
                 int n=i==0?7:30;
                 Key(panel,"Window"+n,$"直近{n}日",.022f+i*.132f,.024f,.123f,.094f,
-                    ()=>{analysisWindow=n;analysisOffset=0;customerPrevious=previousPolicies=trainingPrevious=false;},true,analysisWindow==n);
+                    ()=>{analysisWindow=n;campaignPrevious=false;analysisOffset=0;customerPrevious=previousPolicies=trainingPrevious=false;},true,analysisWindow==n);
             }
             Key(panel,"Filter",analysisFilter.HasValue?KindNames[(int)analysisFilter.Value]+" ▸":"全日 ▸",.29f,.024f,.169f,.094f,
                 ()=>{analysisOffset=0;analysisFilter=!analysisFilter.HasValue?ArrivalKind.Normal:
@@ -178,6 +179,7 @@ namespace PromptMatrixGame
                 business.UsesStaffing ? new[]{"店舗","担当","客","日別伝票","人件費","勤務"} : new[]{"店舗","担当","客","日別伝票"};
             if(business.UsesTraining) tabs=tabs.Append("育成").ToArray();
             if(business.UsesCustomers) tabs=tabs.Append("相性").ToArray();
+            if(business.UsesCampaigns) tabs=tabs.Append("集客").ToArray();
             for(int i=0;i<tabs.Length;i++)
             {
                 int t=i;
@@ -187,7 +189,8 @@ namespace PromptMatrixGame
             string Amount(double? value)=>value?.ToString("N0")??"—";
             void Row(int i,params string[] cells)=>ReportRow(panel,.26f+i*.115f,.109f,i==0,i,cells);
             int count=0;
-            if(analysisTab==9 && business.UsesCustomers) count=DrawCustomerReport(panel,report);
+            if(analysisTab==10 && business.UsesCampaigns) DrawCampaignReport(panel,report);
+            else if(analysisTab==9 && business.UsesCustomers) count=DrawCustomerReport(panel,report);
             else if(analysisTab==8 && business.UsesTraining) count=DrawTrainingReport(panel,report);
             else if(analysisTab==7 && business.UsesPolicies) DrawPolicyReport(panel,report);
             else if(analysisTab==6 && business.UsesEquipment) DrawInvestment(panel,report);
@@ -214,7 +217,7 @@ namespace PromptMatrixGame
                 Row(3,$"純収支差 {report.NetChange?.ToString("+#,0;-#,0;0")??"—"}","客単価 "+Amount(p.AveragePayment),
                     $"希望一致 {p.Met}/{p.Requests}　{Rate(p.MatchRate)}");
                 Row(4,$"満員 {p.Full}",$"待ち切れ {p.Timeout}",$"閉店退店 {p.Closing}",$"取消 {p.Cancelled}","退店率 "+Rate(p.DepartureRate));
-                Row(5,$"基本費 {p.BasicCosts:N0}円",$"購入 {p.Purchases:N0}円",$"維持 {p.Maintenance:N0}円",$"未配席の希望 {p.UnseatedRequests}件");
+                Row(5,$"基本費 {p.BasicCosts:N0}円",$"購入 {p.Purchases:N0}円",$"維持 {p.Maintenance:N0}円",business.UsesCampaigns?$"集客 {p.Campaigns.Total.Added.Cost:N0}円　未配席指名 {p.UnseatedRequests}件":$"未配席の希望 {p.UnseatedRequests}件");
             }
             else
             {
