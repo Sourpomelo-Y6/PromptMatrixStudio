@@ -23,19 +23,19 @@ namespace PromptMatrixGame.Rules
 
         public BusinessAnalysis(BusinessSave business, int window, ArrivalKind? filter = null)
             : this(business.History, business.Plans, window, filter,
-                business.UsesEquipment ? business.HiredOn.Count : 0) { }
+                business.UsesEquipment ? business.HiredOn.Count : 0, business) { }
 
         internal BusinessAnalysis(IReadOnlyList<DailyResult> history, IReadOnlyList<ArrivalPlan> plans,
-            int window, ArrivalKind? filter = null, int initialStaff = 0)
+            int window, ArrivalKind? filter = null, int initialStaff = 0, BusinessSave business = null)
         {
             if (window != 7 && window != 30) throw new ArgumentOutOfRangeException(nameof(window));
             if (filter.HasValue && (plans.Count == 0 || !Enum.IsDefined(typeof(ArrivalKind), filter.Value)))
                 throw new ArgumentException("営業日の型を指定できません。", nameof(filter));
             Window = window;
             Filter = filter;
-            Current = new PeriodSummary(history, plans, Math.Max(0, history.Count - window), history.Count, filter);
+            Current = new PeriodSummary(history, plans, Math.Max(0, history.Count - window), history.Count, filter, business);
             if (history.Count >= 2 * window)
-                Previous = new PeriodSummary(history, plans, history.Count - 2 * window, history.Count - window, filter);
+                Previous = new PeriodSummary(history, plans, history.Count - 2 * window, history.Count - window, filter, business);
             var items = new[] { Equipment.WaitingArea, Equipment.Comfort, Equipment.FifthSeat, Equipment.RestRoom };
             Investments = new ReadOnlyDictionary<Equipment, InvestmentReview>(items.ToDictionary(
                 item => item, item => new InvestmentReview(this, item, history, plans, initialStaff)));
@@ -263,6 +263,8 @@ namespace PromptMatrixGame.Rules
         public IReadOnlyDictionary<ServicePolicy, PolicySummary> Policies => policies.Value;
         private readonly Lazy<TrainingPeriod> training;
         public TrainingPeriod Training => training.Value;
+        private readonly Lazy<CustomerPeriod> customers;
+        public CustomerPeriod Customers => customers?.Value;
         public long EquipmentCost => Purchases + Maintenance;
         public long BasicCosts => DailyLedger.BasicCost * Days.Count;
         public long Purchases { get; }
@@ -295,7 +297,7 @@ namespace PromptMatrixGame.Rules
         internal static double? Ratio(long value, int count) => count == 0 ? (double?)null : (double)value / count;
 
         internal PeriodSummary(IReadOnlyList<DailyResult> history, IReadOnlyList<ArrivalPlan> plans,
-            int start, int end, ArrivalKind? filter)
+            int start, int end, ArrivalKind? filter, BusinessSave business)
         {
             // Apply the filter inside the calendar window, never extend the window to fill it.
             if (end > start)
@@ -324,6 +326,12 @@ namespace PromptMatrixGame.Rules
             policies = new Lazy<IReadOnlyDictionary<ServicePolicy, PolicySummary>>(
                 () => PolicySummary.Build(history, plans, Days, end));
             Visits = visits.AsReadOnly();
+            if (business?.UsesCustomers == true)
+            {
+                // Use the last posted roster, never an active hire or an unconfirmed draft.
+                var roster = end == 0 ? Array.Empty<string>() : history[end - 1].HiredOn.Keys.ToArray();
+                customers = new Lazy<CustomerPeriod>(() => new CustomerPeriod(business, this, roster, end));
+            }
             Sales = days.Sum(d => d.Sales);
             Purchases = days.Sum(d => d.Costs.Purchase);
             Maintenance = days.Sum(d => d.Costs.Maintenance);
@@ -373,6 +381,136 @@ namespace PromptMatrixGame.Rules
             OffShiftRequests = Employees.Values.Sum(e => e.OffShiftRequests);
             Guests = new ReadOnlyDictionary<string, GuestSummary>(visits.GroupBy(v => v.Receipt.Guest,
                 StringComparer.Ordinal).ToDictionary(g => g.Key, g => new GuestSummary(g), StringComparer.Ordinal));
+        }
+    }
+
+    // Every outcome group below uses the actual employee and final, adjusted satisfaction.
+    internal sealed class CustomerOutcome
+    {
+        public int Completed { get; }
+        public long Sales { get; }
+        public long Satisfaction { get; }
+        public int Satisfied { get; }
+        public double? AveragePayment => PeriodSummary.Ratio(Sales, Completed);
+        public double? AverageSatisfaction => PeriodSummary.Ratio(Satisfaction, Completed);
+        public double? SatisfiedRate => PeriodSummary.Ratio(Satisfied, Completed);
+
+        internal CustomerOutcome(IEnumerable<DailyVisit> completed)
+        {
+            foreach (var visit in completed)
+            {
+                Completed++;
+                Sales += visit.Paid.Value;
+                Satisfaction += visit.Satisfaction.Value;
+                if (visit.Satisfaction.Value >= ServiceRecords.SatisfactionThreshold) Satisfied++;
+            }
+        }
+    }
+
+    internal sealed class CustomerSummary
+    {
+        public CustomerOutcome Total { get; }
+        public CustomerOutcome NoRequest { get; }
+        public CustomerOutcome Met { get; }
+        public CustomerOutcome Substituted { get; }
+        public int Requests => Met.Completed + Substituted.Completed;
+        public double? MatchRate => PeriodSummary.Ratio(Met.Completed, Requests);
+        public double? RequestRate => PeriodSummary.Ratio(Requests, Total.Completed);
+        public int Cancelled { get; }
+        public int CancelledRequests { get; }
+        public int Unseated { get; }
+        public int UnseatedRequests { get; }
+        public int Visits => Total.Completed + Cancelled + Unseated;
+
+        internal CustomerSummary(IEnumerable<VisitDetail> visits)
+        {
+            var completed = new List<DailyVisit>();
+            foreach (var row in visits)
+            {
+                var v = row.Receipt;
+                if (v.Status == VisitStatus.Completed) completed.Add(v);
+                else if (v.Status == VisitStatus.Cancelled)
+                {
+                    Cancelled++;
+                    if (row.MorningPreference != null) CancelledRequests++;
+                }
+                else
+                {
+                    Unseated++;
+                    if (row.MorningPreference != null) UnseatedRequests++;
+                }
+            }
+            Total = new CustomerOutcome(completed);
+            NoRequest = new CustomerOutcome(completed.Where(v => v.PreferredEmployee == null));
+            Met = new CustomerOutcome(completed.Where(v => v.PreferredEmployee == v.Employee));
+            Substituted = new CustomerOutcome(completed.Where(v =>
+                v.PreferredEmployee != null && v.PreferredEmployee != v.Employee));
+        }
+    }
+
+    internal sealed class CustomerPeriod
+    {
+        public CustomerSummary Total { get; }
+        public IReadOnlyDictionary<string, CustomerSummary> Guests { get; }
+        public IReadOnlyDictionary<int, CustomerSummary> Stars { get; }
+        public IReadOnlyDictionary<PreferenceFallback, CustomerOutcome> Fallbacks { get; }
+        public IReadOnlyDictionary<string, CustomerSummary> RequestedEmployees { get; }
+        public IReadOnlyDictionary<(string Guest, string Employee),
+            (int Stars, bool Preferred, CustomerSummary Results)> Pairs { get; }
+        public IReadOnlyList<(int Day, string Guest, string Before, string After)> Changes { get; }
+        public int NewRequests { get; }
+        public int Switches => Changes.Count - NewRequests;
+
+        internal CustomerPeriod(BusinessSave business, PeriodSummary period, string[] staff, int end)
+        {
+            var guests = business.CustomerIds.ToArray();
+            var visits = period.Visits;
+            Total = new CustomerSummary(visits);
+            var byGuest = visits.ToLookup(v => v.Receipt.Guest, StringComparer.Ordinal);
+            Guests = new ReadOnlyDictionary<string, CustomerSummary>(guests.ToDictionary(
+                id => id, id => new CustomerSummary(byGuest[id]), StringComparer.Ordinal));
+            var requested = visits.ToLookup(v => v.MorningPreference, StringComparer.Ordinal);
+            RequestedEmployees = new ReadOnlyDictionary<string, CustomerSummary>(staff.ToDictionary(
+                id => id, id => new CustomerSummary(requested[id]), StringComparer.Ordinal));
+
+            // A cancelled service has an actual pair but contributes no score or payment.
+            var assigned = visits.Where(v => v.Receipt.Employee != null)
+                .ToLookup(v => (v.Receipt.Guest, v.Receipt.Employee));
+            var pairs = new Dictionary<(string, string), (int Stars, bool Preferred, CustomerSummary Results)>();
+            var changes = new List<(int, string, string, string)>();
+            foreach (var guest in guests)
+            {
+                string preferred = business.PreferredOn(end + 1, guest);
+                foreach (var employee in staff)
+                {
+                    int stars = business.Customers.Affinity(employee, guest).Stars;
+                    pairs.Add((guest, employee), (stars, preferred == employee,
+                        new CustomerSummary(assigned[(guest, employee)])));
+                }
+            }
+            Pairs = new ReadOnlyDictionary<(string, string), (int, bool, CustomerSummary)>(pairs);
+            var byStar = assigned.SelectMany(group => group)
+                .ToLookup(v => pairs[(v.Receipt.Guest, v.Receipt.Employee)].Stars);
+            Stars = new ReadOnlyDictionary<int, CustomerSummary>(Enumerable.Range(0, 4)
+                .ToDictionary(star => star, star => new CustomerSummary(byStar[star])));
+            var fallback = visits.Select(v => v.Receipt).Where(v => v.Status == VisitStatus.Completed &&
+                v.PreferredEmployee != null && v.PreferredEmployee != v.Employee).ToLookup(v => v.Fallback);
+            Fallbacks = new ReadOnlyDictionary<PreferenceFallback, CustomerOutcome>(
+                Enum.GetValues(typeof(PreferenceFallback)).Cast<PreferenceFallback>()
+                    .Where(reason => reason != PreferenceFallback.None)
+                    .ToDictionary(reason => reason, reason => new CustomerOutcome(fallback[reason])));
+
+            // Compare adjacent mornings even on filtered days or when the guest did not visit.
+            foreach (var day in period.Days)
+                foreach (var guest in guests)
+                {
+                    string before = business.PreferredOn(day.Day, guest);
+                    string after = business.PreferredOn(day.Day + 1, guest);
+                    if (before == after) continue;
+                    changes.Add((day.Day, guest, before, after));
+                    if (before == null) NewRequests++;
+                }
+            Changes = changes.AsReadOnly();
         }
     }
 

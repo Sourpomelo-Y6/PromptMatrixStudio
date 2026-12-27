@@ -30,6 +30,9 @@ namespace PromptMatrixGame.Rules
         private readonly Func<ICustomerDay> customerFactory;
         public bool UsesCustomers => RuleVersion == CustomerRule;
         public ICustomerDay Customers => book.Customers;
+        internal IEnumerable<string> CustomerIds => roster;
+        internal string PreferredOn(int day, string guest) => day == Customers.Day
+            ? Customers.Preferred(guest) : mornings[day - 1].Preferred(guest);
         public bool UsesTraining => RuleVersion == TrainingRule || UsesCustomers;
         public bool UsesPolicies => RuleVersion == PolicyRule || UsesTraining;
         private Dictionary<string, TrainingPolicy> trainingDraft = new Dictionary<string, TrainingPolicy>(StringComparer.Ordinal);
