@@ -13,7 +13,7 @@ namespace PromptMatrixGame
         private string StarsLabel(string employee, string guest) =>
             StarText(business.Customers.Affinity(employee, guest).Stars);
         private static string StarText(int stars) => stars == 0 ? "星0" : new string('★', stars);
-        private string CustomerName(string id) => standalone.Guests.First(g=>g.character_id==id).name;
+        private string CustomerName(string id) => standalone.Guests.FirstOrDefault(g=>g.character_id==id)?.name ?? id;
         private string LikesLabel(Character guest)
         {
             var likes=guest.preferred_feature_ids;

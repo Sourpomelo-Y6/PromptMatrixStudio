@@ -6,7 +6,7 @@ $runtime='UnityGame/Assets/PromptMatrixGame/Runtime'
 $run=New-Item -ItemType Directory "$repo/TestResults/14D-$([guid]::NewGuid().ToString('N'))"
 Write-Host $run.FullName
 $files=@("$repo/PromptMatrixStudio/Common/StudioStorage.cs","$PSScriptRoot/SaveProbe.cs")
-if(!$Baseline){ $files+="$repo/$runtime/StaffGrowth.cs" }
+if(!$Baseline){ $files+="$repo/$runtime/StaffGrowth.cs","$repo/$runtime/CustomerAffinity.cs" }
 foreach($name in 'NormalPlaySession','NormalPlaySessionV2','NormalPlaySessionV3','WorkSchedule','ManualFloor','AutomaticFloor','FloorStorage','DailyFinance','ServiceRecords','OpeningConditions','ArrivalPlan','BusinessSave','BusinessAnalysis','BusinessLongRun','StaffingAdvice','StaffingYear'){
     $path="$runtime/$name.cs"
     $s=if($Baseline){(git -C $repo show "8e8b4da:$path") -join "`n"}else{Get-Content "$repo/$path" -Raw}

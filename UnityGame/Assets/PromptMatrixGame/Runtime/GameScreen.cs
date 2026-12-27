@@ -76,13 +76,13 @@ namespace PromptMatrixGame
             if (!string.IsNullOrEmpty(saveVerification))
             {
 #if DEVELOPMENT_BUILD || UNITY_EDITOR
-                if (saveVerification=="i15-year" || saveVerification=="h11-year" || saveVerification=="i12-year" || saveVerification=="i13-year" || saveVerification=="i14-year")
+                if (saveVerification=="i16-year" || saveVerification=="i15-year" || saveVerification=="h11-year" || saveVerification=="i12-year" || saveVerification=="i13-year" || saveVerification=="i14-year")
                 {
                     try
                     {
                         var root = PackageReader.Resolve(serviceSaveRoot);
                         var results = Path.GetDirectoryName(root);
-                        if (Path.GetFileName(results) != "TestResults" || !Path.GetFileName(root).StartsWith(saveVerification=="i15-year" ? "15IP-" : saveVerification=="i14-year" ? "14IP-" : saveVerification=="i13-year" ? "13IP-" : saveVerification=="i12-year" ? "12IP-" : "11HP-", StringComparison.Ordinal))
+                        if (Path.GetFileName(results) != "TestResults" || !Path.GetFileName(root).StartsWith(saveVerification=="i16-year" ? "16IP-" : saveVerification=="i15-year" ? "15IP-" : saveVerification=="i14-year" ? "14IP-" : saveVerification=="i13-year" ? "13IP-" : saveVerification=="i12-year" ? "12IP-" : "11HP-", StringComparison.Ordinal))
                             throw new InvalidOperationException("長期検証専用の一時領域を指定してください。");
                         void RenderWindow(Rules.BusinessSave sample, int window)
                         {
@@ -90,11 +90,12 @@ namespace PromptMatrixGame
                             page = FloorPage.Analysis;
                             analysisWindow = window;
                             trainingByPolicy = sample.UsesTraining;
-                            analysisTab = sample.UsesTraining ? 8 : sample.UsesPolicies ? 7 : sample.UsesStaffing ? 4 : 0;
+                            analysisTab = sample.UsesCustomers ? 9 : sample.UsesTraining ? 8 : sample.UsesPolicies ? 7 : sample.UsesStaffing ? 4 : 0;
                             DrawMulti();
                             Canvas.ForceUpdateCanvases();
                         }
-                        if (saveVerification=="i15-year") Rules.BusinessSave.VerifyStaffingYear(root, PackageReader.Resolve, false, RenderWindow, true, true, true, true);
+                        if (saveVerification=="i16-year") Rules.BusinessSave.VerifyStaffingYear(root, PackageReader.Resolve, false, RenderWindow, true, true, true, true, true);
+                        else if (saveVerification=="i15-year") Rules.BusinessSave.VerifyStaffingYear(root, PackageReader.Resolve, false, RenderWindow, true, true, true, true);
                         else if (saveVerification=="i14-year") Rules.BusinessSave.VerifyStaffingYear(root, PackageReader.Resolve, false, RenderWindow, true, true);
                         else if (saveVerification=="i13-year") Rules.BusinessSave.VerifyStaffingYear(root, PackageReader.Resolve, false, RenderWindow, true);
                         else if (saveVerification=="i12-year") Rules.BusinessSave.VerifyStaffingYear(root, PackageReader.Resolve, false, RenderWindow);
