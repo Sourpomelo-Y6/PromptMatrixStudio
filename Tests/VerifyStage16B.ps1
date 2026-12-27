@@ -35,7 +35,7 @@ Edit-TrialSource StaffingAdvice @{
 }
 Add-Type -CompilerOptions '/define:DEBUG' -Path "$repo/PromptMatrixStudio/Common/StudioStorage.cs",
     "$runtime/NormalPlaySession.cs","$run/NormalPlaySessionV2.cs","$run/NormalPlaySessionV3.cs",
-    "$runtime/WorkSchedule.cs","$runtime/StaffGrowth.cs","$runtime/ManualFloor.cs","$run/AutomaticFloor.cs","$runtime/FloorStorage.cs",
+    "$runtime/CustomerAffinity.cs","$runtime/WorkSchedule.cs","$runtime/StaffGrowth.cs","$runtime/ManualFloor.cs","$run/AutomaticFloor.cs","$runtime/FloorStorage.cs",
     "$runtime/DailyFinance.cs","$runtime/ServiceRecords.cs","$run/OpeningConditions.cs",
     "$runtime/ArrivalPlan.cs","$runtime/BusinessSave.cs","$runtime/BusinessAnalysis.cs","$run/StaffingAdvice.cs","$PSScriptRoot/AffinityTrials.cs"
 [AffinityTrials]::Run($run.FullName,$Stage16C.IsPresent)

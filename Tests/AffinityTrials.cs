@@ -61,6 +61,7 @@ public static class AffinityTrials
         var book=new DailyLedger(Staff,Staff.Take(4),equipmentEnabled:true,trainingEnabled:true);
         var block=new ArrivalBlock(seed);
         var progress=new OpeningConditions.Progress();
+        var morning=new CustomerMorning();
         for(int day=1;day<=(scenario==""?1000:365);day++)
         {
             absent=scenario=="Leave" && day>=101 && day<=160;
@@ -89,6 +90,23 @@ public static class AffinityTrials
                 else if(old!=pick) changes++;
                 previous[g]=pick;
             }
+            if(mode=="Stable")
+            {
+                foreach(var g in Guests)
+                {
+                    if(morning.Preferred(g)!=m.Preferred(g) || morning.RegularSince(g)!=m.RegularSince(g))
+                        throw new Exception($"preference {scenario} {seed} {policy} {day} {g}");
+                    foreach(var s in Staff)
+                    {
+                        var record=morning.Record(g,s);
+                        var history=days[(g,s)];
+                        int recent=history.Count(d=>d>=day-30);
+                        if(record.Days!=history.Count || record.Last!=history.LastOrDefault() ||
+                            record.Recent!=recent || record.Score!=Math.Min(10,history.Count)+2*recent ||
+                            morning.Completed(s)!=Load(s)) throw new Exception("history mismatch");
+                    }
+                }
+            }
             if(mode=="Binary") plans.Add(block.Plan(m,Guests,book.History));
             var plan=plans[day-1];
             var buy=day switch {2=>Equipment.WaitingArea,10=>Equipment.Comfort,15 when scenario!="Late"=>Equipment.FifthSeat,
@@ -106,6 +124,7 @@ public static class AffinityTrials
                 if(!f.Advance(f.Revision)) throw new Exception(f.Error);
             if(!f.Finished) throw new Exception("unfinished");
             var r=book.Close(f);
+            if(mode=="Stable") morning=morning.Next(r);
             var done=r.Visits.Where(v=>v.Status==VisitStatus.Completed).ToArray();
             if(r.Visits.Count!=plan.Guests.Count || done.Length!=f.Completed || r.Sales!=f.Sales)
                 throw new Exception("ledger");
