@@ -55,6 +55,74 @@ namespace PromptMatrixGame
             verifyTrainingOnly=stage.StartsWith("h15-",StringComparison.Ordinal) || stage.StartsWith("f15-",StringComparison.Ordinal);
             verifyCampaignsOnly=stage.StartsWith("f17-",StringComparison.Ordinal) || stage.StartsWith("h17-",StringComparison.Ordinal);
             verifyCustomersOnly=stage=="h17-legacy" || stage.StartsWith("f16-",StringComparison.Ordinal) || stage.StartsWith("h16-",StringComparison.Ordinal);
+            if(stage=="h19-start" || stage=="h19-resume")
+            {
+                Click("Business");
+                void Done19()=>File.WriteAllText(Path.Combine(root,stage+".txt"),
+                    $"{Screen.width}x{Screen.height} checks={checks} format={business.RuleVersion} day={day}");
+                if(stage=="h19-resume")
+                {
+                    Click("Resume0");
+                    Check(day==15 && business.UsesPersonality,"restore");
+                    Click("Analyze"); Click("Tab12"); Click("PersonPeriod"); Shot("10-previous");
+                    Click("Personstaff"); Shot("11-restored"); Click("PersonList"); Click("Filter");
+                    Click("Window30"); Check(Find("Personstaff")!=null,"filter");
+                    Done19(); return;
+                }
+                Click("NewBusiness"); Click("CreateTeam");
+                Check(business.RuleVersion==12,"format");
+                Click("Shiftstaff");
+                var draft=pendingShifts;
+                Click("Trainstaff"); Shot("01-profile"); Click("SkillInfo"); Shot("02-condition");
+                Click("CloseSkill"); Click("Back"); Check(pendingShifts==draft,"keep draft");
+                Click("Shiftstaff"); Click("Shiftstaff"); Click("Shiftstaff");
+                Click("ModeAutomatic");
+                bool capped=false,backup=false,plain=false,history=false,live=false;
+                for(int date=1;date<=14;date++)
+                {
+                    Click("Open"); Click("ConfirmOpen"); Click("Run");
+                    for(int tick=0;tick<80 && multi.Running;tick++)
+                    {
+                        multi.Pump();
+                        if(multi.Finished || !multi.Running) break;
+                        foreach(var visit in multi.Visits.Where(x=>x.History?.Count>0 && !x.Paid.HasValue).ToArray())
+                        {
+                            var e=visit.History.Last().Personality;
+                            if(e==null) continue;
+                            string shot=null;
+                            if(!capped && e.Transfer!=e.SkillDelta+e.StyleDelta) {shot="04-limit";capped=true;}
+                            else if(!backup && e.ActivatedSkill=="backup") {shot="05-backup";backup=true;}
+                            else if(!plain && e.ActivatedSkill==null) {shot="06-plain";plain=true;}
+                            else if(!live && e.ActivatedSkill!=null) {shot="03-live";live=true;}
+                            if(shot==null) continue;
+                            DrawMulti(); Click("Visit"+visit.Seat); Shot(shot); Click("Shop"); Click("Run");
+                            break;
+                        }
+                        var paid=multi.Visits.FirstOrDefault(x=>x.Paid.HasValue && x.History?.Count>1);
+                        if(!history && paid!=null)
+                        {
+                            DrawMulti(); Click("Ledger"); Click("Receipt"+paid.Number);
+                            Click("Prev"); Shot("07-history"); Click("Next"); Click("Shop"); Click("Run");
+                            history=true;
+                        }
+                    }
+                    Check(multi.Finished,"finish");
+                    page=FloorPage.Ledger; DrawMulti();
+                    if(date==14)
+                    {
+                        Check(capped && backup && plain && history && live,$"shots {capped}/{backup}/{plain}/{history}/{live}");
+                        Click("Analyze"); Click("Tab12"); Shot("08-report");
+                        if(Screen.width<1400)
+                        {
+                            Click("PersonColumns"); Shot("08-requests"); Click("PersonColumns");
+                        }
+                        Click("Personstaff");
+                        Shot("09-stars"); Click("Back");
+                    }
+                    Click("NextDay");
+                }
+                Done19(); Click("Exit"); return;
+            }
             if(stage.StartsWith("h18-",StringComparison.Ordinal))
             {
                 void Done18()=>File.WriteAllText(Path.Combine(root,stage+".txt"),

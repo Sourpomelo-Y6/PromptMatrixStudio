@@ -258,6 +258,15 @@ namespace PromptMatrixGame
 
         private NormalPlayTurnV2 animatedTurn;
         private float burstStart;
+        private string SoloEffect(PlayEntryV3 entry)
+        {
+            if(entry?.Personality==null) return "";
+            var skill=session.Rule3.Personality.Skill;
+            if(skill=="welcome" || skill=="comfort" || skill=="backup")
+                return SkillName(skill)+"は単独交流では無効　実移動 "+entry.Personality.Transfer.ToString("+0;-0;0");
+            return EffectText(entry.Personality);
+        }
+
         private void Rule2Result(RectTransform panel, NormalPlayTurnV2 t)
         {
             var card = Area(panel, "ResultCard", .04f, .495f, .92f, .35f);
@@ -294,6 +303,8 @@ namespace PromptMatrixGame
             string changes = t.IntimacyDelta == 0 && t.ExcitementDelta == 0 && t.BurdenDelta == 0
                 ? $"体力 {Delta(t.StaminaDelta)}　ほかの変化なし"
                 : $"体力 {Delta(t.StaminaDelta)}　親密度 {Delta(t.IntimacyDelta)}\n高揚度 {Delta(t.ExcitementDelta)}　負担度 {Delta(t.BurdenDelta)}";
+            string effect=SoloEffect(session.Rule3?.History.LastOrDefault());
+            if(effect.Length>0) changes+="\n"+effect;
             Caption(Area(card, "Changes", .02f, .61f, .96f, .37f), changes, 21, Pine, true);
         }
 
@@ -386,7 +397,8 @@ namespace PromptMatrixGame
                 void Show()
                 {
                     if (entry.Action == null) ShowHistoryDetail(title, null, null, frames: session.Transitions[n]);
-                    else ShowHistoryDetail(title, session.Rule2Image(n-1), session.HistoryVariant(n-1), Rule2Changes(entry.Action));
+                    else ShowHistoryDetail(title, session.Rule2Image(n-1), session.HistoryVariant(n-1),
+                        Rule2Changes(entry.Action)+(entry.Personality==null?"":"\n"+SoloEffect(entry)));
                 }
                 Sign(row, title, Paper, Show, refresh: false);
                 if (n == session.TurnCount) Show();

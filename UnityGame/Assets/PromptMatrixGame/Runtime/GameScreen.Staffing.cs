@@ -272,11 +272,20 @@ namespace PromptMatrixGame
             bool planned=pendingShifts.Shifts.TryGetValue(id,out var shift);
             var left=Sheet("Member",.035f,.12f,.34f,.686f);
             Note(left,$"{index+1} / {ids.Length}　{StaffLabel(id)}",.03f,.02f,.94f,.108f,31,true,Pine);
-            StaffArt(left,id,.08f,.15f,.84f,.38f);
+            if(business.UsesPersonality)
+            {
+                var profile=business.Profiles.For(id);
+                StaffArt(left,id,.05f,.155f,.29f,.34f);
+                Note(left,PersonalityName(business.Profiles.PersonalityOf(id))+" ／ "+StyleName(profile.Style),
+                    .35f,.14f,.63f,.105f,21,true,Pine);
+                Key(left,"SkillInfo",SkillName(profile.Skill)+"　詳細",.36f,.257f,.6f,.12f,()=>skillInfo=!skillInfo,true,skillInfo);
+                Note(left,SkillCondition(profile.Skill),.34f,.38f,.65f,.15f,18,true,Teal);
+            }
+            else StaffArt(left,id,.08f,.15f,.84f,.38f);
             Note(left,hired?$"在籍 {day-since+1} 日目":planned?"本日の雇用予定":"雇用候補　3,000 円",.02f,.54f,.96f,.095f,25,true,Pine);
             Note(left,planned?$"{ShiftLabels[(int)shift.Kind]}　疲労 {shift.Fatigue} ／ 100":"開店を確定すると在籍費が発生",.03f,.64f,.94f,.10f,22,true);
             if(business.UsesTraining)
-                Key(left,"ProfileView",showAttendance?"能力と育成を見る":"勤務履歴を見る",.06f,.738f,.88f,.105f,()=>showAttendance=!showAttendance);
+                Key(left,"ProfileView",showAttendance?"能力と育成を見る":"勤務履歴を見る",.06f,.738f,.88f,.105f,()=>{skillInfo=false;showAttendance=!showAttendance;});
             if(hired && business.UsesTraining && !showAttendance)
                 Note(left,"緑：能力値　　黄：次の上昇までの進み具合",.025f,.86f,.95f,.095f,18,true,Teal);
             if(hired && !business.UsesTraining)
@@ -293,11 +302,12 @@ namespace PromptMatrixGame
             },true,!planned);
             var right=Sheet("Profile",.39f,.12f,.575f,.686f);
             var analysis=new BusinessAnalysis(business,7).Current;
-            if(business.UsesTraining && !showAttendance) DrawTrainingProfile(right,id,planned,analysis);
+            if(business.UsesPersonality && skillInfo) SkillInfo(right,id);
+            else if(business.UsesTraining && !showAttendance) DrawTrainingProfile(right,id,planned,analysis);
             else DrawAttendance(right,id,analysis);
             if(!hired && !planned && multiMessage==null)
                 multiMessage="雇用は開店時に確定します。在籍費は休日も1日30円、勤務手当は別途かかります。";
-            Footer(0,"Back","勤務表に戻る",()=>page=FloorPage.Prepare);
+            Footer(0,"Back","勤務表に戻る",()=>{skillInfo=false;page=FloorPage.Prepare;});
             Footer(1,"PrevMember","前の担当",()=>profileId=ids[index-1],index>0);
             Footer(2,"NextMember","次の担当",()=>profileId=ids[index+1],index+1<ids.Length);
             Footer(3,"Candidate","雇用候補へ",()=>{showAttendance=false;profileId=business.Candidates.First();},business.Candidates.Any(),true);

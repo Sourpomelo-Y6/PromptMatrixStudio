@@ -8,6 +8,41 @@ namespace PromptMatrixGame
 {
     public sealed partial class GameScreen
     {
+        private bool skillInfo;
+        private static string PersonalityName(string id)=>id switch
+        {
+            "bright"=>"明るい","quiet"=>"おとなしい","diligent"=>"真面目","friendly"=>"甘え上手",
+            "cool"=>"クール","whimsical"=>"気まぐれ",_=>"標準"
+        };
+        private static string StyleName(string id)=>id=="early"?"積極型":id=="late"?"慎重型":"標準";
+        private static string SkillName(string id)=>id switch
+        {
+            "start"=>"好スタート","focus"=>"後半の集中","welcome"=>"はじめまして",
+            "comfort"=>"いつもの安心感","backup"=>"助っ人上手",_=>"能力なし"
+        };
+        private static string SkillCondition(string id)=>id switch
+        {
+            "start"=>"1手目の行動",
+            "focus"=>"6手目の行動",
+            "welcome"=>"来店3回目までの客に\n2回目の行動",
+            "comfort"=>"常連の初の戸惑い・拒否後\n次の行動",
+            "backup"=>"他の人への指名を代理\n1手目の行動",_=>"発動条件なし"
+        };
+        private void SkillInfo(RectTransform p,string id)
+        {
+            var profile=business.Profiles.For(id);
+            var skill=profile.Skill;
+            int bonus=skill=="start"?3:skill=="focus"?5:skill=="backup"?6:skill=="none"?0:8;
+            Note(p,"反応傾向　／　"+StyleName(profile.Style),.04f,.04f,.92f,.11f,27,true,Pine);
+            Note(p,profile.Style=="early"?"1～5手目 ＋1　／　6手目以降 −1":
+                profile.Style=="late"?"6手目以降 ＋3":"傾向による移動なし",.04f,.16f,.92f,.1f,24,true);
+            Note(p,SkillName(skill)+(bonus>0?$"　＋{bonus}　（接客ごとに1回）":""),.04f,.31f,.92f,.1f,26,true,Teal);
+            Note(p,SkillCondition(skill).Replace("\n","　"),.04f,.42f,.92f,.1f,22,true);
+            Note(p,"＋は通常から好意的へ、−は逆方向に重みを移します。\n合計で最大8。元が0なら移動せず、移動元に1を残します。\n切替も手数に含みます。反応は抽選で決まります。",
+                .035f,.545f,.93f,.26f,20,true);
+            Key(p,"CloseSkill","能力と育成に戻る",.23f,.83f,.54f,.125f,()=>{skillInfo=showAttendance=false;});
+        }
+
         private bool showAttendance, trainingByPolicy, trainingFatigue, trainingPrevious;
         private static readonly string[] TalentNames={"接客型","俊敏型","持久型","万能型"};
         private static readonly string[] TrainingNames={"バランス","接客重視","手際重視","体力重視"};
@@ -19,7 +54,7 @@ namespace PromptMatrixGame
             var g=business.TrainingOf(id);
             StaffArt(row,id,.006f,.04f,.077f,.92f);
             Key(row,"Train"+id,StaffLabel(id)+(business.HiredOn.ContainsKey(id)?"":"（新）"),.09f,.07f,.186f,.86f,
-                ()=>{profileId=id;showAttendance=false;page=FloorPage.Personnel;});
+                ()=>{profileId=id;showAttendance=skillInfo=false;page=FloorPage.Personnel;});
             Note(row,TalentName(g),.28f,.01f,.23f,.46f,19,true,Teal);
             Note(row,$"接{g.Service.Level} 手{g.Speed.Level} 体{g.Stamina.Level}",.28f,.47f,.23f,.50f,18,true);
             Note(row,$"疲労 {shift.Fatigue}",.515f,.05f,.158f,.68f,19,true);

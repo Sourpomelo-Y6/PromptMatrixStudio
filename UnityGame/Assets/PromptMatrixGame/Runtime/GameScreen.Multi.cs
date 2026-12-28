@@ -527,6 +527,15 @@ namespace PromptMatrixGame
             }
         }
 
+        private static string EffectText(PersonalityEffect e)
+        {
+            string skill=e.ActivatedSkill==null?"発動なし":SkillName(e.ActivatedSkill)+$"＋{e.SkillDelta}";
+            string actual=$"実移動 {e.Transfer:+0;-0;0}";
+            if(e.ActivatedSkill!=null && !e.SkillApplied) actual+="（上限のため変化なし）";
+            else if(e.Transfer!=e.StyleDelta+e.SkillDelta) actual+="（上限）";
+            return $"{skill}　通常/好意 {e.Original[0]}/{e.Original[1]}　傾向 {e.StyleDelta:+0;-0;0}　{actual}";
+        }
+
         private void Detail()
         {
             var v = selected;
@@ -571,7 +580,14 @@ namespace PromptMatrixGame
                 Key(art, "Retry", "再試行", .25f, .48f, .5f, .12f, () => { });
             }
             Note(art, line, .03f, .66f, .94f, .08f, 23, true, Pine);
-            Note(art, words, .045f, .745f, .91f, .23f, 22);
+            var effect=last<0?null:v.History[historyIndex].Personality;
+            if(effect!=null)
+            {
+                string reason=effect.ActivatedSkill=="backup" && v.Advice?.PreferredEmployee!=null
+                    ? StaffLabel(v.Advice.PreferredEmployee)+"の代理　":"";
+                Note(art,reason+EffectText(effect),.015f,.742f,.97f,.075f,18,true,Teal);
+            }
+            Note(art, words, .045f, effect==null?.745f:.821f, .91f, effect==null?.23f:.16f, 22);
             Note(p, $"{v.State.Turns} / 10 手　　 体力 {v.State.Stamina} / 17", .04f, .025f, .92f, .095f, 28, true, Pine);
             Note(p, $"親密 {v.State.Intimacy}　高揚 {v.State.Excitement}　負担 {v.State.Burden}", .02f, .122f, .96f, .065f, 21);
             BackShop();

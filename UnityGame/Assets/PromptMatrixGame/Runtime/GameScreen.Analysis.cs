@@ -157,6 +157,62 @@ namespace PromptMatrixGame
                 .28f,.902f,.69f,.08f,24,true,Paper);
         }
 
+        private string personalityStaff;
+        private bool personalityPrevious, showAssignments;
+
+        private int PersonalityReport(RectTransform panel,BusinessAnalysis report)
+        {
+            bool previous=personalityPrevious && report.Previous!=null;
+            var data=(previous?report.Previous:report.Current).Personalities;
+            string Rate(double? value)=>value?.ToString("0.0%")??"―";
+            void Row(int i,params string[] cells)=>ReportRow(panel,.35f+i*.102f,.097f,i==0,i,cells);
+            Key(panel,"PersonPeriod",previous?"前期 ▸":"当期 ▸",.022f,.249f,.135f,.09f,
+                ()=>{personalityPrevious=!previous;analysisOffset=0;},report.Previous!=null,previous);
+            if(personalityStaff!=null && data.Employees.TryGetValue(personalityStaff,out var r))
+            {
+                var name=StaffLabel(personalityStaff);
+                Note(panel,$"{name}　{PersonalityName(r.Personality)}・{StyleName(r.Style)}　{SkillName(r.Skill)}　勤務 {r.WorkDays}日",
+                    .16f,.245f,.645f,.098f,21,true,Pine);
+                Key(panel,"PersonList","一覧へ",.81f,.249f,.165f,.09f,()=>personalityStaff=null);
+                Row(0,"相性","完了","満足度","通常","好意的","積極的","戸惑い","拒否","落ち込み");
+                for(int i=0;i<=4;i++)
+                {
+                    var dist=i==0?r.Total:r.ByStars[i-1];
+                    Row(i+1,new[]{i==0?"全体":"★"+(i-1),dist.Completed.ToString(),dist.AverageSatisfaction?.ToString("0.0")??"―"}
+                        .Concat(NormalPlayRulesV2.Reactions.Select(id=>Rate(dist.Rate(id)))).ToArray());
+                }
+                Note(multiRoot,$"反応は行動 {r.Total.Actions} 回の割合　　指名シェア {Rate(r.RequestShare)}　担当シェア {Rate(r.CompletionShare)}",
+                    .26f,.9f,.72f,.085f,21,true,Paper);
+                return 0;
+            }
+            bool narrow=Screen.width<1400;
+            string shares=$"最多指名 {Rate(data.TopRequestShare)}　最多担当 {Rate(data.TopCompletionShare)}";
+            Note(panel,shares+(narrow?"":"　／　担当を選ぶと相性別の反応を表示"),
+                .16f,.245f,narrow?.56f:.815f,.098f,20,true,Pine);
+            if(narrow)
+            {
+                Key(panel,"PersonColumns",showAssignments?"指名 ▸ 能力へ":"能力 ▸ 指名へ",.73f,.249f,.245f,.09f,
+                    ()=>showAssignments=!showAssignments);
+                if(showAssignments) Row(0,"担当","完了","指名獲得","本人対応","代理担当");
+                else Row(0,"担当","完了","対象","条件成立","補正適用");
+            }
+            else Row(0,"担当","完了","対象","条件成立","補正適用","指名獲得","本人対応","代理担当");
+            int n=0;
+            foreach(var pair in data.Employees.Skip(analysisOffset).Take(5))
+            {
+                var v=pair.Value;
+                n++;
+                if(narrow && showAssignments) Row(n,"",$"{v.Completed}",$"{v.Requests}",$"{v.Met}",$"{v.Backup}");
+                else if(narrow) Row(n,"",$"{v.Completed}",$"{v.Eligible}",$"{v.Activated}",$"{v.Applied}");
+                else Row(n,"",$"{v.Completed}",$"{v.Eligible}",$"{v.Activated}",$"{v.Applied}",$"{v.Requests}",$"{v.Met}",$"{v.Backup}");
+                Key(panel,"Person"+pair.Key,StaffLabel(pair.Key),.023f,.35f+n*.102f,narrow?.188f:.117f,.097f,()=>personalityStaff=pair.Key);
+            }
+            if(n==0) Note(panel,"確定した営業がありません",.1f,.55f,.8f,.12f,24,true);
+            if(data.Employees.Count<=5)
+                Note(multiRoot,"補正適用は能力で重みの移動量が変わった件数です",.26f,.9f,.72f,.085f,21,true,Paper);
+            return data.Employees.Count;
+        }
+
         private void DrawAnalysis()
         {
             var report=new BusinessAnalysis(business,analysisWindow,analysisFilter);
@@ -167,7 +223,7 @@ namespace PromptMatrixGame
             {
                 int n=i==0?7:30;
                 Key(panel,"Window"+n,$"直近{n}日",.022f+i*.132f,.024f,.123f,.094f,
-                    ()=>{analysisWindow=n;campaignPrevious=false;analysisOffset=0;customerPrevious=previousPolicies=trainingPrevious=false;},true,analysisWindow==n);
+                    ()=>{analysisWindow=n;personalityPrevious=campaignPrevious=false;analysisOffset=0;customerPrevious=previousPolicies=trainingPrevious=false;},true,analysisWindow==n);
             }
             if(analysisTab==11 && business.UsesGoals)
                 Note(panel,"全営業日",.29f,.024f,.169f,.094f,23,true,Pine);
@@ -185,16 +241,18 @@ namespace PromptMatrixGame
             if(business.UsesCustomers) tabs=tabs.Append("相性").ToArray();
             if(business.UsesCampaigns) tabs=tabs.Append("集客").ToArray();
             if(business.UsesGoals) tabs=tabs.Append("目標").ToArray();
+            if(business.UsesPersonality) tabs=tabs.Append("個性").ToArray();
             for(int i=0;i<tabs.Length;i++)
             {
                 int t=i;
-                Key(panel,"Tab"+i,tabs[i],.022f+.964f/tabs.Length*i,.14f,.964f/tabs.Length-.009f,.094f,()=>{analysisTab=t;analysisOffset=0;},true,analysisTab==t);
+                Key(panel,"Tab"+i,tabs[i],.022f+.964f/tabs.Length*i,.14f,.964f/tabs.Length-.009f,.094f,()=>{analysisTab=t;personalityStaff=null;personalityPrevious=showAssignments=false;analysisOffset=0;},true,analysisTab==t);
             }
             string Rate(double? value)=>value?.ToString("0.0%")??"—";
             string Amount(double? value)=>value?.ToString("N0")??"—";
             void Row(int i,params string[] cells)=>ReportRow(panel,.26f+i*.115f,.109f,i==0,i,cells);
             int count=0;
-            if(analysisTab==11 && business.UsesGoals) GoalReport(panel,report);
+            if(analysisTab==12 && business.UsesPersonality) count=PersonalityReport(panel,report);
+            else if(analysisTab==11 && business.UsesGoals) GoalReport(panel,report);
             else if(analysisTab==10 && business.UsesCampaigns) DrawCampaignReport(panel,report);
             else if(analysisTab==9 && business.UsesCustomers) count=DrawCustomerReport(panel,report);
             else if(analysisTab==8 && business.UsesTraining) count=DrawTrainingReport(panel,report);
