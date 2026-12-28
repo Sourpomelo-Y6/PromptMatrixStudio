@@ -16,6 +16,11 @@ def read(path):
         yield from csv.DictReader(stream)
 
 
+stage_c = sys.argv[4:] == ['--stage19c']
+if sys.argv[4:] and not stage_c:
+    raise ValueError('Expected --stage19c or no flag')
+
+
 def load(path, days):
     rows = []
     for raw in read(path):
@@ -32,7 +37,7 @@ def load(path, days):
         if r['profile'] == 'early':
             assert r['fEarly'] == r['done']
         if r['profile'] in ('new', 'mix', 'rotate'):
-            assert r['fNew'] <= r['guests']
+            assert r['fNew'] <= r['guests'] * (3 if stage_c else 1)
         rows.append(r)
     assert len({(key(r),r['level'],r['profile']) for r in rows}) == len(rows)
     return rows

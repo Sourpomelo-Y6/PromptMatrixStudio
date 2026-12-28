@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>19-C ｜ 個性の画面設計</title>
+<style>
+*{box-sizing:border-box}body{background:#f5f2eb;color:#233539;margin:0 auto;padding:4vw;max-width:1100px;font:16px/1.65 "Yu Gothic UI",sans-serif}
+h1,h2,h3,p{margin:0 0 12px}h1{font-size:30px}h2{font-size:21px}small,footer{color:#516767}
+nav{display:flex;gap:18px;flex-wrap:wrap}a{color:#09685e}section{padding:24px;margin:32px 0;background:#fffefa;border:1px solid #d6d9d0;border-radius:14px}
+header,footer{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+header{border-bottom:1px solid #ddd;margin-bottom:18px}footer{margin-top:20px}
+.grid{display:grid;grid-template-columns:1fr 2fr;gap:20px}
+aside,article{padding:16px;background:#eef3ef;border-radius:10px}article{background:#fff0cd}
+b,.btn{display:inline-block;padding:7px 15px;border-radius:6px;background:#12665e;color:white;font-weight:600}
+.field{border:1px solid #bacac6;padding:7px 12px;background:white;margin:4px 0 12px;border-radius:4px}
+table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap}th,td{padding:10px;border-bottom:1px solid #ddd}th:first-child,td:first-child{text-align:left}
+.scroll{overflow:auto}.tag{color:#11625b;font-weight:700}summary{cursor:pointer;color:#11625b}details{margin:12px 0}
+@media(max-width:640px){.grid{grid-template-columns:1fr}section{padding:14px}}
+</style>
+<small>PromptMatrixStudio　／　第19-C　　画面設計案・架空の表示例</small>
+<h1>葵の「助っ人上手」を追う</h1>
+<p>見出しから各画面へ移動できます。詳細欄は開閉できます。ゲームの操作ボタンは配置例です。</p>
+<nav><a href="#edit">01 制作</a><a href="#plan">02 編成</a><a href="#play">03 接客</a><a href="#report">04 分析</a></nav>
+<section id="edit"><header><h2>01　キャラクター設定</h2><small>WPF　／　スタッフ</small></header>
+<div class="grid"><aside>キャラクター一覧<hr>陽菜<br>雫<br><b>葵</b></aside>
+<div><h3>葵　／　個性</h3>性格<div class="field">真面目　▾</div>
+<p class="tag">おすすめ　標準 ＋ 助っ人上手　　［おすすめを適用］</p>
+反応傾向<div class="field">標準　▾</div>固有能力<div class="field">助っ人上手　▾</div>
+<article>指名された人の代わりに担当すると、初手で好意的な反応が出やすくなります。</article>
+生成用の補足<div class="field">初めてのお客様にも、ゆっくり丁寧に話す。</div>
+<footer>補足は文章生成にのみ使用<span class="btn">更新</span></footer></div></div></section>
+<section id="plan"><header><h2>02　出勤編成　／　担当詳細</h2><small>Unity　朝　42日目</small></header>
+<div class="grid"><aside>本日の担当候補<hr>陽菜　早番<br>雫　　休み<br><b>葵　　通し</b></aside>
+<div><h3>葵　<small>真面目　・　標準</small></h3><p>接客 65　　 速度 52　　 体力 77</p>
+<article><h3>助っ人上手</h3>ほかのスタッフへの指名が重なったときに、代理を任せてみましょう。</article>
+<details><summary>発動条件と効果</summary>指名あり・本人以外の担当・初手。通常から好意的へ重みを最大6移します。本人対応には数えません。</details></div></div>
+<footer>［編成に戻る］<span class="btn">育成方針を見る</span></footer></section>
+<section id="play"><header><h2>03　席 2　／　葵が代理対応</h2><small>指名　雫　　1 / 10 手</small></header>
+<article><strong>助っ人上手　発動</strong>　　雫の代わりに担当しました。</article>
+<p>選んだ行動　相手に合わせる　　　今回の反応　通常</p>
+<details open><summary>履歴　1手目の内訳</summary>傾向　標準（補正なし）　／　固有能力　通常 −6、好意的 ＋6<br>抽選の重みが変わりました。結果は通常でした。</details>
+<footer>［営業画面へ］<span class="btn">次へ</span></footer></section>
+<section id="report"><header><h2>04　経営分析　／　個性</h2><small>直近7日　36～42日目</small></header>
+<div class="scroll"><table><thead><tr><th>担当・能力</th><th>完了</th><th>条件成立</th><th>補正適用</th><th>指名獲得</th><th>本人対応</th><th>代理担当</th></tr></thead>
+<tbody><tr><td>陽菜　好スタート</td><td>16</td><td>16</td><td>16</td><td>14</td><td>9</td><td>2</td></tr>
+<tr><td>雫　後半の集中</td><td>12</td><td>10</td><td>9</td><td>12</td><td>6</td><td>3</td></tr>
+<tr style="background:#fff0cd"><td>葵　助っ人上手</td><td>14</td><td>7</td><td>7</td><td>8</td><td>7</td><td>7</td></tr></tbody></table></div>
+<details><summary>指名と代理の読み方</summary>指名獲得は指名先で集計します。代理担当は実際に接客した担当で集計します。葵の代理7件は本人対応7件と別です。</details>
+<footer>最多指名割合　14 / 34（41.2%）<a href="#play">葵の接客例へ</a></footer></section></html>

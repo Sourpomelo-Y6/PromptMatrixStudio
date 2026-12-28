@@ -12,23 +12,43 @@ public sealed class BusinessPersonality
     static readonly string[] Staff = {"staff","staff2","staff3","staff4","staff5"};
     static readonly string[] Modes = {"base","price","quality","fast","regular","train","ads","spread","quiet"};
     static readonly string[] Profiles = {"none","early","late","new","regular","proxy","mix","rotate"};
-    readonly HashSet<string> seen = new HashSet<string>();
+    readonly Dictionary<string,int> seen = new Dictionary<string,int>();
     readonly int[] requests = new int[5], served = new int[5], stars = new int[4], fires = new int[6];
     readonly int[] actions = new int[4], changes = new int[4];
     readonly int level, profile;
     CustomerMorning today;
     BusinessPersonality(int l,int p) { level=l; profile=p; }
 
-    internal static int Assign(string employee,string guest,int affinity,bool repeat)
+    internal static int Assign(string employee,string guest,int affinity,int priorToday)
     {
         var c=current;
 
         int p=c.profile;
         if(p>=6) p=1+(Array.IndexOf(Staff,employee)+(p==7?2:0))%5;
         string pick=c.today.Preferred(guest);
-        if((p==3 && (repeat || c.seen.Contains(guest))) || (p==4 && !c.today.RegularSince(guest).HasValue)
+        c.seen.TryGetValue(guest,out int priorDays);
+#if STAGE19C
+        const int limit = 3;
+#else
+        const int limit = 1;
+#endif
+        if((p==3 && priorDays + priorToday >= limit) || (p==4 && !c.today.RegularSince(guest).HasValue)
             || (p==5 && (pick==null || pick==employee))) p=0;
         return p + 10*affinity;
+    }
+
+    internal static int ForAction(int code, List<NormalPlayTurnV2> history)
+    {
+#if STAGE19C
+        // Switches do not consume a chance. Keep affinity for the first action count.
+        if(code%10==3 && history.Count!=1) return code-3;
+        if(code%10==4)
+        {
+            int first=history.FindIndex(t=>t.ReactionId=="confused" || t.ReactionId=="refuse");
+            if(first<0 || first!=history.Count-1) return code-4;
+        }
+#endif
+        return code;
     }
 
     internal static IReadOnlyList<int> Adjust(IReadOnlyList<int> weights,NormalPlayStateV2 s,string action,int p)
@@ -38,8 +58,19 @@ public sealed class BusinessPersonality
         int i=Array.IndexOf(new[]{NormalPlayRulesV2.Direct,NormalPlayRulesV2.Match,NormalPlayRulesV2.Intense},action);
         current.actions[i<0?3:i]++;
         if(p==0) return weights;
+#if STAGE19C
+        int delta=p==1?(s.Turns<5?1:-1):p==2 && s.Turns>=5?3:0;
+        bool fire=p==4 || p==3
+            || s.Turns==(p==2?5:0);
+        if(fire)
+        {
+            current.fires[p]++;
+            delta+=p switch {1=>3,2=>5,5=>6,_=>8};
+        }
+#else
         int delta=p==1?(s.Turns<5?4:-4):p==2 && s.Turns>=5?4:0;
         if(s.Turns==(p==2?5:0)) { current.fires[p]++; delta+=8; }
+#endif
         if(delta==0 || weights[0]==0 || weights[1]==0) return weights;
         var w=weights.ToArray();
         int from=delta>0?0:1, to=1-from;
@@ -78,7 +109,8 @@ public sealed class BusinessPersonality
             levels=r.NextTraining.Values.Sum(t=>t.Service.Level+t.Speed.Level+t.Stamina.Level);
             foreach(var v in r.Visits)
             {
-                seen.Add(v.Guest);
+                seen.TryGetValue(v.Guest,out int previousVisits);
+                seen[v.Guest]=previousVisits+1;
                 if(v.Status!=VisitStatus.Completed) continue;
                 done++; sat+=v.Satisfaction.Value; wait+=v.SeatedAt.Value-v.Arrival;
                 served[Array.IndexOf(Staff,v.Employee)]++;
