@@ -1,8 +1,10 @@
 #requires -Version 7.0
+param([switch]$Stage19K)
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot -Parent
 $runtime="$repo/UnityGame/Assets/PromptMatrixGame/Runtime"
-$run=New-Item -ItemType Directory "$repo/TestResults/19J-$([guid]::NewGuid().ToString('N'))"
+$stage=if($Stage19K){'19K'}else{'19J'}
+$run=New-Item -ItemType Directory "$repo/TestResults/$stage-$([guid]::NewGuid().ToString('N'))"
 Write-Host $run.FullName
 function New-TrialSource($name,$changes) {
     $s=Get-Content "$runtime/$name.cs" -Raw
@@ -25,5 +27,6 @@ foreach($name in 'NormalPlaySession AutomaticFloor FloorStorage DailyFinance Ser
 foreach($name in 'CampaignChecks GoalTrials BusinessGoalChecks EquipmentLedgerChecks ArrivalChecks DailyFinanceChecks StaffingAdviceChecks Stage19J'.Split(' ')){
     $files+="$PSScriptRoot/$name.cs"
 }
-Add-Type -CompilerOptions '/define:DEBUG','/optimize-','/langversion:9.0' -Path $files
+$define=if($Stage19K){'/define:DEBUG,STAGE19K'}else{'/define:DEBUG'}
+Add-Type -CompilerOptions $define,'/optimize-','/langversion:9.0' -Path $files
 [Stage19J]::Run($run.FullName)
