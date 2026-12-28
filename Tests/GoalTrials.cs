@@ -69,7 +69,8 @@ public static class GoalTrials
         return $"PASS {count} trials";
     }
 
-    static void Trial(StreamWriter output,string[] roster,int size,uint seed,string mode,int days)
+    internal static void Trial(StreamWriter output,string[] roster,int size,uint seed,string mode,int days,
+        Action<DailyResult,CustomerMorning> observe = null)
     {
         var book=Book(roster);
         var progress=new OpeningConditions.Progress();
@@ -113,6 +114,7 @@ public static class GoalTrials
             var floor=offer.Open(schedule,buy,Start,Types,Match,service,training);
             Finish(floor);
             var r=book.Close(floor);
+            observe?.Invoke(r, ((CustomerDay)book.Customers).Morning);
             Check(floor.SeatCount==capacity && book.TotalNet+2500==book.Balance,"ledger");
             var done=r.Visits.Where(v=>v.Status==VisitStatus.Completed).ToArray();
             var req=done.Where(v=>v.PreferredEmployee!=null).ToArray();
