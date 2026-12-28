@@ -140,7 +140,8 @@ namespace PromptMatrixGame.Rules
 
         // A journal derives the queue, occupancy and receipts by running the real rules.
         // The independently recorded outcome below must match byte for byte on load.
-        private byte[] Encode(string fingerprint)
+        private const int ProfileMarker = -1901;
+        private byte[] Encode(string fingerprint, bool legacyProfile = false)
         {
             using var stream = new MemoryStream();
             using var w = new BinaryWriter(stream);
@@ -151,6 +152,13 @@ namespace PromptMatrixGame.Rules
             w.Write(Generation);
             w.Write(journal.Length);
             w.Write(journal);
+            bool verifyEffects = UsesPersonality && !legacyProfile;
+            if (verifyEffects)
+            {
+                w.Write(ProfileMarker);
+                // The business header already holds the immutable roster for every day.
+                if (!BusinessJournal) Profiles.Write(w);
+            }
             w.Write(SeatCount);
             w.Write(ClosingTime);
             w.Write(capacity);
@@ -186,6 +194,13 @@ namespace PromptMatrixGame.Rules
                     w.Write(entry.Action?.ReactionId ?? "");
                     w.Write(entry.Action?.Asset.CandidateId ?? "");
                     w.Write(entry.Action?.Roll ?? -1);
+                    if (verifyEffects && entry.Action != null)
+                    {
+                        var effect = entry.Personality;
+                        // One byte per action: biased transfer (0..16), trigger and actual skill impact.
+                        w.Write((byte)(8 + (effect?.Transfer ?? 0) +
+                            (effect?.ActivatedSkill != null ? 32 : 0) + (effect?.SkillApplied == true ? 64 : 0)));
+                    }
                 }
                 w.Write(v.Score?.Total ?? -1);
                 w.Write(v.Session.Fee ?? -1);
@@ -256,6 +271,7 @@ namespace PromptMatrixGame.Rules
                 throw new InvalidOperationException("この保存形式では標準の接客方針のみ使用できます。");
             if ((Schedule != null && !(store is IScheduledJournal)) || storage != null || Revision != 0)
                 throw new InvalidOperationException();
+            if (UsesPersonality && Profiles == null) throw new InvalidDataException(PersonalityRoster.Mismatch);
             var bytes = store.Load();
             if (bytes != null)
             {
@@ -270,6 +286,22 @@ namespace PromptMatrixGame.Rules
                 int length = r.ReadInt32();
                 Require(length > 0 && length <= bytes.Length && next.Generation > 0 && next.Generation <= length);
                 next.journal = r.ReadBytes(length);
+                bool legacyProfile = false;
+                if (next.UsesPersonality)
+                {
+                    int marker = r.ReadInt32();
+                    if (marker == ProfileMarker)
+                    {
+                        if (!BusinessJournal) Profiles.Verify(r);
+                    }
+                    else
+                    {
+                        // Prior format 6 stored the seat count directly after the journal.
+                        Require(marker >= 1 && marker <= 5);
+                        legacyProfile = true;
+                        r.BaseStream.Position -= sizeof(int);
+                    }
+                }
                 if (restoreSeats)
                 {
                     int seats = r.ReadInt32();
@@ -278,7 +310,7 @@ namespace PromptMatrixGame.Rules
                 }
                 using var log = new BinaryReader(new MemoryStream(next.journal));
                 for (int i = 0; i < next.Generation; i++) next.Replay(log);
-                Require(log.BaseStream.Position == length && bytes.SequenceEqual(next.Encode(store.Fingerprint)));
+                Require(log.BaseStream.Position == length && bytes.SequenceEqual(next.Encode(store.Fingerprint, legacyProfile)));
                 Publish(next);
             }
             storage = store;

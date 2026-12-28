@@ -77,8 +77,9 @@ namespace PromptMatrixGame
             if (!source.Independent || !source.UsesGauges || !source.IsNormalPlay)
                 throw new ArgumentException("版4／5・ルール版2または3の通常交流が必要です。", nameof(source));
             this.source = source.NewSelection();
-            if (saveRoot != null) store = new ServiceSaveStoreV2(source, saveRoot);
-            Session = store == null ? source.NewSelection() : store.Load(this.source, history, out nextCustomer);
+            this.source.FrozenProfiles = source.CaptureProfiles();
+            if (saveRoot != null) store = new ServiceSaveStoreV2(this.source, saveRoot);
+            Session = store == null ? this.source.NewSelection() : store.Load(this.source, history, out nextCustomer);
             foreach (var receipt in history) receipts.Add(receipt.Id, receipt);
             ActiveId = store?.ActiveId;
             if (ActiveId.HasValue) UpdatePhase();

@@ -33,11 +33,13 @@ namespace PromptMatrixGame
             ICustomerDay Customers() => new CustomerDay(
                 standalone.Employees.ToDictionary(e => e.character_id, e => e.feature_ids, StringComparer.Ordinal),
                 standalone.Guests.ToDictionary(g => g.character_id, g => g.preferred_feature_ids, StringComparer.Ordinal));
+            var profiles = standalone.CaptureProfiles();
             var saved = new BusinessSave(BusinessRoot, StudioStorage.ResolveDataFile, standalone.ManifestFingerprint,
-                id, (seed, count, capacity) => standalone.OpenManualFloor(seed, null, count, ServiceMode.Manual, capacity), create,
+                id, (seed, count, capacity) => standalone.OpenManualFloor(seed, null, count, ServiceMode.Manual, capacity, profiles), create,
                 standalone.Guests.Select(g => g.character_id), arrivalSeed, create && !verifyLegacyBusiness && !verifyPlanOnly ? founding : null,
                 newEquipment: equipment, newPolicies: equipment && !verifyEquipmentOnly,
                 newTraining: training, newCampaigns: training && !verifyTrainingOnly && !verifyCustomersOnly,
+                personalityRoster: profiles,
                 newPersonality: training && !verifyTrainingOnly && !verifyCustomersOnly && !verifyCampaignsOnly &&
                     standalone.SchemaVersion == PersonalityContract.Schema,
                 newGoals: training && !verifyTrainingOnly && !verifyCustomersOnly && !verifyCampaignsOnly,

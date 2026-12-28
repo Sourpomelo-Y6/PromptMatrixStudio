@@ -24,6 +24,10 @@ namespace PromptMatrixGame
         private bool ledgerOnly;
         // 19-D could open a schema-5 package before reactions depended on its profile.
         internal bool LegacyReactions { get; set; }
+        internal PersonalityRoster FrozenProfiles { get; set; }
+        internal PersonalityRoster CaptureProfiles() => SchemaVersion != PersonalityContract.Schema ? null :
+            new PersonalityRoster(package.characters.Where(c => c.character_type == "employee")
+                .Select(c => (c.character_id, c.personality_id, c.reaction_style_id, c.skill_id)));
         public Character[] Employees { get; private set; } = Array.Empty<Character>();
         public Character[] Customers { get; private set; } = Array.Empty<Character>();
         public Interaction[] Interactions { get; private set; } = Array.Empty<Interaction>();
@@ -158,7 +162,7 @@ namespace PromptMatrixGame
         internal Character[] Guests => Independent ? Customers.Where(c => c.partner_role == "customer").ToArray() : Customers;
 
         internal ManualFloor OpenManualFloor(uint seed, string saveRoot = null, int seats = 2,
-            ServiceMode mode = ServiceMode.SemiAutomatic, int capacity = 2)
+            ServiceMode mode = ServiceMode.SemiAutomatic, int capacity = 2, PersonalityRoster profiles = null)
         {
             if (!Independent || !IsNormalPlay || !IsRuleV3)
                 throw new InvalidOperationException("ルール版3の通常交流が必要です。");
@@ -173,6 +177,7 @@ namespace PromptMatrixGame
                 interactions: Interactions.Select(i => i.interaction_type_id).ToArray(),
                 affinity: (employee, guest) => staff[employee].feature_ids.Intersect(preferences[guest]).Any());
             floor.UsesPersonality = data.schema_version == PersonalityContract.Schema;
+            floor.Profiles = profiles ?? FrozenProfiles ?? CaptureProfiles();
             if (saveRoot != null)
                 floor.Attach(new FloorStorage(PackageReader.Resolve(saveRoot), ManifestFingerprint), restoreSeats: true);
             if (floor.Generation == 0 && mode != ServiceMode.Manual && !floor.ChangeMode(floor.Revision, mode))
@@ -182,7 +187,7 @@ namespace PromptMatrixGame
 
         internal DemoSession NewSelection(uint? seed = null, bool ledgerReplay = false)
         {
-            var copy = new DemoSession(seed ?? normalPlaySeed) { ledgerOnly = ledgerReplay, LegacyReactions = LegacyReactions };
+            var copy = new DemoSession(seed ?? normalPlaySeed) { ledgerOnly = ledgerReplay, LegacyReactions = LegacyReactions, FrozenProfiles = FrozenProfiles };
             copy.Open(package, ManifestPath, ManifestFingerprint);
             copy.Select(Employee, Customer, Interaction);
             return copy;
@@ -331,6 +336,7 @@ namespace PromptMatrixGame
                         Interaction.interaction_type_id, normalPlaySeed, image => decodedImage = image,
                         variant => ResultVariant = variant, ledgerOnly);
                     if (LegacyReactions) Rule3.SetPersonality(default);
+                    else if (FrozenProfiles != null) Rule3.SetPersonality(FrozenProfiles.For(Employee.character_id));
                 }
                 else if (IsRuleV2)
                     Rule2 = NormalPlayPackage.StartV2(package, directory, Employee.character_id, Customer.character_id,

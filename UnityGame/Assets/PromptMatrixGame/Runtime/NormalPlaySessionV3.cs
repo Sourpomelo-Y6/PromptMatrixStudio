@@ -9,6 +9,81 @@ namespace PromptMatrixGame.Rules
     public enum SwitchBlock { None, Busy, FirstAction, RecoveryOnly, Consecutive, LastTurn, Unknown, Same, MissingCells, Stamina }
     public enum EntryKindV3 { Action, Switch }
 
+    public static class PersonalityContract
+    {
+        public const int Schema = 5, Version = 1;
+        public static string Error(bool employee, string personality, string style, string skill)
+        {
+            if (!employee)
+                return string.IsNullOrEmpty(personality) && string.IsNullOrEmpty(style) && string.IsNullOrEmpty(skill)
+                    ? null : "スタッフ以外に個性が指定されています。";
+            switch (personality)
+            {
+                case "standard": case "bright": case "quiet": case "diligent":
+                case "friendly": case "cool": case "whimsical": break;
+                default: return "性格 personality_id が未指定または不正です。";
+            }
+            if (style != "standard" && style != "early" && style != "late")
+                return "反応傾向 reaction_style_id が未指定または不正です。";
+            switch (skill)
+            {
+                case "none": case "start": case "focus": case "welcome": case "comfort": case "backup": return null;
+                default: return "固有能力 skill_id が未指定または不正です。";
+            }
+        }
+    }
+
+    // Stable, ID-sorted data independent of the current shift and the editable package.
+    internal sealed class PersonalityRoster
+    {
+        private readonly Dictionary<string, ServicePersonality> staff = new Dictionary<string, ServicePersonality>(StringComparer.Ordinal);
+        private readonly byte[] definition;
+        private readonly List<(int End, string Label)> fields = new List<(int, string)>();
+        internal const string Mismatch = "個性設定または個性規則版が保存時と異なります。開始時の素材を選択してください。";
+
+        internal PersonalityRoster(IEnumerable<(string Id, string Personality, string Style, string Skill)> profiles)
+        {
+            using var stream = new MemoryStream();
+            using var w = new BinaryWriter(stream);
+            var ordered = profiles.OrderBy(p => p.Id, StringComparer.Ordinal).ToArray();
+            if (ordered.Length == 0) throw new InvalidDataException("個性設定にスタッフがいません。");
+            w.Write(PersonalityContract.Version);
+            w.Write(ordered.Length);
+            fields.Add(((int)stream.Position, "規則版・人数"));
+            void Field(string value, string label)
+            {
+                w.Write(value);
+                fields.Add(((int)stream.Position, label));
+            }
+            foreach (var p in ordered)
+            {
+                string error = PersonalityContract.Error(true, p.Personality, p.Style, p.Skill);
+                if (string.IsNullOrWhiteSpace(p.Id) || staff.ContainsKey(p.Id) || error != null)
+                    throw new InvalidDataException(p.Id + " " + (error ?? "個性設定のスタッフIDが不正です。"));
+                staff.Add(p.Id, new ServicePersonality(p.Style, p.Skill));
+                Field(p.Id, "スタッフID");
+                Field(p.Personality, p.Id + " の性格");
+                Field(p.Style, p.Id + " の反応傾向");
+                Field(p.Skill, p.Id + " の固有能力");
+            }
+            definition = stream.ToArray();
+        }
+
+        internal ServicePersonality For(string employee) => staff.TryGetValue(employee, out var value)
+            ? value : throw new InvalidDataException(employee + " の個性設定がありません。");
+        internal void Write(BinaryWriter w) => w.Write(definition);
+        internal string Encoded => Convert.ToBase64String(definition);
+
+        internal void Verify(BinaryReader r)
+        {
+            // Never allocate strings from untrusted lengths.
+            var data = r.ReadBytes(definition.Length);
+            for (int i = 0; i < definition.Length; i++)
+                if (i >= data.Length || data[i] != definition[i])
+                    throw new InvalidDataException(fields.First(f => f.End > i).Label + "が一致しません。" + Mismatch);
+        }
+    }
+
     // Derived from committed actions only. A switch counts as a turn, never as a reaction.
     public sealed class PersonalityEffect
     {

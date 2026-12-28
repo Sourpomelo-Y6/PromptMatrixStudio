@@ -57,12 +57,31 @@ public static class Stage19DPlayer
                             desk.Session.Rule3.History[0].Personality.Transfer!=4)
                             throw new Exception("Single seat failed: "+desk.SaveError);
                     }
-                    using var resumed=new SingleSeatServiceV2(demo,save);
-                    if(resumed.Session.Rule3.History[0].Personality.Transfer!=4)
-                        throw new Exception("Single seat resume lost the profile");
+                    using(var resumed=new SingleSeatServiceV2(demo,save))
+                    {
+                        if(resumed.Session.Rule3.History[0].Personality.Transfer!=4 ||
+                            !resumed.ReadResult(resumed.Revision) ||
+                            !resumed.Play(resumed.Revision,NormalPlayRulesV2.Match) ||
+                            resumed.Session.Rule3.History[1].Personality.SkillApplied)
+                            throw new Exception("Single seat duplicate trigger or lost profile");
+                    }
+                    string path = new ServiceSaveStoreV2(demo,save).SavePath;
+                    string original=File.ReadAllText(path);
+                    if(!original.Contains("staff_profiles")) throw new Exception("Missing profiles");
+                    demo.Employees[0].personality_id="cool";
+                    try
+                    {
+                        using var rejected=new SingleSeatServiceV2(demo,save);
+                        throw new Exception("Changed profile accepted");
+                    }
+                    catch(InvalidDataException) { }
+                    if(File.ReadAllText(path)!=original) throw new Exception("Damaged original");
+                    demo.Employees[0].personality_id="quiet";
+                    using var reopened=new SingleSeatServiceV2(demo,save);
+                    if(reopened.Session.Rule3.ActionCount!=2) throw new Exception("Resume lost an action");
                 }
             }
-            File.WriteAllText(Path.Combine(root,"pass.txt"),"PASS v4/v5 first actions, personality transfer and "+(paths.Length-2)+" invalid packages");
+            File.WriteAllText(Path.Combine(root,"pass.txt"),"PASS v4/v5, single-seat profile resume and mismatch, personality transfer and "+(paths.Length-2)+" invalid packages");
             Application.Quit(0);
         }
         catch(Exception e) { Debug.LogException(e); Application.Quit(1); }

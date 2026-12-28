@@ -121,11 +121,14 @@ public static partial class TrainingSaveChecks
         Check(Play(solo).Personality.SkillDelta==0,"no visit context");
     }
 
+    static PersonalityRoster Roster(string skill) => new PersonalityRoster(Staff.Select(id=>
+        (id,"bright","early",skill)));
+
     static void Floors()
     {
         ManualFloor Make(bool enabled)=>new ManualFloor(Staff,new[]{"one"},(e,g,i,n)=>
             Session(n,new ServicePersonality("early","welcome"),initial:i),42,4,capacity:4,
-            schedule:new[]{0,0,0,0},interactions:Types){UsesPersonality=enabled};
+            schedule:new[]{0,0,0,0},interactions:Types){UsesPersonality=enabled,Profiles=Roster("welcome")};
         var f=Make(true);
         Check(f.Advance(f.Revision),"arrival");
         foreach(int i in new[]{3,2,1,0})
@@ -158,7 +161,8 @@ public static partial class TrainingSaveChecks
             (seed,seats,cap)=>new ManualFloor(Staff,Guests,(e,g,i,n)=>Session(n,
                 new ServicePersonality("early",skill),initial:i),seed,seats,capacity:cap,interactions:Types),
             create,Guests,create?(uint?)42:null,create?Staff.Take(4):null,create,create,create,
-            customerFactory:()=>Profiles(),newCampaigns:create,newGoals:create,newPersonality:create && version==12);
+            customerFactory:()=>Profiles(),newCampaigns:create,newGoals:create,newPersonality:create && version==12,
+            personalityRoster:Roster(skill));
         var b=Open(true);
         int fired=0;
         for(int day=1;day<=8;day++)

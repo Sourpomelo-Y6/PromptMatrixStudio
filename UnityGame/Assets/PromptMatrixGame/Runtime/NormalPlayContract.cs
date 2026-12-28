@@ -4,30 +4,6 @@ using System.Linq;
 
 namespace PromptMatrixGame.Rules
 {
-    public static class PersonalityContract
-    {
-        public const int Schema = 5, Version = 1;
-        public static string Error(bool employee, string personality, string style, string skill)
-        {
-            if (!employee)
-                return string.IsNullOrEmpty(personality) && string.IsNullOrEmpty(style) && string.IsNullOrEmpty(skill)
-                    ? null : "スタッフ以外に個性が指定されています。";
-            switch (personality)
-            {
-                case "standard": case "bright": case "quiet": case "diligent":
-                case "friendly": case "cool": case "whimsical": break;
-                default: return "性格 personality_id が未指定または不正です。";
-            }
-            if (style != "standard" && style != "early" && style != "late")
-                return "反応傾向 reaction_style_id が未指定または不正です。";
-            switch (skill)
-            {
-                case "none": case "start": case "focus": case "welcome": case "comfort": case "backup": return null;
-                default: return "固有能力 skill_id が未指定または不正です。";
-            }
-        }
-    }
-
     // An omitted rule_version is represented as zero. Never infer the newest rule.
     public static class NormalPlayContract
     {

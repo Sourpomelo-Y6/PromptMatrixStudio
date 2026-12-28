@@ -30,6 +30,8 @@ namespace PromptMatrixGame.Rules
         private const int CampaignRule = 10;
         private const int GoalRule = 11;
         private const int PersonalityRule = 12;
+        private readonly PersonalityRoster profiles;
+        private const int ProfileMarker = -1901; // 19-E rosters start with a positive hire price
         public bool UsesPersonality => RuleVersion == PersonalityRule;
         public bool UsesGoals => RuleVersion == GoalRule || UsesPersonality;
         public bool UsesCampaigns => RuleVersion == CampaignRule || UsesGoals;
@@ -230,11 +232,14 @@ namespace PromptMatrixGame.Rules
             IEnumerable<string> arrivalRoster = null, uint? newArrivalSeed = null,
             IEnumerable<string> initialEmployees = null, bool newEquipment = false, bool newPolicies = false,
             bool newTraining = false, IReadOnlyDictionary<string, StaffTalent> talents = null,
-            Func<ICustomerDay> customerFactory = null, bool newCampaigns = false, bool newGoals = false, bool newPersonality = false)
+            Func<ICustomerDay> customerFactory = null, bool newCampaigns = false, bool newGoals = false, bool newPersonality = false,
+            PersonalityRoster personalityRoster = null)
         {
             if (id == Guid.Empty) throw new ArgumentException(nameof(id));
             if (create && customerFactory != null && !newTraining) throw new ArgumentException(nameof(customerFactory));
             if (newCampaigns && (!create || customerFactory == null)) throw new ArgumentException(nameof(newCampaigns));
+            profiles = personalityRoster;
+            if (newPersonality && profiles == null) throw new InvalidDataException(PersonalityRoster.Mismatch);
             if (newPersonality && !newGoals) throw new ArgumentException(nameof(newPersonality));
             if (newGoals && !newCampaigns) throw new ArgumentException(nameof(newGoals));
             this.customerFactory = customerFactory;
@@ -263,6 +268,7 @@ namespace PromptMatrixGame.Rules
                 {
                     RuleVersion = newPersonality ? PersonalityRule : newGoals ? GoalRule : newCampaigns ? CampaignRule : customerFactory != null ? CustomerRule : newTraining ? TrainingRule : newPolicies ? PolicyRule : newEquipment ? EquipmentRule : StaffingRule;
                     eligible = factory(2, 4, 2).PlayableEmployees();
+                    if (UsesPersonality) foreach (string employee in eligible) profiles.For(employee);
                     starters = initialEmployees.OrderBy(id => id, StringComparer.Ordinal).ToArray();
                     book = new DailyLedger(eligible, starters, equipmentEnabled: UsesEquipment,
                         trainingEnabled: UsesTraining, talents: talents, customers: InitialCustomers());
@@ -313,6 +319,8 @@ namespace PromptMatrixGame.Rules
                 floor = floor.WithPlan(CurrentPlan, roster, schedule?.Shifts.Keys, Policy);
             }
             floor.UsesPersonality = UsesPersonality;
+            floor.BusinessJournal = true;
+            if (UsesPersonality) floor.Profiles = profiles;
             if (UsesProgression) floor.SetOpening(Opening, RuleVersion);
             if (UsesStaffing) floor.SetSchedule(schedule);
             if (CurrentCampaign != null && CurrentCampaign.Total > 0)
@@ -520,6 +528,11 @@ namespace PromptMatrixGame.Rules
 
         private void WriteRoster(BinaryWriter w)
         {
+            if (UsesPersonality)
+            {
+                w.Write(ProfileMarker);
+                profiles.Write(w);
+            }
             w.Write(book.HirePrice);
             w.Write(eligible.Length);
             foreach (var id in eligible) w.Write(id);
@@ -535,6 +548,13 @@ namespace PromptMatrixGame.Rules
         private void ReadRoster(BinaryReader r)
         {
             eligible = factory(2, 4, 2).PlayableEmployees();
+            if (UsesPersonality)
+            {
+                if (profiles == null) throw new InvalidDataException(PersonalityRoster.Mismatch);
+                if (r.ReadInt32() == ProfileMarker) profiles.Verify(r);
+                else r.BaseStream.Position -= sizeof(int); // 19-E: verify original roster and full replay.
+                foreach (string id in eligible) profiles.For(id);
+            }
             Require(r.ReadInt64() == DailyLedger.DefaultHirePrice && r.ReadInt32() == eligible.Length);
             foreach (var id in eligible) Verify(r, w => w.Write(id));
             var selected = new List<string>();
@@ -810,8 +830,10 @@ namespace PromptMatrixGame.Rules
         {
             using var r = new BinaryReader(new MemoryStream(bytes));
             int version = r.ReadInt32();
-            Require(version >= 1 && version <= PersonalityRule && r.ReadString() == file.Fingerprint &&
-                new Guid(r.ReadBytes(16)) == Id);
+            Require(version >= 1 && version <= PersonalityRule);
+            if (r.ReadString() != file.Fingerprint)
+                throw new InvalidDataException("営業開始時と素材が異なります。元の素材を選択してください。");
+            Require(new Guid(r.ReadBytes(16)) == Id);
             Generation = r.ReadInt64();
             Phase = (BusinessPhase)r.ReadByte();
             long balance = r.ReadInt64();

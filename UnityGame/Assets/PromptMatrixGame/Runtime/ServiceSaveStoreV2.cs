@@ -133,26 +133,43 @@ namespace PromptMatrixGame
             }
         }
 
-        [Serializable] private sealed class File4
+        [Serializable] private class File4
         {
             public int format_version, package_version, rule_version, generation;
             public string manifest_sha256, next_customer_id;
             public Visit4[] receipts, active;
         }
 
-        private readonly bool format4;
-        private string Encode(SaveFile file) => !format4 ? JsonUtility.ToJson(file) : JsonUtility.ToJson(new File4
+        [Serializable] private sealed class File5 : File4
         {
-            format_version = file.format_version, package_version = file.package_version, rule_version = file.rule_version,
-            manifest_sha256 = file.manifest_sha256, generation = file.generation, next_customer_id = file.next_customer_id,
-            receipts = file.receipts.Cast<Visit4>().ToArray(), active = file.active.Cast<Visit4>().ToArray()
-        });
+            public string staff_profiles;
+        }
+
+        private readonly bool format4;
+        private readonly string profiles;
+        private string Encode(SaveFile file)
+        {
+            if (!format4) return JsonUtility.ToJson(file);
+            File4 data = file.format_version == 5 ? new File5 { staff_profiles = profiles } : new File4();
+            data.format_version = file.format_version;
+            data.package_version = file.package_version;
+            data.rule_version = file.rule_version;
+            data.generation = file.generation;
+            data.manifest_sha256 = file.manifest_sha256;
+            data.next_customer_id = file.next_customer_id;
+            data.receipts = file.receipts.Cast<Visit4>().ToArray();
+            data.active = file.active.Cast<Visit4>().ToArray();
+            return JsonUtility.ToJson(data);
+        }
 
         private SaveFile Decode(string json)
         {
             if (!format4) return JsonUtility.FromJson<SaveFile>(json);
-            var file = JsonUtility.FromJson<File4>(json);
-            Require(file != null, "空の形式4セーブです。");
+            var file = JsonUtility.FromJson<File5>(json);
+            Require(file != null, "空の1席営業セーブです。");
+            if (file.format_version == 5)
+                Require(profiles != null && file.package_version == 5 && file.staff_profiles == profiles,
+                    PersonalityRoster.Mismatch);
             return new SaveFile
             {
                 format_version = file.format_version, package_version = file.package_version, rule_version = file.rule_version,
@@ -181,6 +198,7 @@ namespace PromptMatrixGame
             if (!source.UsesGauges || !source.Independent || string.IsNullOrWhiteSpace(root))
                 throw new InvalidDataException("形式3/4には版4／5・ルール版2/3と保存先が必要です。");
             format4 = source.IsRuleV3;
+            profiles = (source.FrozenProfiles ?? source.CaptureProfiles())?.Encoded;
             if (format4) root = Path.Combine(root, "format4");
             fingerprint = source.ManifestFingerprint;
             SavePath = PackageReader.Resolve(Path.Combine(root, fingerprint + ".json"));
@@ -205,7 +223,7 @@ namespace PromptMatrixGame
             if (loaded == null) return source.NewSelection();
             var json = new UTF8Encoding(false, true).GetString(loaded);
             var file = Decode(json);
-            Require(file != null && file.format_version == (format4 ? 4 : 3) &&
+            Require(file != null && (format4 ? file.format_version == 4 || file.format_version == 5 : file.format_version == 3) &&
                 (file.package_version == source.SchemaVersion || file.package_version == 4) &&
                 file.rule_version == (format4 ? 3 : 2) && file.manifest_sha256 == fingerprint, "営業セーブ形式または対象が一致しません。");
             Require(file.receipts != null && file.active != null && file.active.Length <= 1 &&
@@ -317,7 +335,9 @@ namespace PromptMatrixGame
             }
             var file = new SaveFile
             {
-                format_version = format4 ? 4 : 3, package_version = saved?.package_version ?? play.SchemaVersion, rule_version = format4 ? 3 : 2, manifest_sha256 = fingerprint,
+                format_version = profiles != null && !play.LegacyReactions ? 5 : format4 ? 4 : 3,
+                package_version = saved?.package_version ?? play.SchemaVersion,
+                rule_version = format4 ? 3 : 2, manifest_sha256 = fingerprint,
                 generation = checked(Generation + 1), next_customer_id = next, receipts = past,
                 active = settle ? Array.Empty<Visit>() : new[] { visit }
             };

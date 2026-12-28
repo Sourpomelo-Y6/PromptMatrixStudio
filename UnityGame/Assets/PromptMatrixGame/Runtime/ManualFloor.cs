@@ -197,6 +197,8 @@ namespace PromptMatrixGame.Rules
         }
 
         internal bool UsesPersonality { get; set; }
+        internal PersonalityRoster Profiles { get; set; }
+        internal bool BusinessJournal { get; set; }
 
         private NormalPlaySessionV3 StartSession(FloorVisit v, string employee, string initial)
         {
@@ -209,14 +211,16 @@ namespace PromptMatrixGame.Rules
                 play.SetAffinity(affinity.Stars, affinity.Points);
             }
             if (!UsesPersonality) play.SetPersonality(default);
-            else if (play.Personality.Active)
+            else
             {
+                var profile = Profiles.For(employee);
+                if (!profile.Active) return play.SetPersonality(default);
                 var past = CustomerSeating as IVisitHistory;
                 int prior = past?.PreviousVisits(v.Guest) ?? 0;
                 if (prior < 3)
                     prior += visits.Count(x => x.Number < v.Number && x.Guest == v.Guest);
                 string requested = Preferred?.Invoke(v.Guest);
-                play.SetPersonality(new ServicePersonality(play.Personality.Style, play.Personality.Skill,
+                play.SetPersonality(new ServicePersonality(profile.Style, profile.Skill,
                     prior < 3, past?.IsRegular(v.Guest) == true, requested != null && requested != employee));
             }
             return play;
