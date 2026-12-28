@@ -8,6 +8,7 @@
 - [実装着手計画](IMPLEMENTATION_PLAN.md) — 最初に作るサンプル、特徴設定、一日分のゲーム試作、生成機能の実装順と完了条件。
 - [第17-G　広告別・イベント別・期間別の集客分析](STAGE_17G_ANALYSIS.md)
 - [第17-H　集客設定・来店予報・営業結果・経営分析のUnity画面](STAGE_17H_UNITY.md)
+- [第18-A　経営目標の基本計画](STAGE_18A_PLAN.md)
 - [第17-I　集客の長期回帰検証](STAGE_17I_REGRESSION.md)
 - [第17-F　集客の形式10保存・再開と旧形式互換](STAGE_17F_SAVE.md)
 - [第17-E　集客と営業・勤務・予報・収支の統合](STAGE_17E_FLOOR.md)
