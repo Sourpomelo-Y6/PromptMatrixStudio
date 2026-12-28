@@ -10,7 +10,7 @@ namespace PromptMatrixGame
 {
     public sealed partial class GameScreen
     {
-        private enum FloorPage { Setup, Shop, Assign, Detail, Switch, End, Ledger, Businesses, Prepare, Buy, Summary, History, Receipts, Retry, Progress, Analysis, Recruit, Personnel, StaffResult, OnDuty, Store, GrowthResult, Affinity, Campaign, CampaignResult }
+        private enum FloorPage { Setup, Shop, Assign, Detail, Switch, End, Ledger, Businesses, Prepare, Buy, Summary, History, Receipts, Retry, Progress, Analysis, Recruit, Personnel, StaffResult, OnDuty, Store, GrowthResult, Affinity, Campaign, CampaignResult, Goals }
         private ManualFloor multi;
         private FloorPage page;
         private RectTransform multiRoot;
@@ -175,7 +175,7 @@ namespace PromptMatrixGame
             string heading = page switch
             {
                 FloorPage.Recruit => "初期メンバー", FloorPage.Personnel => "人員管理",
-                FloorPage.Campaign => "集客設定", FloorPage.CampaignResult => "集客結果",
+                FloorPage.Goals => "経営目標", FloorPage.Campaign => "集客設定", FloorPage.CampaignResult => "集客結果",
                 FloorPage.Affinity => "相性・指名",
                 FloorPage.GrowthResult => "本日の育成", FloorPage.Store => "店舗管理", FloorPage.StaffResult => "勤務結果", FloorPage.OnDuty => "勤務状況",
                 FloorPage.Businesses => "継続経営", FloorPage.Prepare => "開店準備", FloorPage.Buy => "購入確認",
@@ -200,7 +200,14 @@ namespace PromptMatrixGame
             else Note(multiRoot, context, .24f, .01f, .18f, .064f, 26, true, Brass);
             if (business != null && (int)page >= (int)FloorPage.Prepare)
             {
-                if (analyze || page == FloorPage.Analysis)
+                if (customerLink && business.UsesGoals)
+                {
+                    Key(multiRoot,"Goals","経営目標",.741f,.009f,.123f,.068f,()=>OpenGoals(0));
+                    Note(multiRoot,$"{business.Balance:N0} 円",.867f,.009f,.13f,.068f,25,true,Paper);
+                }
+                else if (page == FloorPage.Goals)
+                    Note(multiRoot,$"称号　{GoalTitle()}　　　資金 {business.Balance:N0} 円",.43f,.01f,.56f,.064f,25,true,Paper);
+                else if (analyze || page == FloorPage.Analysis)
                     Note(multiRoot, $"{(page == FloorPage.Prepare ? "期首" : "期末")}資金 {(browsing ? business.History[chosenDay].Closing : business.Balance):N0} 円",
                         .738f, .01f, .25f, .064f, 25, true, Paper);
                 else Note(multiRoot, $"経営 {business.Id.ToString("N").Substring(0, 8)}　　{(browsing || page == FloorPage.CampaignResult || page == FloorPage.Summary || (page == FloorPage.Affinity && affinitySource == FloorPage.Summary) || page == FloorPage.GrowthResult || page == FloorPage.StaffResult || (page == FloorPage.Progress && progressSource == FloorPage.Summary) ? "期末" : "期首")}資金 {(browsing ? business.History[chosenDay].Closing : business.Balance):N0} 円", showProgress ? .59f : .515f, .01f, showProgress ? .4f : .47f, .064f, 25, true, Paper);

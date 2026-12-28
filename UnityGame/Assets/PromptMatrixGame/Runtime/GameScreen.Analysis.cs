@@ -169,17 +169,22 @@ namespace PromptMatrixGame
                 Key(panel,"Window"+n,$"直近{n}日",.022f+i*.132f,.024f,.123f,.094f,
                     ()=>{analysisWindow=n;campaignPrevious=false;analysisOffset=0;customerPrevious=previousPolicies=trainingPrevious=false;},true,analysisWindow==n);
             }
-            Key(panel,"Filter",analysisFilter.HasValue?KindNames[(int)analysisFilter.Value]+" ▸":"全日 ▸",.29f,.024f,.169f,.094f,
+            if(analysisTab==11 && business.UsesGoals)
+                Note(panel,"全営業日",.29f,.024f,.169f,.094f,23,true,Pine);
+            else Key(panel,"Filter",analysisFilter.HasValue?KindNames[(int)analysisFilter.Value]+" ▸":"全日 ▸",.29f,.024f,.169f,.094f,
                 ()=>{analysisOffset=0;analysisFilter=!analysisFilter.HasValue?ArrivalKind.Normal:
                     analysisFilter==ArrivalKind.Busy?(ArrivalKind?)null:(ArrivalKind)((int)analysisFilter.Value+1);});
             string previous=prev==null ? "前期間 —" : $"前期 {prev.FirstDay}～{prev.LastDay}日中{prev.Days.Count}日";
-            Note(panel,$"第{p.FirstDay}～{p.LastDay}日中{p.Days.Count}日　{previous}",.465f,.022f,.522f,.097f,23,true,Pine);
+            if(analysisTab==11 && business.UsesGoals)
+                Note(panel,$"第{p.FirstDay}～{p.LastDay}日　／　終了日で集計",.465f,.022f,.522f,.097f,23,true,Pine);
+            else Note(panel,$"第{p.FirstDay}～{p.LastDay}日中{p.Days.Count}日　{previous}",.465f,.022f,.522f,.097f,23,true,Pine);
             string[] tabs=business.UsesPolicies ? new[]{"店舗","担当","客","日別伝票","人件費","勤務","設備投資","接客方針"} :
                 business.UsesEquipment ? new[]{"店舗","担当","客","日別伝票","人件費","勤務","設備投資"} :
                 business.UsesStaffing ? new[]{"店舗","担当","客","日別伝票","人件費","勤務"} : new[]{"店舗","担当","客","日別伝票"};
             if(business.UsesTraining) tabs=tabs.Append("育成").ToArray();
             if(business.UsesCustomers) tabs=tabs.Append("相性").ToArray();
             if(business.UsesCampaigns) tabs=tabs.Append("集客").ToArray();
+            if(business.UsesGoals) tabs=tabs.Append("目標").ToArray();
             for(int i=0;i<tabs.Length;i++)
             {
                 int t=i;
@@ -189,7 +194,8 @@ namespace PromptMatrixGame
             string Amount(double? value)=>value?.ToString("N0")??"—";
             void Row(int i,params string[] cells)=>ReportRow(panel,.26f+i*.115f,.109f,i==0,i,cells);
             int count=0;
-            if(analysisTab==10 && business.UsesCampaigns) DrawCampaignReport(panel,report);
+            if(analysisTab==11 && business.UsesGoals) GoalReport(panel,report);
+            else if(analysisTab==10 && business.UsesCampaigns) DrawCampaignReport(panel,report);
             else if(analysisTab==9 && business.UsesCustomers) count=DrawCustomerReport(panel,report);
             else if(analysisTab==8 && business.UsesTraining) count=DrawTrainingReport(panel,report);
             else if(analysisTab==7 && business.UsesPolicies) DrawPolicyReport(panel,report);

@@ -55,6 +55,91 @@ namespace PromptMatrixGame
             verifyTrainingOnly=stage.StartsWith("h15-",StringComparison.Ordinal) || stage.StartsWith("f15-",StringComparison.Ordinal);
             verifyCampaignsOnly=stage.StartsWith("f17-",StringComparison.Ordinal) || stage.StartsWith("h17-",StringComparison.Ordinal);
             verifyCustomersOnly=stage=="h17-legacy" || stage.StartsWith("f16-",StringComparison.Ordinal) || stage.StartsWith("h16-",StringComparison.Ordinal);
+            if(stage.StartsWith("h18-",StringComparison.Ordinal))
+            {
+                void Done18()=>File.WriteAllText(Path.Combine(root,stage+".txt"),
+                    $"{Screen.width}x{Screen.height} checks={checks} format={business?.RuleVersion} day={day} finished={business?.Goals?.Finished.Count} badges={business?.Goals?.Unlocked.Count}");
+                Click("Business");
+                if(stage=="h18-legacy")
+                {
+                    verifyCampaignsOnly=true;
+                    Click("NewBusiness"); Click("CreateTeam");
+                    Check(business.RuleVersion==10 && Find("Goals")==null,"legacy");
+                    Shot("19-legacy"); Click("ModeAutomatic"); Click("Open"); Click("ConfirmOpen"); Click("Run");
+                    for(int i=0;i<60 && multi.Running;i++) multi.Pump();
+                    page=FloorPage.Ledger; DrawMulti();
+                    Check(page==FloorPage.Summary && Find("GoalResult")==null,"legacy result");
+                    Click("Analyze"); Check(Find("Tab11")==null,"legacy analysis");
+                    Done18(); return;
+                }
+                if(stage=="h18-start")
+                {
+                    Click("NewBusiness"); Click("CreateTeam");
+                    Check(business.RuleVersion==11,"new goals");
+                    Shot("01-prepare"); Click("Goals"); Shot("02-empty"); Click("Pick7");
+                    Check(!Find("Choose8").interactable && !Find("Choose6").interactable,"gated");
+                    Shot("03-menu"); Click("Choose2"); Click("Drop7"); Shot("04-drop"); Click("KeepGoal");
+                    Check(business.Goals.Active(7).Kind==GoalKind.Profit,"keep");
+                    Click("Drop7"); Click("ConfirmDrop"); Click("Pick7"); Click("Choose4");
+                    Click("Pick30"); Click("Choose0"); Shot("05-pair");
+                    Click("GoalTab1"); Shot("06-initial"); Click("Back");
+                    Click("ModeAutomatic"); Click("Open"); Shot("07-confirm"); Click("ConfirmOpen"); Click("Run");
+                    for(int i=0;i<60 && multi.Running;i++) multi.Pump();
+                    page=FloorPage.Ledger; DrawMulti();
+                    Check(page==FloorPage.Summary && business.Goals.Unlocked.ContainsKey(Badge.Open),"award");
+                    Shot("08-summary"); Click("GoalResult"); Shot("09-result"); Click("SeeAwards");
+                    Check(!Find("Award0").interactable,"posted locked"); Click("Back"); Click("NextDay");
+                    Click("GoalTitle"); Click("Award0"); Click("RemoveTitle"); Click("Award0");
+                    Check(business.Goals.Title==Badge.Open,"title"); Shot("10-title"); Click("Back");
+                    Done18(); Click("Exit"); return;
+                }
+                Click("Resume0");
+                Check(day==2 && business.Goals.Title==Badge.Open && business.Goals.Active(30).Progress.Days==1 &&
+                    business.Goals.Finished.Single().Status==GoalStatus.Abandoned,"restart");
+                Click("ModeAutomatic"); Shot("11-resume");
+                continuation=PlayGoals();
+                System.Collections.IEnumerator PlayGoals()
+                {
+                    bool early=false;
+                    for(int n=2;n<=60;n++)
+                    {
+                        Check(day==n,"calendar");
+                        if(business.Goals.Active(7)==null)
+                        {
+                            Click("Goals"); Click("Pick7"); Click(n%2==0?"Choose7":"Choose3"); Click("Back");
+                        }
+                        if(n==31)
+                        {
+                            Click("Goals"); Click("Pick30"); Click("Choose2"); Click("Back");
+                        }
+                        Click("Open"); Click("ConfirmOpen"); Click("Run");
+                        for(int i=0;i<60 && multi.Running;i++) multi.Pump();
+                        Check(multi.Finished,"automatic");
+                        page=FloorPage.Ledger; DrawMulti();
+                        Check(page==FloorPage.Summary && business.Goals.Day==n,"posted");
+                        if(!early && business.Goals.LastResults.Any(a=>a.Kind==GoalKind.Team && a.Status==GoalStatus.Achieved))
+                        {
+                            early=true;
+                            Click("GoalResult"); Shot("12-achieved"); Click("Review7"); Shot("13-breakdown");
+                            Click("Back"); Click("Back");
+                        }
+                        if(n<60) Click("NextDay");
+                        yield return null;
+                    }
+                    Check(early && business.Goals.Previous!=null,"early goal and prior");
+                    Click("Analyze"); Click("Tab11"); Click("Window30"); Shot("14-analysis");
+                    Check(Find("Filter")==null,"all days"); Click("ReportReputation"); Shot("15-reputation");
+                    Click("GoalTab3"); Click("GoalWindow0"); Shot("16-history");
+                    if(Find("GoalNext")!=null){ Click("GoalNext"); Click("GoalPrev"); }
+                    Click("GoalRecords"); Shot("17-best"); Click("GoalRow0"); Click("Back"); Click("Back");
+                    Check(page==FloorPage.Analysis && analysisTab==11,"return to analysis");
+                    Click("Window7"); Click("ReportHistory"); Check(goalWindow==7,"window");
+                    Click("Back"); Click("Back"); Click("NextDay"); Click("Goals"); Click("GoalTab2"); Shot("18-awards");
+                    Check(business.Goals.Unlocked.Count>=3 && Find("Award0").interactable,"awards");
+                    Done18();
+                }
+                return;
+            }
             if(stage=="h17-legacy" || stage=="h17-seasons")
             {
                 Click("Business"); Click("NewBusiness"); Click("CreateTeam");

@@ -105,6 +105,7 @@ namespace PromptMatrixGame
             }
             switch (page)
             {
+                case FloorPage.Goals: DrawGoals(); break;
                 case FloorPage.Campaign: DrawCampaign(); break;
                 case FloorPage.CampaignResult: DailyCampaign(); break;
                 case FloorPage.Store: DrawStore(); break;
@@ -260,7 +261,8 @@ namespace PromptMatrixGame
                 string score=done.Average(v=>v.Satisfaction)?.ToString("0.0") ?? "—";
                 var strip=Area(multiRoot,"PolicyResult",.025f,.819f,.95f,.059f);
                 Fill(strip,Pine);
-                Note(strip,$"本日の接客　{ServiceLabel(d.Policy)}　　完了 {done.Length}／{d.Visits.Count} 件　　客単価 {average}　　平均満足度 {score}",
+                if(business.UsesGoals) GoalSettlementLink(strip,d,average,score);
+                else Note(strip,$"本日の接客　{ServiceLabel(d.Policy)}　　完了 {done.Length}／{d.Visits.Count} 件　　客単価 {average}　　平均満足度 {score}",
                     .005f,0,.76f,1,22,true,Paper);
                 Key(strip,"ComparePolicies","方針別に比較",.77f,.03f,.22f,.94f,()=>{BeginAnalysis();analysisTab=7;});
             }

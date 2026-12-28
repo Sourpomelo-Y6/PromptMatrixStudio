@@ -176,6 +176,7 @@ namespace PromptMatrixGame
                     Fill(items,Pine);
                     Note(items,"購入予定　"+ItemList(purchases),0,0,1,1,22,true,Paper);
                 }
+                if(business.UsesGoals) GoalOpeningPreview(q.Has(Equipment.FifthSeat)?5:seats);
                 Footer(0,"Back","編成に戻る",()=>page=FloorPage.Prepare);
                 Footer(3,"ConfirmOpen","確定して開店",()=>StartBusiness(expandWaiting),missing==0||allowDebt,true);
                 return;
@@ -250,7 +251,8 @@ namespace PromptMatrixGame
                     $"前日売上 {last.Sales:N0} 円　　満員退店 {last.Count(VisitStatus.Full)} 人　　待ち切れ {last.Count(VisitStatus.Timeout)} 人　　勤務ボタンで変更";
                 var strip=Area(multiRoot,"Tip",.025f,.823f,.95f,.055f);
                 Fill(strip,Pine);
-                Note(strip,hint,0,0,1,1,21,true,Paper);
+                if(business.UsesGoals) GoalMorningLink(strip,hint);
+                else Note(strip,hint,0,0,1,1,21,true,Paper);
             }
             Footer(0,"Exit","保存して中断",()=>{
                 business.SaveDraft(business.Generation,seats,pendingShifts,purchases,allowDebt);
