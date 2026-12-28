@@ -55,6 +55,39 @@ namespace PromptMatrixGame
             verifyTrainingOnly=stage.StartsWith("h15-",StringComparison.Ordinal) || stage.StartsWith("f15-",StringComparison.Ordinal);
             verifyCampaignsOnly=stage.StartsWith("f17-",StringComparison.Ordinal) || stage.StartsWith("h17-",StringComparison.Ordinal);
             verifyCustomersOnly=stage=="h17-legacy" || stage.StartsWith("f16-",StringComparison.Ordinal) || stage.StartsWith("h16-",StringComparison.Ordinal);
+            if(stage=="h19-solo" || stage=="h19-legacy")
+            {
+                if(stage=="h19-solo")
+                {
+                    var begin=transformCanvas.GetComponentsInChildren<Button>().Single(b=>
+                        b.GetComponentInChildren<Text>()?.text=="単独交流を開始");
+                    begin.OnPointerClick(new PointerEventData(EventSystem.current){button=PointerEventData.InputButton.Left});
+                    Click("DemoAction:match_partner");
+                    bool Message(Transform panel)=>panel.GetComponentsInChildren<Text>().Any(t=>t.text.Contains("単独交流では無効"));
+                    Check(session.TurnCount==1 && Message(exchangeView),"solo skill");
+                    Canvas.ForceUpdateCanvases();
+                    Capture(Path.Combine(root,"solo.png"),Screen.width,Screen.height);
+                    Click("History");
+                    Check(Message(historyView),"solo history");
+                    Canvas.ForceUpdateCanvases();
+                    Capture(Path.Combine(root,"history.png"),Screen.width,Screen.height);
+                }
+                else
+                {
+                    Click("Business"); Click("NewBusiness"); Click("CreateTeam");
+                    Check(business.RuleVersion==11,"legacy rule");
+                    Click("Trainstaff"); Check(Find("SkillInfo")==null,"legacy profile"); Shot("legacy-profile");
+                    Click("Back"); Click("ModeAutomatic"); Click("Open"); Click("ConfirmOpen"); Click("Run");
+                    for(int i=0;i<80 && multi.Running;i++) multi.Pump();
+                    page=FloorPage.Ledger; DrawMulti();
+                    Click("Analyze"); Check(Find("Tab12")==null,"legacy analysis");
+                    Click("Tab11"); Shot("legacy-goals");
+                    Click("Back"); Click("NextDay"); Click("Exit"); Click("Business"); Click("Resume0");
+                    Check(day==2 && business.RuleVersion==11,"legacy resume");
+                }
+                File.WriteAllText(Path.Combine(root,stage+".txt"),$"{Screen.width}x{Screen.height} checks={checks}");
+                return;
+            }
             if(stage=="h19-start" || stage=="h19-resume")
             {
                 Click("Business");

@@ -62,7 +62,7 @@ namespace PromptMatrixGame.Rules
         internal static void VerifyStaffingYear(string root,Func<string,string> resolve,bool restart,
             Action<BusinessSave,int> render=null,bool equipment=false,bool policies=false,bool training=false,bool endurance=false,bool customers=false,bool marketing=false,
             Action<BusinessSave,int> editGoals=null, Func<BusinessSave,string> goalSnapshot=null,
-            Action<BusinessAnalysis> inspectGoals=null)
+            Action<BusinessAnalysis> inspectGoals=null, PersonalityRoster roster=null)
         {
             bool goals=editGoals!=null;
             Require(!goals || (marketing && goalSnapshot!=null && inspectGoals!=null));
@@ -78,7 +78,8 @@ namespace PromptMatrixGame.Rules
                 seed,seats,capacity:cap,interactions:types,affinity:Match);
             BusinessSave Load(bool create=false)=>new BusinessSave(root,resolve,new string('a',64),id,Factory,
                 create,guests,create?(uint?)42:null,create?staff.Take(4):null,create && equipment,create && policies,create && training,
-                customerFactory:customers ? (Func<ICustomerDay>)Profiles : null,newCampaigns:create && marketing,newGoals:create && goals);
+                customerFactory:customers ? (Func<ICustomerDay>)Profiles : null,newCampaigns:create && marketing,newGoals:create && goals,
+                newPersonality:create && roster!=null,personalityRoster:roster);
             ICustomerDay Profiles()=>new CustomerDay(
                 staff.ToDictionary(s=>s,s=>new[]{s,"kind"}),
                 guests.ToDictionary(g=>g,g=>new[]{staff[Array.IndexOf(guests,g)],"kind"}));
@@ -95,6 +96,22 @@ namespace PromptMatrixGame.Rules
             growth?.WriteLine("Day,Employee,Talent,Policy,Service,ServiceXP,Speed,SpeedXP,Stamina,StaminaXP,Credit,Fatigue,Shift,Assigned,Completed");
             using var ads=marketing ? new StreamWriter(resolve(Path.Combine(root,"campaign.csv"))){AutoFlush=true} : null;
             ads?.WriteLine("Day,Ad,Spread,Season,Event,Fallback,Trimmed,AdCost,EventCost,Natural,Advertising,Events,Routes");
+            using var personalityLog=roster==null?null:new StreamWriter(resolve(Path.Combine(root,"personality.csv")));
+            personalityLog?.WriteLine("Day,Employee,Skill,Work,Done,Eligible,Activated,Applied,Requests,Met,Backup,Score,Normal,Favorable,Eager,Confused,Refuse,Down");
+            string PersonalityRow(BusinessSave game)
+            {
+                var d=game.History.Last();
+                var done=d.Visits.Where(v=>v.Status==VisitStatus.Completed).ToArray();
+                return string.Join("\n",staff.Where(d.HiredOn.ContainsKey).Select(key=>
+                {
+                    var served=done.Where(v=>v.Employee==key).ToArray();
+                    return string.Join(",",new object[]{d.Day,key,roster.For(key).Skill,d.Schedule.Shifts[key].Kind==ShiftKind.Off?0:1,
+                        served.Length,served.Count(v=>v.Personality.Eligible),served.Count(v=>v.Personality.Activated),
+                        served.Count(v=>v.Personality.Applied),done.Count(v=>v.PreferredEmployee==key),
+                        served.Count(v=>v.PreferredEmployee==key),served.Count(v=>v.PreferredEmployee!=null && v.PreferredEmployee!=key),
+                        served.Sum(v=>v.Satisfaction.Value),string.Join(",",Enumerable.Range(0,6).Select(i=>served.Sum(v=>v.Personality.Reactions[i])))});
+                }));
+            }
             using var goalLog=goals ? new StreamWriter(resolve(Path.Combine(root,"goals.csv"))){AutoFlush=true} : null;
             goalLog?.WriteLine("Day,Seats,Score,Wait,Regular,Requests,Met,Staff,Grown,Favorite,Quality,Comfort,Support,Popularity,Title,Badges,Short,Medium,Results,Finished,Best,NewAwards");
             int commits=0;
@@ -181,7 +198,7 @@ namespace PromptMatrixGame.Rules
                 if(endurance)
                 {
                     var d=b.History.Last();
-                    Require(b.RuleVersion==(goals?11:marketing?10:customers?9:8) && d.NextTraining[trainee].Policy==focus);
+                    Require(b.RuleVersion==(roster!=null?12:goals?11:marketing?10:customers?9:8) && d.NextTraining[trainee].Policy==focus);
                     foreach(var key in staff.Where(d.HiredOn.ContainsKey))
                     {
                         var g=d.NextTraining[key];
@@ -218,6 +235,8 @@ namespace PromptMatrixGame.Rules
                 var row=b.StaffingRecord();
                 var goalRow=goalSnapshot?.Invoke(b);
                 goalLog?.WriteLine(goalRow);
+                var personalityRow=roster==null?null:PersonalityRow(b);
+                personalityLog?.WriteLine(personalityRow);
                 Require(b.CurrentPlan.Kind==forecast && b.Balance==2500+b.book.TotalNet);
                 void Record(string name,List<double> samples)
                 {
@@ -250,6 +269,7 @@ namespace PromptMatrixGame.Rules
                         }
                         if(marketing) Require(CampaignRow(copy)==campaignRow);
                         if(goals) Require(goalSnapshot(copy)==goalRow);
+                        if(roster!=null) Require(PersonalityRow(copy)==personalityRow);
                         if(restart) b=copy;
                     }
                     Record("Reload",reload);

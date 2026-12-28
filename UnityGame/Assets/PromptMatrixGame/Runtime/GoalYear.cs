@@ -82,9 +82,18 @@ namespace PromptMatrixGame.Rules
             }
         }
 
+        internal static void Run19(string root,Func<string,string> resolve,bool restart,bool neutral,Action<BusinessSave,int> render=null)
+        {
+            var skills=new[]{"start","focus","welcome","comfort","backup"};
+            var roster=new PersonalityRoster(skills.Select((skill,i)=>
+                (i==0?"staff":"staff"+(i+1),"standard",neutral || i==4?"standard":i%2==0?"early":"late",neutral?"none":skill)));
+            BusinessSave.VerifyStaffingYear(root,resolve,restart,render,true,true,true,true,true,true,Edit,Snapshot,Analyze,roster);
+        }
+
         internal static void Run(string root,Func<string,string> resolve,bool restart,Action<BusinessSave,int> render=null) =>
             BusinessSave.VerifyStaffingYear(root,resolve,restart,render,true,true,true,true,true,true,Edit,Snapshot,Analyze);
 #if STAGE18I
+        public static void Check19(string root,bool neutral)=>Run19(root,PromptMatrixStudio.Common.StudioStorage.ResolveDataFile,!neutral,neutral);
         public static void Daily(string root)=>Run(root,PromptMatrixStudio.Common.StudioStorage.ResolveDataFile,true);
 #endif
     }

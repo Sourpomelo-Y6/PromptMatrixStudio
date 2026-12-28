@@ -19,6 +19,37 @@ public sealed class BusinessPersonality
     CustomerMorning today;
     BusinessPersonality(int l,int p) { level=l; profile=p; }
 
+#if STAGE19I
+    static readonly string[] Skills={"none","start","focus","welcome","comfort","backup"};
+
+    void Configure(DailyLedger book,ManualFloor floor)
+    {
+        floor.Profiles=new PersonalityRoster(Staff.Select((id,i)=>
+        {
+            int p=profile<6?profile:1+(i+(profile==7?2:0))%5;
+            return (id,"standard",p==1?"early":p==2?"late":"standard",Skills[p]);
+        }));
+        floor.UsesPersonality=true;
+    }
+
+    void Count(DailyLedger book,ManualFloor floor)
+    {
+        foreach(var visit in floor.Visits.Where(v=>v.Status==VisitStatus.Completed))
+        {
+            stars[floor.CustomerSeating.Affinity(visit.Employee,visit.Guest).Stars]++;
+            foreach(var entry in visit.History.Where(e=>e.Action!=null))
+            {
+                var t=entry.Action;
+                int i=t.ActionId==NormalPlayRulesV2.Direct?0:t.ActionId==NormalPlayRulesV2.Match?1:t.ActionId==NormalPlayRulesV2.Intense?2:3;
+                actions[i]++;
+                var effect=entry.Personality;
+                if(effect==null) continue;
+                if(effect.ActivatedSkill!=null) fires[Array.IndexOf(Skills,effect.ActivatedSkill)]++;
+                if(NormalPlayRulesV2.SelectReaction(effect.Original,t.Roll)!=t.ReactionId) changes[i]++;
+            }
+        }
+    }
+#else
     internal static int Assign(string employee,string guest,int affinity,int priorToday)
     {
         var c=current;
@@ -83,6 +114,7 @@ public sealed class BusinessPersonality
         return w;
     }
 
+#endif
     string Trial(int guests,int size,uint seed,string mode,int days)
     {
         current=this;
@@ -133,7 +165,11 @@ public sealed class BusinessPersonality
                 }
             }
         }
-        GoalTrials.Trial(sink,Enumerable.Range(1,guests).Select(i=>"guest"+i).ToArray(),size,seed,mode,days,Observe,Morning);
+        GoalTrials.Trial(sink,Enumerable.Range(1,guests).Select(i=>"guest"+i).ToArray(),size,seed,mode,days,Observe,Morning
+#if STAGE19I
+            ,Configure,Count
+#endif
+        );
         if(history.Day!=days || served.Sum()!=done || requests.Sum()<met) throw new InvalidOperationException();
         var row=new[]{net,visits,done,sat,wait,met,levels}.Concat(requests).Concat(served).Concat(stars)
             .Concat(fires.Skip(1)).Concat(actions).Concat(changes).Concat(goals.Cast<int>());
@@ -144,13 +180,27 @@ public sealed class BusinessPersonality
         var jobs=(from g in new[]{4,32} from s in new[]{2,3,4,5} from seed in new uint[]{1,42,99}
             from m in Modes from l in new[]{20,60,100} from p in Enumerable.Range(0,Profiles.Length)
             where scope=="smoke" ? g==32 && s==5 && seed==42 && m=="base" :
-                scope=="long" ? g==32 && s==5 && seed==42 && l==20 && (m=="base" || m=="regular") :
+                scope=="long" ? g==32 && s==5
+#if !STAGE19I
+                && seed==42
+#endif
+                && l==20 && (m=="base" || m=="regular") :
                 l==20 || (g==32 && (s==2 || s==5) && seed==42)
             select (g,s,seed,m,l,p)).ToArray();
+#if STAGE19I
+        if(scope=="review")
+        {
+            // Match each flagged case against an unmodified team on independent seeds.
+            var flags=File.ReadAllLines(Path.Combine(root,"cases.csv")).Select(s=>s.Split(',')).ToArray();
+            jobs=(from a in flags from seed in Enumerable.Range(100,12)
+                from p in new[]{0,Array.IndexOf(Profiles,a[0])}
+                select (g:int.Parse(a[1]),s:int.Parse(a[2]),seed:(uint)seed,m:a[3],l:20,p)).Distinct().ToArray();
+        }
+#endif
         var lines=new string[jobs.Length];
         Parallel.For(0,jobs.Length,new ParallelOptions{MaxDegreeOfParallelism=8},i=>{
             var j=jobs[i];
-            lines[i]=new BusinessPersonality(j.l,j.p).Trial(j.g,j.s,j.seed,j.m,scope=="long"?1000:scope=="wide"?365:30);
+            lines[i]=new BusinessPersonality(j.l,j.p).Trial(j.g,j.s,j.seed,j.m,scope=="long"?1000:(scope=="wide" || scope=="review")?365:30);
         });
         var header="guests,seats,seed,mode,level,profile,days,net,visits,done,sat,wait,met,levels,r1,r2,r3,r4,r5,s1,s2,s3,s4,s5,star0,star1,star2,star3,fEarly,fLate,fNew,fRegular,fProxy,direct,match,intense,other,cDirect,cMatch,cIntense,cOther";
         foreach(int n in new[]{7,30}) foreach(var k in Enum.GetNames(typeof(GoalKind))) header+=$",{k}{n},{k}{n}Eligible";

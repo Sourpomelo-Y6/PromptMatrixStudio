@@ -76,13 +76,13 @@ namespace PromptMatrixGame
             if (!string.IsNullOrEmpty(saveVerification))
             {
 #if DEVELOPMENT_BUILD || UNITY_EDITOR
-                if (saveVerification=="i18-year" || saveVerification=="i17-year" || saveVerification=="i16-year" || saveVerification=="i15-year" || saveVerification=="h11-year" || saveVerification=="i12-year" || saveVerification=="i13-year" || saveVerification=="i14-year")
+                if (saveVerification=="i19-year" || saveVerification=="i19-neutral" || saveVerification=="i18-year" || saveVerification=="i17-year" || saveVerification=="i16-year" || saveVerification=="i15-year" || saveVerification=="h11-year" || saveVerification=="i12-year" || saveVerification=="i13-year" || saveVerification=="i14-year")
                 {
                     try
                     {
                         var root = PackageReader.Resolve(serviceSaveRoot);
                         var results = Path.GetDirectoryName(root);
-                        if (Path.GetFileName(results) != "TestResults" || !Path.GetFileName(root).StartsWith(saveVerification=="i18-year" ? "18IP-" : saveVerification=="i17-year" ? "17IP-" : saveVerification=="i16-year" ? "16IP-" : saveVerification=="i15-year" ? "15IP-" : saveVerification=="i14-year" ? "14IP-" : saveVerification=="i13-year" ? "13IP-" : saveVerification=="i12-year" ? "12IP-" : "11HP-", StringComparison.Ordinal))
+                        if (Path.GetFileName(results) != "TestResults" || !Path.GetFileName(root).StartsWith(saveVerification=="i19-year" || saveVerification=="i19-neutral" ? "19IP-" : saveVerification=="i18-year" ? "18IP-" : saveVerification=="i17-year" ? "17IP-" : saveVerification=="i16-year" ? "16IP-" : saveVerification=="i15-year" ? "15IP-" : saveVerification=="i14-year" ? "14IP-" : saveVerification=="i13-year" ? "13IP-" : saveVerification=="i12-year" ? "12IP-" : "11HP-", StringComparison.Ordinal))
                             throw new InvalidOperationException("長期検証専用の一時領域を指定してください。");
                         void RenderWindow(Rules.BusinessSave sample, int window)
                         {
@@ -94,7 +94,9 @@ namespace PromptMatrixGame
                             DrawMulti();
                             Canvas.ForceUpdateCanvases();
                         }
-                        if (saveVerification=="i18-year") Rules.GoalYearChecks.Run(root, PackageReader.Resolve, false, RenderWindow);
+                        if (saveVerification=="i19-year" || saveVerification=="i19-neutral")
+                            Rules.GoalYearChecks.Run19(root,PackageReader.Resolve,false,saveVerification=="i19-neutral",RenderWindow);
+                        else if (saveVerification=="i18-year") Rules.GoalYearChecks.Run(root, PackageReader.Resolve, false, RenderWindow);
                         else if (saveVerification=="i17-year") Rules.BusinessSave.VerifyStaffingYear(root, PackageReader.Resolve, false, RenderWindow, true, true, true, true, true, true);
                         else if (saveVerification=="i16-year") Rules.BusinessSave.VerifyStaffingYear(root, PackageReader.Resolve, false, RenderWindow, true, true, true, true, true);
                         else if (saveVerification=="i15-year") Rules.BusinessSave.VerifyStaffingYear(root, PackageReader.Resolve, false, RenderWindow, true, true, true, true);

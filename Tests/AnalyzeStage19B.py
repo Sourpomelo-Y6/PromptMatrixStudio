@@ -16,9 +16,10 @@ def read(path):
         yield from csv.DictReader(stream)
 
 
-stage_c = sys.argv[4:] == ['--stage19c']
+stage_i = sys.argv[4:] == ['--stage19i']
+stage_c = stage_i or sys.argv[4:] == ['--stage19c']
 if sys.argv[4:] and not stage_c:
-    raise ValueError('Expected --stage19c or no flag')
+    raise ValueError('Expected --stage19c, --stage19i or no flag')
 
 
 def load(path, days):
@@ -82,10 +83,32 @@ def report(rows):
 
 wide = load(sys.argv[1],365)
 long = load(sys.argv[2],1000)
-assert len(wide)==2016 and len(long)==16
+assert len(wide)==2016 and len(long)==(48 if stage_i else 16)
 check(wide,sys.argv[3])
 normal = [r for r in wide if r['level']==20]
 report(normal)
+if stage_i:
+    assert {r['seed'] for r in long} == {1,42,99}
+    flagged = []
+    for dataset in (normal,long):
+        base = {key(r):r for r in dataset if r['profile']=='none'}
+        for profile in ('early','late','new','regular','proxy','mix','rotate'):
+            group = [r for r in dataset if r['profile']==profile]
+            def rate(records):
+                return 100*sum(r['met'] for r in records)/sum(r['req'] for r in records)
+            print('met delta',dataset[0]['days'],profile,round(rate(group)-rate(base.values()),3))
+            by_case = {}
+            for r in group:
+                case = (r['guests'],r['seats'],r['mode'])
+                by_case.setdefault(case,{})[r['seed']] = 100*(r['top']-base[key(r)]['top'])
+            assert all(set(d)=={1,42,99} for d in by_case.values())
+            for case,d in by_case.items():
+                if sum(v>3 for v in d.values())>=2:
+                    if dataset is normal:
+                        flagged.append((profile,*case))
+                    print('REVIEW top share',dataset[0]['days'],profile,*case,*(round(d[i],3) for i in (1,42,99)))
+    with (Path(sys.argv[1]).resolve().parent/"cases.csv").open("w",newline="",encoding="utf-8") as stream:
+        csv.writer(stream).writerows(flagged)
 for p,k in zip(('early','late','new','regular','proxy'),('fEarly','fLate','fNew','fRegular','fProxy')):
     group=[r for r in normal if r['profile']==p]
     print(p,*(sum(r[c] for r in group) for c in [k,'done','cDirect','cMatch','cIntense','cOther']))
