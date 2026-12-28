@@ -1,6 +1,6 @@
 # PromptMatrixStudio ゲーム完成までの全体計画図（第1～30段階）
 
-**現在地は[第19-Aの基本計画](STAGE_19A_PLAN.md)完了、次は第19-Bの比較実験。** 第13段階の基準は `a8596dc`。[検証記録](STAGE_13I_REGRESSION.md)には模擬データでの365日再現と未実施の試験を記載している。
+**現在地は[第19-Bの比較実験](STAGE_19B_ANALYSIS.md)完了、次は第19-Cの仕様・画面設計。** 第13段階の基準は `a8596dc`。[検証記録](STAGE_13I_REGRESSION.md)には模擬データでの365日再現と未実施の試験を記載している。
 
 制作ツールで用意した画像と文章をUnityゲームに取り込み、スタッフの育成、店舗経営、顧客との交流を楽しめるゲームを目指す。第24段階で開始からエンディングまで通して遊べるようにし、第30段階でVersion 1.0を完成させる。
 
@@ -50,7 +50,7 @@ flowchart TD
 | Ⅱ | 16 | 顧客との相性 | 好み、相性、指名。[基本計画](STAGE_16A_PLAN.md)、[比較実験](STAGE_16B_ANALYSIS.md)、[バランス設計](STAGE_16C_DESIGN.md)、[基礎実装](STAGE_16D_AFFINITY.md)、[営業統合](STAGE_16E_FLOOR.md)、[形式9の保存・再開](STAGE_16F_SAVE.md)、[顧客分析](STAGE_16G_ANALYSIS.md)、[Unity画面](STAGE_16H_UNITY.md)、[総合回帰](STAGE_16I_REGRESSION.md)完了 |
 | Ⅱ | 17 | 集客 | 広告、季節イベント。[基本計画](STAGE_17A_PLAN.md)、[比較実験](STAGE_17B_ANALYSIS.md)、[バランス設計](STAGE_17C_DESIGN.md)、[基礎実装](STAGE_17D_CAMPAIGN.md)、[営業統合](STAGE_17E_FLOOR.md)、[形式10の保存・再開](STAGE_17F_SAVE.md)、[集客分析](STAGE_17G_ANALYSIS.md)、[Unity画面](STAGE_17H_UNITY.md)、[長期回帰](STAGE_17I_REGRESSION.md)完了 |
 | Ⅱ | 18 | 経営目標 | 店舗評判、目標、実績を通じて経営戦略を評価できる。[基本計画](STAGE_18A_PLAN.md)、[比較実験](STAGE_18B_ANALYSIS.md)、[バランス設計](STAGE_18C_DESIGN.md)、[判定基礎実装](STAGE_18D_GOALS.md)、[営業統合](STAGE_18E_INTEGRATION.md)、[形式11保存・再開](STAGE_18F_SAVE.md)、[経営分析](STAGE_18G_ANALYSIS.md)、[Unity画面](STAGE_18H_UNITY.md)、[総合回帰](STAGE_18I_REGRESSION.md)完了 |
-| Ⅲ | 19 | キャラクターの個性 | 性格、特徴、固有能力、反応傾向。[基本計画](STAGE_19A_PLAN.md)完了 |
+| Ⅲ | 19 | キャラクターの個性 | 性格、特徴、固有能力、反応傾向。[基本計画](STAGE_19A_PLAN.md)と[比較実験](STAGE_19B_ANALYSIS.md)完了 |
 | Ⅲ | 20 | 交流の拡張 | 行動分岐、連続交流、特殊反応 |
 | Ⅲ | 21 | 関係性・個別イベント | 親密度、信頼度、固有イベント、思い出 |
 | Ⅳ | 22 | 店舗カスタマイズ | 内装、家具、装飾、店舗テーマ |

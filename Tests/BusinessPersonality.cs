@@ -1,0 +1,127 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using PromptMatrixGame.Rules;
+
+public sealed class BusinessPersonality
+{
+    [ThreadStatic] static BusinessPersonality current;
+    internal static int Level => current.level;
+    static readonly string[] Staff = {"staff","staff2","staff3","staff4","staff5"};
+    static readonly string[] Modes = {"base","price","quality","fast","regular","train","ads","spread","quiet"};
+    static readonly string[] Profiles = {"none","early","late","new","regular","proxy","mix","rotate"};
+    readonly HashSet<string> seen = new HashSet<string>();
+    readonly int[] requests = new int[5], served = new int[5], stars = new int[4], fires = new int[6];
+    readonly int[] actions = new int[4], changes = new int[4];
+    readonly int level, profile;
+    CustomerMorning today;
+    BusinessPersonality(int l,int p) { level=l; profile=p; }
+
+    internal static int Assign(string employee,string guest,int affinity,bool repeat)
+    {
+        var c=current;
+
+        int p=c.profile;
+        if(p>=6) p=1+(Array.IndexOf(Staff,employee)+(p==7?2:0))%5;
+        string pick=c.today.Preferred(guest);
+        if((p==3 && (repeat || c.seen.Contains(guest))) || (p==4 && !c.today.RegularSince(guest).HasValue)
+            || (p==5 && (pick==null || pick==employee))) p=0;
+        return p + 10*affinity;
+    }
+
+    internal static IReadOnlyList<int> Adjust(IReadOnlyList<int> weights,NormalPlayStateV2 s,string action,int p)
+    {
+        if(s.Turns==0) current.stars[p/10]++;
+        p%=10;
+        int i=Array.IndexOf(new[]{NormalPlayRulesV2.Direct,NormalPlayRulesV2.Match,NormalPlayRulesV2.Intense},action);
+        current.actions[i<0?3:i]++;
+        if(p==0) return weights;
+        int delta=p==1?(s.Turns<5?4:-4):p==2 && s.Turns>=5?4:0;
+        if(s.Turns==(p==2?5:0)) { current.fires[p]++; delta+=8; }
+        if(delta==0 || weights[0]==0 || weights[1]==0) return weights;
+        var w=weights.ToArray();
+        int from=delta>0?0:1, to=1-from;
+        int shift=Math.Min(Math.Abs(delta),Math.Min(w[from]-1,100-w[to]));
+        w[from]-=shift;
+        w[to]+=shift;
+        int roll=(int)(((ulong)unchecked(1664525u*s.Seed+1013904223u)*(uint)w.Sum())>>32);
+        if(NormalPlayRulesV2.SelectReaction(w,roll)!=NormalPlayRulesV2.SelectReaction(weights,roll))
+            current.changes[i<0?3:i]++;
+        return w;
+    }
+
+    string Trial(int guests,int size,uint seed,string mode,int days)
+    {
+        current=this;
+        using var sink=new StreamWriter(Stream.Null);
+        var history=new GoalHistory(guests);
+        var kinds=(GoalKind[])Enum.GetValues(typeof(GoalKind));
+        var eligible=new bool[31,kinds.Length];
+        var durations=new[]{7,30};
+        var goals=new int[2,kinds.Length,2];
+        DailyResult previous=null;
+        int net=0,visits=0,done=0,sat=0,wait=0,met=0,levels=0;
+        void Morning(DailyLedger book)
+        {
+            today=((CustomerDay)book.Customers).Morning;
+            var session=book.Goals??book.EnableGoals();
+            foreach(int n in durations)
+                if(history.Day%n==0)
+                    foreach(var k in kinds) eligible[n,(int)k]=session.CanStart(k,n);
+        }
+        void Observe(DailyResult r,CustomerMorning next)
+        {
+            net=checked(net+(int)r.Net);
+            visits+=r.Visits.Count;
+            levels=r.NextTraining.Values.Sum(t=>t.Service.Level+t.Speed.Level+t.Stamina.Level);
+            foreach(var v in r.Visits)
+            {
+                seen.Add(v.Guest);
+                if(v.Status!=VisitStatus.Completed) continue;
+                done++; sat+=v.Satisfaction.Value; wait+=v.SeatedAt.Value-v.Arrival;
+                served[Array.IndexOf(Staff,v.Employee)]++;
+                if(v.PreferredEmployee==null) continue;
+                requests[Array.IndexOf(Staff,v.PreferredEmployee)]++;
+                if(v.Employee==v.PreferredEmployee) met++;
+            }
+            history.Append(new GoalDay(r,previous,next));
+            previous=r;
+            foreach(int n in durations)
+            {
+                if(history.Day%n!=0) continue;
+                var period=history.Last(n);
+                foreach(var k in kinds)
+                {
+                    if(!eligible[n,(int)k]) continue;
+                    int j=n==7?0:1;
+                    goals[j,(int)k,1]++;
+                    if(period.Judge(k,n)==GoalStatus.Achieved) goals[j,(int)k,0]++;
+                }
+            }
+        }
+        GoalTrials.Trial(sink,Enumerable.Range(1,guests).Select(i=>"guest"+i).ToArray(),size,seed,mode,days,Observe,Morning);
+        if(history.Day!=days || served.Sum()!=done || requests.Sum()<met) throw new InvalidOperationException();
+        var row=new[]{net,visits,done,sat,wait,met,levels}.Concat(requests).Concat(served).Concat(stars)
+            .Concat(fires.Skip(1)).Concat(actions).Concat(changes).Concat(goals.Cast<int>());
+        return $"{guests},{size},{seed},{mode},{level},{Profiles[profile]},{days},"+string.Join(",",row);
+    }
+    public static void Run(string root,string scope)
+    {
+        var jobs=(from g in new[]{4,32} from s in new[]{2,3,4,5} from seed in new uint[]{1,42,99}
+            from m in Modes from l in new[]{20,60,100} from p in Enumerable.Range(0,Profiles.Length)
+            where scope=="smoke" ? g==32 && s==5 && seed==42 && m=="base" :
+                scope=="long" ? g==32 && s==5 && seed==42 && l==20 && (m=="base" || m=="regular") :
+                l==20 || (g==32 && (s==2 || s==5) && seed==42)
+            select (g,s,seed,m,l,p)).ToArray();
+        var lines=new string[jobs.Length];
+        Parallel.For(0,jobs.Length,new ParallelOptions{MaxDegreeOfParallelism=8},i=>{
+            var j=jobs[i];
+            lines[i]=new BusinessPersonality(j.l,j.p).Trial(j.g,j.s,j.seed,j.m,scope=="long"?1000:scope=="wide"?365:30);
+        });
+        var header="guests,seats,seed,mode,level,profile,days,net,visits,done,sat,wait,met,levels,r1,r2,r3,r4,r5,s1,s2,s3,s4,s5,star0,star1,star2,star3,fEarly,fLate,fNew,fRegular,fProxy,direct,match,intense,other,cDirect,cMatch,cIntense,cOther";
+        foreach(int n in new[]{7,30}) foreach(var k in Enum.GetNames(typeof(GoalKind))) header+=$",{k}{n},{k}{n}Eligible";
+        File.WriteAllLines(Path.Combine(root,"business.csv"),new[]{header}.Concat(lines));
+    }
+}
