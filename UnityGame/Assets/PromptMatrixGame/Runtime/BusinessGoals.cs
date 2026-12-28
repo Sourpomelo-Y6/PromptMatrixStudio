@@ -175,31 +175,58 @@ namespace PromptMatrixGame.Rules
             Grown = grown.Count;
         }
 
-        public GoalStatus Judge(GoalKind kind, int duration)
+        // Verdict and analysis share the exact, unrounded target and sample requirements.
+        public GoalRequirement Requirement(GoalKind kind, int duration)
         {
             if (Days > duration || (duration != 7 && duration != 30)) throw new ArgumentOutOfRangeException(nameof(duration));
-            if (kind > GoalKind.Request) throw new ArgumentOutOfRangeException(nameof(kind));
-            if (kind == GoalKind.Team && TeamDays >= (duration == 7 ? 5 : 22)) return GoalStatus.Achieved;
-            if (kind == GoalKind.Growth && Grown >= (duration == 7 ? 2 : 3)) return GoalStatus.Achieved;
-            if (Days < duration) return GoalStatus.Active;
+            if (Days == 0) throw new InvalidOperationException("No settled day in this attempt.");
             var target = new GoalTargets(duration, MaxSeats);
-            if ((kind == GoalKind.Comfort && Visits < 4 * Days) ||
-                ((kind == GoalKind.Regular || kind == GoalKind.Quality) && Completed < 3 * Days) ||
-                (kind == GoalKind.Request && Requests < Days)) return GoalStatus.Insufficient;
-            bool won = kind switch
+            return kind switch
             {
-                GoalKind.Volume => Completed >= target.Volume,
-                GoalKind.Comfort => 100L * Completed >= target.Comfort * (long)Visits,
-                GoalKind.Profit => Net >= target.Profit,
-                GoalKind.Black => BlackDays == Days,
-                GoalKind.Regular => 100L * Regular >= 70L * Completed,
-                GoalKind.Quality => Satisfaction >= 80L * Completed,
-                GoalKind.Request => 100L * Met >= 40L * Requests,
-                _ => false // Team and Growth did not finish early.
+                GoalKind.Volume => new GoalRequirement(Completed, target.Volume),
+                GoalKind.Comfort => new GoalRequirement(100L * Completed, target.Comfort, Visits, 4 * duration),
+                GoalKind.Profit => new GoalRequirement(Net, target.Profit),
+                GoalKind.Black => new GoalRequirement(BlackDays, duration),
+                GoalKind.Team => new GoalRequirement(TeamDays, duration == 7 ? 5 : 22),
+                GoalKind.Growth => new GoalRequirement(Grown, duration == 7 ? 2 : 3),
+                GoalKind.Regular => new GoalRequirement(100L * Regular, 70, Completed, 3 * duration),
+                GoalKind.Quality => new GoalRequirement(Satisfaction, 80, Completed, 3 * duration),
+                GoalKind.Request => new GoalRequirement(100L * Met, 40, Requests, duration),
+                _ => throw new ArgumentOutOfRangeException(nameof(kind))
             };
-            return won ? GoalStatus.Achieved : GoalStatus.Missed;
+        }
+
+        public GoalStatus Judge(GoalKind kind, int duration)
+        {
+            if (duration != 7 && duration != 30) throw new ArgumentOutOfRangeException(nameof(duration));
+            if (kind > GoalKind.Request) throw new ArgumentOutOfRangeException(nameof(kind));
+            if (Days == 0) return GoalStatus.Active;
+            var rule = Requirement(kind, duration);
+            if (Days < duration && !((kind == GoalKind.Team || kind == GoalKind.Growth) && rule.Met))
+                return GoalStatus.Active;
+            if (rule.MissingSamples > 0) return GoalStatus.Insufficient;
+            return rule.Met ? GoalStatus.Achieved : GoalStatus.Missed;
         }
     }
+
+    internal readonly struct GoalRequirement
+    {
+        public readonly long Numerator;
+        public readonly int Target, Denominator, MinimumSamples;
+        public int MissingSamples => Math.Max(0, MinimumSamples - Denominator);
+        public bool Met => MissingSamples == 0 && Numerator >= (long)Target * Denominator;
+        public double? Actual => Denominator == 0 ? (double?)null : (double)Numerator / Denominator;
+        public double? Shortfall => MissingSamples > 0 || Denominator == 0 ? (double?)null : Math.Max(0, Target - Actual.Value);
+
+        internal GoalRequirement(long numerator, int target, int denominator = 1, int minimumSamples = 0)
+        {
+            Numerator = numerator;
+            Target = target;
+            Denominator = denominator;
+            MinimumSamples = minimumSamples;
+        }
+    }
+
 
     // One instance per business. Feed committed days in order, including during replay.
     internal sealed class GoalHistory

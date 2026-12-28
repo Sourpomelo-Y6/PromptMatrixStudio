@@ -6,8 +6,9 @@ using System.Linq;
 namespace PromptMatrixGame.Rules
 {
     // History contains posted days only. Plans can include the next morning or a live day.
-    internal sealed class BusinessAnalysis
+    internal sealed partial class BusinessAnalysis
     {
+        partial void AttachGoals(BusinessSave business);
         public PeriodSummary Current { get; }
         public PeriodSummary Previous { get; }
         public long? PersonnelChange => Current.Personnel - Previous?.Personnel;
@@ -39,6 +40,7 @@ namespace PromptMatrixGame.Rules
             Current = new PeriodSummary(history, plans, Math.Max(0, history.Count - window), history.Count, filter, business);
             if (history.Count >= 2 * window)
                 Previous = new PeriodSummary(history, plans, history.Count - 2 * window, history.Count - window, filter, business);
+            if (business?.UsesGoals == true) AttachGoals(business);
             var items = new[] { Equipment.WaitingArea, Equipment.Comfort, Equipment.FifthSeat, Equipment.RestRoom };
             Investments = new ReadOnlyDictionary<Equipment, InvestmentReview>(items.ToDictionary(
                 item => item, item => new InvestmentReview(this, item, history, plans, initialStaff)));
@@ -252,7 +254,7 @@ namespace PromptMatrixGame.Rules
         }
     }
 
-    internal sealed class PeriodSummary
+    internal sealed partial class PeriodSummary
     {
         public int? FirstDay { get; }
         public int? LastDay { get; }
