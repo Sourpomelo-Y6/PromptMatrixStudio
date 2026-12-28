@@ -5,7 +5,7 @@ using System.Linq;
 namespace PromptMatrixGame.Rules
 {
     internal enum GoalKind : byte { Volume, Comfort, Profit, Black, Team, Growth, Regular, Quality, Request }
-    internal enum GoalStatus : byte { Active, Achieved, Missed, Insufficient }
+    internal enum GoalStatus : byte { Active, Achieved, Missed, Insufficient, Abandoned }
     internal enum Badge : byte { Open, Year, Thousand, Discover, Loyal, Favorite, Mentor, Flyer, Seasons, Steady, Small, Large }
 
     // A settled day's contributions. No references to the live floor or its ledger.

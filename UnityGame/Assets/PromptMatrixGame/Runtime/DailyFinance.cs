@@ -348,7 +348,7 @@ namespace PromptMatrixGame.Rules
         ICustomerDay Next(DailyResult result);
     }
 
-    internal sealed class DailyLedger
+    internal sealed partial class DailyLedger
     {
         public const long BasicCost = 300;
         public const long DefaultHirePrice = 3000;
@@ -515,6 +515,8 @@ namespace PromptMatrixGame.Rules
             posted = null;
         }
 
+        partial void OnSettlement(DailyResult result);
+
         public DailyResult Close(ManualFloor floor, Action<DailyResult> persist = null)
         {
             if (floor == null || floor != current)
@@ -529,6 +531,7 @@ namespace PromptMatrixGame.Rules
             history.Add(result);
             Customers = tomorrow;
             posted = result;
+            OnSettlement(result);
             return result;
         }
     }

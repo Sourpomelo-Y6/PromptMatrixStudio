@@ -11,6 +11,7 @@ namespace PromptMatrixGame.Rules
         private readonly Dictionary<string, string[]> traits;
         private readonly Dictionary<string, CustomerPreferences> preferences;
         public CustomerMorning Morning { get; }
+        public int GuestCount => preferences.Count;
         public int Day => Morning.Day;
         public string Preferred(string guest) => Morning.Preferred(guest);
         public int Completed(string employee) => Morning.Completed(employee);

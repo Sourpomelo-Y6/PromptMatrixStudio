@@ -70,7 +70,8 @@ public static class GoalTrials
     }
 
     internal static void Trial(StreamWriter output,string[] roster,int size,uint seed,string mode,int days,
-        Action<DailyResult,CustomerMorning> observe = null)
+        Action<DailyResult,CustomerMorning> observe = null, Action<DailyLedger> morningAction = null,
+        Action<DailyLedger,ManualFloor> during = null, Action<DailyLedger,ManualFloor> beforeClose = null)
     {
         var book=Book(roster);
         var progress=new OpeningConditions.Progress();
@@ -79,6 +80,7 @@ public static class GoalTrials
         int seats=Math.Min(size,4);
         for(int d=1;d<=days;d++)
         {
+            morningAction?.Invoke(book);
             if(d==block.FirstDay+10) block=block.Next();
             var morning=progress.Next(book.History,book.Customers);
             var natural=block.Plan(morning,roster,book.History);
@@ -112,7 +114,9 @@ public static class GoalTrials
                 mode=="train"?(TrainingPolicy)(1+(Array.IndexOf(Staff,id)+(d-1)/7)%3):TrainingPolicy.Balanced);
             var before=(CustomerDay)book.Customers;
             var floor=offer.Open(schedule,buy,Start,Types,Match,service,training);
+            during?.Invoke(book,floor);
             Finish(floor);
+            beforeClose?.Invoke(book,floor);
             var r=book.Close(floor);
             observe?.Invoke(r, ((CustomerDay)book.Customers).Morning);
             Check(floor.SeatCount==capacity && book.TotalNet+2500==book.Balance,"ledger");
