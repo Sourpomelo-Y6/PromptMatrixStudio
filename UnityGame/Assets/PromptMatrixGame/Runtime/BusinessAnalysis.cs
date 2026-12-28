@@ -306,6 +306,9 @@ namespace PromptMatrixGame.Rules
         public double? DepartureRate => Ratio(Full + Timeout + Closing, Visits.Count);
         internal static double? Ratio(long value, int count) => count == 0 ? (double?)null : (double)value / count;
 
+        private readonly Lazy<PersonalityPeriod> personalities;
+        public PersonalityPeriod Personalities => personalities?.Value;
+
         internal PeriodSummary(IReadOnlyList<DailyResult> history, IReadOnlyList<ArrivalPlan> plans,
             int start, int end, ArrivalKind? filter, BusinessSave business)
         {
@@ -343,6 +346,8 @@ namespace PromptMatrixGame.Rules
             {
                 // Use the last posted roster, never an active hire or an unconfirmed draft.
                 var roster = end == 0 ? Array.Empty<string>() : history[end - 1].HiredOn.Keys.ToArray();
+                if (business.UsesPersonality)
+                    personalities = new Lazy<PersonalityPeriod>(() => new PersonalityPeriod(this, roster, business.Profiles));
                 customers = new Lazy<CustomerPeriod>(() => new CustomerPeriod(business, this, roster, end));
             }
             Sales = days.Sum(d => d.Sales);
@@ -951,6 +956,95 @@ namespace PromptMatrixGame.Rules
             ExtensionSteps = day.Visits.Where(v => v.Employee == id).Sum(v => v.ExtensionSteps);
             Completed = day.Visits.Count(v => v.Employee == id && v.Status == VisitStatus.Completed);
             Recovered = day.RecoveredBeforeOpening;
+        }
+    }
+
+    internal sealed class ReactionSummary
+    {
+        public int Completed { get; }
+        public double? AverageSatisfaction { get; }
+        public IReadOnlyDictionary<string, int> Counts { get; }
+        public int Actions { get; }
+        public double? Rate(string id) => PeriodSummary.Ratio(Counts[id], Actions);
+
+        internal ReactionSummary(IEnumerable<DailyVisit> receipts)
+        {
+            var ids = NormalPlayRulesV2.Reactions;
+            var counts = new int[ids.Count];
+            long satisfaction = 0;
+            foreach (var visit in receipts)
+            {
+                Completed++;
+                satisfaction += visit.Satisfaction.Value;
+                for (int i = 0; i < counts.Length; i++)
+                    counts[i] += visit.Personality.Reactions[i];
+            }
+            AverageSatisfaction = PeriodSummary.Ratio(satisfaction, Completed);
+            Actions = counts.Sum();
+            Counts = new ReadOnlyDictionary<string, int>(
+                Enumerable.Range(0, ids.Count).ToDictionary(i => ids[i], i => counts[i]));
+        }
+    }
+
+    internal sealed class PersonalitySummary
+    {
+        public string Personality { get; }
+        public string Style { get; }
+        public string Skill { get; }
+        public int WorkDays { get; }
+        public int Completed => Total.Completed;
+        public int Eligible { get; }
+        public int Activated { get; }
+        public int Applied { get; }
+        public double? ActivationRate => PeriodSummary.Ratio(Activated, Eligible);
+        public double? ApplicationRate => PeriodSummary.Ratio(Applied, Activated);
+        public int Requests { get; }
+        public int Met { get; }
+        public int Backup { get; }
+        public double? RequestShare { get; }
+        public double? CompletionShare { get; }
+        public ReactionSummary Total { get; }
+        public IReadOnlyList<ReactionSummary> ByStars { get; }
+
+        internal PersonalitySummary(string id, PersonalityRoster profiles, PeriodSummary period,
+            IEnumerable<DailyVisit> served)
+        {
+            Personality = profiles.PersonalityOf(id);
+            var profile = profiles.For(id);
+            Style = profile.Style;
+            Skill = profile.Skill;
+            if (period.Employees.TryGetValue(id, out var employee))
+            {
+                WorkDays = employee.WorkDays;
+                Requests = employee.Requests;
+                Met = employee.Met;
+            }
+            var stars = served.ToLookup(v => v.Personality.Stars);
+            Total = new ReactionSummary(served);
+            ByStars = Array.AsReadOnly(Enumerable.Range(0, 4).Select(i => new ReactionSummary(stars[i])).ToArray());
+            Eligible = served.Count(v => v.Personality.Eligible);
+            Activated = served.Count(v => v.Personality.Activated);
+            Applied = served.Count(v => v.Personality.Applied);
+            Backup = served.Count(v => v.PreferredEmployee != null && v.PreferredEmployee != id);
+            RequestShare = PeriodSummary.Ratio(Requests, period.Requests);
+            CompletionShare = PeriodSummary.Ratio(Completed, period.Completed);
+        }
+    }
+
+    internal sealed class PersonalityPeriod
+    {
+        public IReadOnlyDictionary<string, PersonalitySummary> Employees { get; }
+        public double? TopRequestShare { get; }
+        public double? TopCompletionShare { get; }
+
+        internal PersonalityPeriod(PeriodSummary period, IEnumerable<string> roster, PersonalityRoster profiles)
+        {
+            var served = period.Visits.Select(v => v.Receipt).Where(v => v.Status == VisitStatus.Completed)
+                .ToLookup(v => v.Employee, StringComparer.Ordinal);
+            Employees = new ReadOnlyDictionary<string, PersonalitySummary>(roster.OrderBy(id => id, StringComparer.Ordinal)
+                .ToDictionary(id => id, id => new PersonalitySummary(id, profiles, period, served[id])));
+            TopRequestShare = Employees.Values.Max(row => row.RequestShare);
+            TopCompletionShare = Employees.Values.Max(row => row.CompletionShare);
         }
     }
 

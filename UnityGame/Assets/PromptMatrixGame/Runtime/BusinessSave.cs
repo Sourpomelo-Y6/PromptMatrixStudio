@@ -32,6 +32,7 @@ namespace PromptMatrixGame.Rules
         private const int PersonalityRule = 12;
         private readonly PersonalityRoster profiles;
         private const int ProfileMarker = -1901; // 19-E rosters start with a positive hire price
+        internal PersonalityRoster Profiles => profiles;
         public bool UsesPersonality => RuleVersion == PersonalityRule;
         public bool UsesGoals => RuleVersion == GoalRule || UsesPersonality;
         public bool UsesCampaigns => RuleVersion == CampaignRule || UsesGoals;

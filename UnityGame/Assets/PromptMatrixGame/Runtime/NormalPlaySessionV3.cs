@@ -37,6 +37,8 @@ namespace PromptMatrixGame.Rules
     internal sealed class PersonalityRoster
     {
         private readonly Dictionary<string, ServicePersonality> staff = new Dictionary<string, ServicePersonality>(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> personalities = new Dictionary<string, string>(StringComparer.Ordinal);
+        internal string PersonalityOf(string employee) => personalities[employee];
         private readonly byte[] definition;
         private readonly List<(int End, string Label)> fields = new List<(int, string)>();
         internal const string Mismatch = "個性設定または個性規則版が保存時と異なります。開始時の素材を選択してください。";
@@ -60,6 +62,7 @@ namespace PromptMatrixGame.Rules
                 string error = PersonalityContract.Error(true, p.Personality, p.Style, p.Skill);
                 if (string.IsNullOrWhiteSpace(p.Id) || staff.ContainsKey(p.Id) || error != null)
                     throw new InvalidDataException(p.Id + " " + (error ?? "個性設定のスタッフIDが不正です。"));
+                personalities.Add(p.Id, p.Personality);
                 staff.Add(p.Id, new ServicePersonality(p.Style, p.Skill));
                 Field(p.Id, "スタッフID");
                 Field(p.Personality, p.Id + " の性格");

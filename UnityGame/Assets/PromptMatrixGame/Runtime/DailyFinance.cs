@@ -52,6 +52,41 @@ namespace PromptMatrixGame.Rules
     }
 
     // Copy the ledger values, never the live session or its mutable assets.
+    // Derived during settlement and replay. Never retain the session or its random draws.
+    internal sealed class PersonalityReceipt
+    {
+        public int Stars { get; }
+        public bool Eligible { get; }
+        public bool Activated { get; }
+        public bool Applied { get; }
+        public IReadOnlyList<int> Reactions { get; }
+
+        internal PersonalityReceipt(FloorVisit visit, int stars)
+        {
+            Stars = stars;
+            var p = visit.Session.Personality;
+            Eligible = p.Skill switch
+            {
+                "start" or "focus" => true,
+                "welcome" => p.Welcome,
+                "comfort" => p.Regular,
+                "backup" => p.Backup,
+                _ => false
+            };
+            var ids = NormalPlayRulesV2.Reactions;
+            var counts = new int[ids.Count];
+            foreach (var entry in visit.History)
+            {
+                if (entry.Action == null) continue;
+                for (int i = 0; i < counts.Length; i++)
+                    if (ids[i] == entry.Action.ReactionId) { counts[i]++; break; }
+                if (entry.Personality?.ActivatedSkill != null) Activated = true;
+                if (entry.Personality?.SkillApplied == true) Applied = true;
+            }
+            Reactions = Array.AsReadOnly(counts);
+        }
+    }
+
     internal sealed class DailyVisit
     {
         public Guid Id { get; }
@@ -80,7 +115,10 @@ namespace PromptMatrixGame.Rules
         public IReadOnlyList<(string Id, int Count)> Actions { get; } = Array.Empty<(string, int)>();
         public string MainInteraction { get; }
 
-        internal DailyVisit(FloorVisit visit, WorkSchedule schedule = null, StaffGrowth growth = null)
+        public PersonalityReceipt Personality { get; }
+
+        internal DailyVisit(FloorVisit visit, WorkSchedule schedule = null, StaffGrowth growth = null,
+            int? personalityStars = null)
         {
             Id = visit.Id;
             Source = visit.Source;
@@ -116,6 +154,8 @@ namespace PromptMatrixGame.Rules
                     {
                         // Count switches and service after closing as well as actions.
                         ServiceSteps = visit.History.Count;
+                        if (personalityStars.HasValue)
+                            Personality = new PersonalityReceipt(visit, personalityStars.Value);
                         RawSatisfaction = visit.Score.Total;
                         Satisfaction = schedule == null ? RawSatisfaction.Value :
                             schedule.Shifts[Employee].AdjustSatisfaction(RawSatisfaction.Value);
@@ -288,7 +328,9 @@ namespace PromptMatrixGame.Rules
             {
                 if (visit.Id == Guid.Empty || !ids.Add(visit.Id))
                     throw new InvalidOperationException("来店IDが空または重複しています。");
-                entries.Add(new DailyVisit(visit, floor.Schedule, visit.Employee == null ? null : floor.TrainingOf(visit.Employee)));
+                entries.Add(new DailyVisit(visit, floor.Schedule, visit.Employee == null ? null : floor.TrainingOf(visit.Employee),
+                    floor.UsesPersonality && visit.Status == VisitStatus.Completed
+                        ? floor.CustomerSeating?.Affinity(visit.Employee, visit.Guest).Stars : null));
             }
 
             HiredOn = hiredOn;
