@@ -75,10 +75,10 @@ namespace PromptMatrixGame
         public SingleSeatServiceV2(DemoSession source, string saveRoot = null)
         {
             if (!source.Independent || !source.UsesGauges || !source.IsNormalPlay)
-                throw new ArgumentException("版4・ルール版2または3の通常交流が必要です。", nameof(source));
+                throw new ArgumentException("版4／5・ルール版2または3の通常交流が必要です。", nameof(source));
             this.source = source.NewSelection();
             if (saveRoot != null) store = new ServiceSaveStoreV2(source, saveRoot);
-            Session = store == null ? source.NewSelection() : store.Load(source, history, out nextCustomer);
+            Session = store == null ? source.NewSelection() : store.Load(this.source, history, out nextCustomer);
             foreach (var receipt in history) receipts.Add(receipt.Id, receipt);
             ActiveId = store?.ActiveId;
             if (ActiveId.HasValue) UpdatePhase();

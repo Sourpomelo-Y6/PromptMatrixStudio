@@ -10,6 +10,12 @@ namespace PromptMatrixGame.Rules
     internal enum RecommendationReason : byte { None, OnlyAvailable, Affinity, Skill, EmployeeId, RegularPreference, FewerCompletions }
     internal enum PreferenceFallback : byte { None, Busy, Absent, NoInteraction, ManualChoice, BeforeShift, ShiftEnded, DayOff, NeedsRest }
 
+    internal interface IVisitHistory
+    {
+        int PreviousVisits(string guest);
+        bool IsRegular(string guest);
+    }
+
     internal interface ICustomerSeating
     {
         int Completed(string employee);

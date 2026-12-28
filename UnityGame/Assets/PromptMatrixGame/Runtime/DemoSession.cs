@@ -22,6 +22,8 @@ namespace PromptMatrixGame
         private Texture2D decodedImage;
         private readonly uint normalPlaySeed;
         private bool ledgerOnly;
+        // 19-D could open a schema-5 package before reactions depended on its profile.
+        internal bool LegacyReactions { get; set; }
         public Character[] Employees { get; private set; } = Array.Empty<Character>();
         public Character[] Customers { get; private set; } = Array.Empty<Character>();
         public Interaction[] Interactions { get; private set; } = Array.Empty<Interaction>();
@@ -170,6 +172,7 @@ namespace PromptMatrixGame
                     guest, initial, random, null, null, false), seed, seats, capacity: capacity,
                 interactions: Interactions.Select(i => i.interaction_type_id).ToArray(),
                 affinity: (employee, guest) => staff[employee].feature_ids.Intersect(preferences[guest]).Any());
+            floor.UsesPersonality = data.schema_version == PersonalityContract.Schema;
             if (saveRoot != null)
                 floor.Attach(new FloorStorage(PackageReader.Resolve(saveRoot), ManifestFingerprint), restoreSeats: true);
             if (floor.Generation == 0 && mode != ServiceMode.Manual && !floor.ChangeMode(floor.Revision, mode))
@@ -179,7 +182,7 @@ namespace PromptMatrixGame
 
         internal DemoSession NewSelection(uint? seed = null, bool ledgerReplay = false)
         {
-            var copy = new DemoSession(seed ?? normalPlaySeed) { ledgerOnly = ledgerReplay };
+            var copy = new DemoSession(seed ?? normalPlaySeed) { ledgerOnly = ledgerReplay, LegacyReactions = LegacyReactions };
             copy.Open(package, ManifestPath, ManifestFingerprint);
             copy.Select(Employee, Customer, Interaction);
             return copy;
@@ -323,9 +326,12 @@ namespace PromptMatrixGame
             {
                 Initial = Interaction;
                 if (IsRuleV3)
+                {
                     Rule3 = NormalPlayPackage.StartV3(package, directory, Employee.character_id, Customer.character_id,
                         Interaction.interaction_type_id, normalPlaySeed, image => decodedImage = image,
                         variant => ResultVariant = variant, ledgerOnly);
+                    if (LegacyReactions) Rule3.SetPersonality(default);
+                }
                 else if (IsRuleV2)
                     Rule2 = NormalPlayPackage.StartV2(package, directory, Employee.character_id, Customer.character_id,
                         Interaction.interaction_type_id, normalPlaySeed, image => decodedImage = image, variant => ResultVariant = variant,

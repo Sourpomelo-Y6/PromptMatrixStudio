@@ -9,6 +9,76 @@ namespace PromptMatrixGame.Rules
     public enum SwitchBlock { None, Busy, FirstAction, RecoveryOnly, Consecutive, LastTurn, Unknown, Same, MissingCells, Stamina }
     public enum EntryKindV3 { Action, Switch }
 
+    // Derived from committed actions only. A switch counts as a turn, never as a reaction.
+    public sealed class PersonalityEffect
+    {
+        public IReadOnlyList<int> Original { get; }
+        public IReadOnlyList<int> Weights { get; }
+        public int StyleDelta { get; }
+        public string ActivatedSkill { get; }
+        public int SkillDelta { get; }
+        public int Transfer => Original[0] - Weights[0];
+        public bool SkillApplied => SkillDelta != 0 && Transfer != Allowed(Original, StyleDelta);
+
+        private static int Allowed(IReadOnlyList<int> w, int delta)
+        {
+            if (delta == 0 || w[0] == 0 || w[1] == 0) return 0;
+            int from = delta > 0 ? 0 : 1;
+            int amount = Math.Min(8, Math.Min(Math.Abs(delta), Math.Min(w[from] - 1, 100 - w[1 - from])));
+            return Math.Sign(delta) * amount;
+        }
+
+        internal PersonalityEffect(IReadOnlyList<int> weights, int style, string skill, int bonus)
+        {
+            Original = weights;
+            StyleDelta = style;
+            ActivatedSkill = bonus == 0 ? null : skill;
+            SkillDelta = bonus;
+            int transfer = Allowed(weights, style + bonus);
+            if (transfer == 0) Weights = weights;
+            else
+            {
+                var adjusted = weights.ToArray();
+                adjusted[0] -= transfer;
+                adjusted[1] += transfer;
+                Weights = Array.AsReadOnly(adjusted);
+            }
+        }
+    }
+
+    internal readonly struct ServicePersonality
+    {
+        internal readonly string Style, Skill;
+        internal readonly bool Welcome, Regular, Backup;
+        internal bool Active => Style != null && (Style != "standard" || Skill != "none");
+
+        internal ServicePersonality(string style, string skill, bool welcome = false,
+            bool regular = false, bool backup = false)
+        {
+            Style = style;
+            Skill = skill;
+            Welcome = welcome;
+            Regular = regular;
+            Backup = backup;
+        }
+
+        internal PersonalityEffect Evaluate(IReadOnlyList<int> weights, int turn, List<NormalPlayTurnV2> actions)
+        {
+            int style = Style == "early" ? (turn <= 5 ? 1 : -1) : Style == "late" && turn >= 6 ? 3 : 0;
+            int bonus = Skill switch
+            {
+                "start" when turn == 1 => 3,
+                "focus" when turn == 6 => 5,
+                "welcome" when Welcome && actions.Count == 1 => 8,
+                "backup" when Backup && turn == 1 => 6,
+                "comfort" when Regular && actions.Count > 0 &&
+                    actions.FindIndex(t => t.ReactionId == "confused" || t.ReactionId == "refuse") == actions.Count - 1 => 8,
+                _ => 0
+            };
+            return new PersonalityEffect(weights, style, Skill, bonus);
+        }
+    }
+
     public sealed class PlayEntryV3
     {
         public EntryKindV3 Kind => Action == null ? EntryKindV3.Switch : EntryKindV3.Action;
@@ -18,15 +88,17 @@ namespace PromptMatrixGame.Rules
         public NormalPlayStateV2 After { get; }
         // Only an action has a reaction, rolls and an asset.
         public NormalPlayTurnV2 Action { get; }
+        public PersonalityEffect Personality { get; }
 
         internal PlayEntryV3(string from, string to, NormalPlayStateV2 before, NormalPlayStateV2 after,
-            NormalPlayTurnV2 action)
+            NormalPlayTurnV2 action, PersonalityEffect personality = null)
         {
             From = from;
             To = to;
             Before = before;
             After = after;
             Action = action;
+            Personality = personality;
         }
     }
 
@@ -96,6 +168,15 @@ namespace PromptMatrixGame.Rules
         }
 
         private int? affinityPoints;
+        internal ServicePersonality Personality { get; private set; }
+
+        internal NormalPlaySessionV3 SetPersonality(ServicePersonality value)
+        {
+            if (busy || State.Turns != 0 || Phase != PlayPhaseV3.Ready)
+                throw new InvalidOperationException("開始後は個性を変更できません。");
+            Personality = value;
+            return this;
+        }
         internal void SetAffinity(int stars, int points)
         {
             if (State.Turns != 0 || Phase != PlayPhaseV3.Ready || affinityPoints.HasValue)
@@ -120,6 +201,7 @@ namespace PromptMatrixGame.Rules
             Phase = source.Phase;
             Score = source.Score;
             affinityPoints = source.affinityPoints;
+            Personality = source.Personality;
             State = source.State;
             Cursor = new PlayCursor(source.InteractionId, State.Turns, source.Cursor.Revision);
             entries.AddRange(source.entries);
@@ -202,7 +284,11 @@ namespace PromptMatrixGame.Rules
             try
             {
                 var id = InteractionId;
-                var t = NormalPlayRulesV2.PreviewWithLimit(State, action, true, TurnLimit);
+                var effect = Personality.Active
+                    ? Personality.Evaluate(NormalPlayRulesV2.Weights(State, action), State.Turns + 1, actions)
+                    : null;
+                var t = effect == null ? NormalPlayRulesV2.PreviewWithLimit(State, action, true, TurnLimit)
+                    : NormalPlayRulesV2.DrawTurn(State, action, true, TurnLimit, effect.Weights);
                 var cell = t.SpecialCounts && t.OpenSucceeded && hasCell(id, t.SpecialId, t.ReactionId)
                     ? t.SpecialId : action;
                 int visit = entries.Count(e => e.From == id && e.Action != null &&
@@ -210,7 +296,7 @@ namespace PromptMatrixGame.Rules
                 var asset = load(id, cell, t.ReactionId, visit) ?? throw new InvalidDataException("採用素材がありません。");
                 var turn = new NormalPlayTurnV2(State, t.After, t.Weights, t.Roll, t.ReactionSeed, t.OpenRoll,
                     asset, cell, visit);
-                entries.Add(new PlayEntryV3(id, id, State, turn.After, turn));
+                entries.Add(new PlayEntryV3(id, id, State, turn.After, turn, effect));
                 actions.Add(turn);
                 State = turn.After;
                 Transition(PlayPhaseV3.Unread, id);

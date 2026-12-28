@@ -179,7 +179,7 @@ namespace PromptMatrixGame
         internal ServiceSaveStoreV2(DemoSession source, string root)
         {
             if (!source.UsesGauges || !source.Independent || string.IsNullOrWhiteSpace(root))
-                throw new InvalidDataException("形式3/4には版4・ルール版2/3と保存先が必要です。");
+                throw new InvalidDataException("形式3/4には版4／5・ルール版2/3と保存先が必要です。");
             format4 = source.IsRuleV3;
             if (format4) root = Path.Combine(root, "format4");
             fingerprint = source.ManifestFingerprint;
@@ -205,12 +205,14 @@ namespace PromptMatrixGame
             if (loaded == null) return source.NewSelection();
             var json = new UTF8Encoding(false, true).GetString(loaded);
             var file = Decode(json);
-            Require(file != null && file.format_version == (format4 ? 4 : 3) && file.package_version == 4 &&
+            Require(file != null && file.format_version == (format4 ? 4 : 3) &&
+                (file.package_version == source.SchemaVersion || file.package_version == 4) &&
                 file.rule_version == (format4 ? 3 : 2) && file.manifest_sha256 == fingerprint, "営業セーブ形式または対象が一致しません。");
             Require(file.receipts != null && file.active != null && file.active.Length <= 1 &&
                 file.receipts.Length + file.active.Length > 0 && file.generation > 0, "営業記録が不正です。");
             // JsonUtility silently defaults missing fields. Accept only the complete writer representation.
             Require(Encode(file) == json, "営業の保存内容が欠落または破損しています。");
+            source.LegacyReactions = file.package_version == 4 && source.SchemaVersion == 5;
             var guests = source.Guests;
             next = Array.FindIndex(guests, c => c.character_id == file.next_customer_id);
             var last = file.active.SingleOrDefault() ?? file.receipts.LastOrDefault();
@@ -315,7 +317,7 @@ namespace PromptMatrixGame
             }
             var file = new SaveFile
             {
-                format_version = format4 ? 4 : 3, package_version = 4, rule_version = format4 ? 3 : 2, manifest_sha256 = fingerprint,
+                format_version = format4 ? 4 : 3, package_version = saved?.package_version ?? play.SchemaVersion, rule_version = format4 ? 3 : 2, manifest_sha256 = fingerprint,
                 generation = checked(Generation + 1), next_customer_id = next, receipts = past,
                 active = settle ? Array.Empty<Visit>() : new[] { visit }
             };

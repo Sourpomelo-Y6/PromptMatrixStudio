@@ -5,11 +5,15 @@ using System.Linq;
 namespace PromptMatrixGame.Rules
 {
     // The feature table is frozen at the start of a business and shared between mornings.
-    internal sealed class CustomerDay : ICustomerDay
+    internal sealed class CustomerDay : ICustomerDay, IVisitHistory
     {
         private readonly Dictionary<(string Employee, string Guest), CustomerAffinity> table;
         private readonly Dictionary<string, string[]> traits;
         private readonly Dictionary<string, CustomerPreferences> preferences;
+        // Only the first three visits matter. This snapshot is fixed throughout the day.
+        private readonly Dictionary<string, int> priorVisits;
+        public int PreviousVisits(string guest) => priorVisits.TryGetValue(guest, out int count) ? count : 0;
+        public bool IsRegular(string guest) => Morning.RegularSince(guest).HasValue;
         public CustomerMorning Morning { get; }
         public int GuestCount => preferences.Count;
         public int Day => Morning.Day;
@@ -18,6 +22,7 @@ namespace PromptMatrixGame.Rules
 
         public CustomerDay(IReadOnlyDictionary<string, string[]> staff, IReadOnlyDictionary<string, string[]> guests)
         {
+            priorVisits = new Dictionary<string, int>(StringComparer.Ordinal);
             Morning = new CustomerMorning();
             table = new Dictionary<(string, string), CustomerAffinity>();
             traits = staff.ToDictionary(p => p.Key,
@@ -58,6 +63,9 @@ namespace PromptMatrixGame.Rules
             traits = previous.traits;
             preferences = previous.preferences;
             Morning = previous.Morning.Next(result);
+            priorVisits = new Dictionary<string, int>(previous.priorVisits, StringComparer.Ordinal);
+            foreach (var visit in result.Visits)
+                priorVisits[visit.Guest] = Math.Min(3, PreviousVisits(visit.Guest) + 1);
         }
 
         public CustomerAffinity Details(string employee, string guest) =>

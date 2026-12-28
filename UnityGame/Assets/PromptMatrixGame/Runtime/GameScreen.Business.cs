@@ -38,6 +38,8 @@ namespace PromptMatrixGame
                 standalone.Guests.Select(g => g.character_id), arrivalSeed, create && !verifyLegacyBusiness && !verifyPlanOnly ? founding : null,
                 newEquipment: equipment, newPolicies: equipment && !verifyEquipmentOnly,
                 newTraining: training, newCampaigns: training && !verifyTrainingOnly && !verifyCustomersOnly,
+                newPersonality: training && !verifyTrainingOnly && !verifyCustomersOnly && !verifyCampaignsOnly &&
+                    standalone.SchemaVersion == PersonalityContract.Schema,
                 newGoals: training && !verifyTrainingOnly && !verifyCustomersOnly && !verifyCampaignsOnly,
                 customerFactory: !create || (training && !verifyTrainingOnly) ? new Func<ICustomerDay>(Customers) : null);
             business = saved;

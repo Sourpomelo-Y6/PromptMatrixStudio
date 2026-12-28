@@ -54,7 +54,9 @@ namespace PromptMatrixStudio.Services
             var source = sources[initial];
             return new NormalPlaySessionV3(sources.Keys, initial,
                 source.Employee.FeatureIds.Intersect(source.Customer.PreferredFeatureIds).Any(), seed,
-                (id, a, r) => sources[id].HasCell(a, r), (id, a, r, n) => sources[id].Load(a, r, n));
+                (id, a, r) => sources[id].HasCell(a, r), (id, a, r, n) => sources[id].Load(a, r, n))
+                .SetPersonality(package.SchemaVersion == PersonalityContract.Schema
+                    ? new ServicePersonality(source.Employee.ReactionStyleId, source.Employee.SkillId) : default);
         }
 
         private sealed class SessionSource

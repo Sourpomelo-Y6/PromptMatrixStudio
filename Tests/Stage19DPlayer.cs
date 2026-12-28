@@ -35,8 +35,34 @@ public static class Stage19DPlayer
                     package.characters[1].character_id,package.interaction_types[0].interaction_type_id,42,null,null,false);
                 if(session.TryPlay(session.Cursor,NormalPlayRulesV2.Match)!=ActionBlockV2.None)
                     throw new Exception("Cannot play");
+                var first=session.History[0].Personality;
+                if(i==0 ? first!=null : first==null || first.SkillDelta!=0 || first.StyleDelta!=0)
+                    throw new Exception("Standalone role context");
+                if(i==1)
+                {
+                    staff.reaction_style_id="early";
+                    staff.skill_id="start";
+                    var active=NormalPlayPackage.StartV3(package,Path.GetDirectoryName(paths[i]),staff.character_id,
+                        package.characters[1].character_id,package.interaction_types[0].interaction_type_id,42,null,null,false);
+                    if(active.TryPlay(active.Cursor,NormalPlayRulesV2.Match)!=ActionBlockV2.None ||
+                        active.History[0].Personality.Transfer!=4) throw new Exception("Missing personality");
+                    demo.Employees[0].reaction_style_id="early";
+                    demo.Employees[0].skill_id="start";
+                    string save=Path.Combine(root,"service");
+                    using(var desk=new SingleSeatServiceV2(demo,save))
+                    {
+                        if(!desk.ReceiveCustomer(desk.Revision) ||
+                            !desk.Seat(desk.Revision,demo.Employees[0],demo.Interactions[0]) ||
+                            !desk.Play(desk.Revision,NormalPlayRulesV2.Match) ||
+                            desk.Session.Rule3.History[0].Personality.Transfer!=4)
+                            throw new Exception("Single seat failed: "+desk.SaveError);
+                    }
+                    using var resumed=new SingleSeatServiceV2(demo,save);
+                    if(resumed.Session.Rule3.History[0].Personality.Transfer!=4)
+                        throw new Exception("Single seat resume lost the profile");
+                }
             }
-            File.WriteAllText(Path.Combine(root,"pass.txt"),"PASS v4/v5 first actions and "+(paths.Length-2)+" invalid packages");
+            File.WriteAllText(Path.Combine(root,"pass.txt"),"PASS v4/v5 first actions, personality transfer and "+(paths.Length-2)+" invalid packages");
             Application.Quit(0);
         }
         catch(Exception e) { Debug.LogException(e); Application.Quit(1); }

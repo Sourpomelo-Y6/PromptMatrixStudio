@@ -43,7 +43,9 @@ namespace PromptMatrixGame
             return new NormalPlaySessionV3(sources.Keys, initial,
                 first.Employee.feature_ids.Intersect(first.Customer.preferred_feature_ids).Any(), seed,
                 (id, a, r) => sources[id].HasCell(a, r),
-                (id, a, r, n) => sources[id].Load(a, r, n, ledger));
+                (id, a, r, n) => sources[id].Load(a, r, n, ledger))
+                .SetPersonality(package.schema_version == PersonalityContract.Schema
+                    ? new ServicePersonality(first.Employee.reaction_style_id, first.Employee.skill_id) : default);
         }
 
         private sealed class SessionSource

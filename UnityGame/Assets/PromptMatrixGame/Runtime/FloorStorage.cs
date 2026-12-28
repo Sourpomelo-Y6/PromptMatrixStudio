@@ -55,6 +55,7 @@ namespace PromptMatrixGame.Rules
         {
             for (int i = 0; i < visits.Count; i++) visits[i].Publish(next.visits[i]);
             while (visits.Count < next.visits.Count) visits.Add(next.visits[visits.Count]);
+            UsesPersonality = next.UsesPersonality;
             training = next.training;
             ExtraActions = next.ExtraActions;
             Time = next.Time;
@@ -143,7 +144,7 @@ namespace PromptMatrixGame.Rules
         {
             using var stream = new MemoryStream();
             using var w = new BinaryWriter(stream);
-            w.Write(5);
+            w.Write(UsesPersonality ? 6 : 5);
             w.Write(3);
             w.Write(fingerprint);
             w.Write(seed);
@@ -260,7 +261,10 @@ namespace PromptMatrixGame.Rules
             {
                 var next = Detached();
                 using var r = new BinaryReader(new MemoryStream(bytes));
-                Require(r.ReadInt32() == 5 && r.ReadInt32() == 3 && r.ReadString() == store.Fingerprint);
+                int format = r.ReadInt32();
+                // An older standalone floor may already use a schema-5 manifest from 19-D.
+                if (format == 5 && !(store is ICustomerJournal)) next.UsesPersonality = false;
+                Require(format == (next.UsesPersonality ? 6 : 5) && r.ReadInt32() == 3 && r.ReadString() == store.Fingerprint);
                 next.seed = r.ReadUInt32();
                 next.Generation = r.ReadInt32();
                 int length = r.ReadInt32();

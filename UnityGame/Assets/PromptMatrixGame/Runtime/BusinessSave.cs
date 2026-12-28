@@ -29,7 +29,9 @@ namespace PromptMatrixGame.Rules
         private const int CustomerRule = 9;
         private const int CampaignRule = 10;
         private const int GoalRule = 11;
-        public bool UsesGoals => RuleVersion == GoalRule;
+        private const int PersonalityRule = 12;
+        public bool UsesPersonality => RuleVersion == PersonalityRule;
+        public bool UsesGoals => RuleVersion == GoalRule || UsesPersonality;
         public bool UsesCampaigns => RuleVersion == CampaignRule || UsesGoals;
 
         // Earlier standalone rule fixtures omit the goal module. Fail closed for format 11.
@@ -228,11 +230,12 @@ namespace PromptMatrixGame.Rules
             IEnumerable<string> arrivalRoster = null, uint? newArrivalSeed = null,
             IEnumerable<string> initialEmployees = null, bool newEquipment = false, bool newPolicies = false,
             bool newTraining = false, IReadOnlyDictionary<string, StaffTalent> talents = null,
-            Func<ICustomerDay> customerFactory = null, bool newCampaigns = false, bool newGoals = false)
+            Func<ICustomerDay> customerFactory = null, bool newCampaigns = false, bool newGoals = false, bool newPersonality = false)
         {
             if (id == Guid.Empty) throw new ArgumentException(nameof(id));
             if (create && customerFactory != null && !newTraining) throw new ArgumentException(nameof(customerFactory));
             if (newCampaigns && (!create || customerFactory == null)) throw new ArgumentException(nameof(newCampaigns));
+            if (newPersonality && !newGoals) throw new ArgumentException(nameof(newPersonality));
             if (newGoals && !newCampaigns) throw new ArgumentException(nameof(newGoals));
             this.customerFactory = customerFactory;
             Id = id;
@@ -258,7 +261,7 @@ namespace PromptMatrixGame.Rules
                 arrivalSeed = newArrivalSeed.GetValueOrDefault();
                 if (initialEmployees != null)
                 {
-                    RuleVersion = newGoals ? GoalRule : newCampaigns ? CampaignRule : customerFactory != null ? CustomerRule : newTraining ? TrainingRule : newPolicies ? PolicyRule : newEquipment ? EquipmentRule : StaffingRule;
+                    RuleVersion = newPersonality ? PersonalityRule : newGoals ? GoalRule : newCampaigns ? CampaignRule : customerFactory != null ? CustomerRule : newTraining ? TrainingRule : newPolicies ? PolicyRule : newEquipment ? EquipmentRule : StaffingRule;
                     eligible = factory(2, 4, 2).PlayableEmployees();
                     starters = initialEmployees.OrderBy(id => id, StringComparer.Ordinal).ToArray();
                     book = new DailyLedger(eligible, starters, equipmentEnabled: UsesEquipment,
@@ -309,6 +312,7 @@ namespace PromptMatrixGame.Rules
                 Require(CurrentPlan.Day == book.NextDay);
                 floor = floor.WithPlan(CurrentPlan, roster, schedule?.Shifts.Keys, Policy);
             }
+            floor.UsesPersonality = UsesPersonality;
             if (UsesProgression) floor.SetOpening(Opening, RuleVersion);
             if (UsesStaffing) floor.SetSchedule(schedule);
             if (CurrentCampaign != null && CurrentCampaign.Total > 0)
@@ -806,7 +810,7 @@ namespace PromptMatrixGame.Rules
         {
             using var r = new BinaryReader(new MemoryStream(bytes));
             int version = r.ReadInt32();
-            Require(version >= 1 && version <= GoalRule && r.ReadString() == file.Fingerprint &&
+            Require(version >= 1 && version <= PersonalityRule && r.ReadString() == file.Fingerprint &&
                 new Guid(r.ReadBytes(16)) == Id);
             Generation = r.ReadInt64();
             Phase = (BusinessPhase)r.ReadByte();

@@ -196,6 +196,13 @@ namespace PromptMatrixGame.Rules
             var block = !enableSpecials && action == Capture ? ActionBlockV2.Unknown : Check(s, action);
             if (block != ActionBlockV2.None) throw new InvalidOperationException(block.ToString());
             var weights = Weights(s, action);
+            return DrawTurn(s, action, enableSpecials, limit, weights);
+        }
+
+        // Caller validates the action before calculating its final reaction weights.
+        internal static NormalPlayTurnV2 DrawTurn(NormalPlayStateV2 s, string action, bool enableSpecials,
+            int limit, IReadOnlyList<int> weights)
+        {
             uint seed = NextSeed(s.Seed);
             int roll = Draw(seed, weights.Sum());
             var reaction = SelectReaction(weights, roll);

@@ -66,6 +66,13 @@ $pkg=[PromptMatrixStudio.Services.GamePackageStorage]::Load($v5)
 Assert-Demo ($pkg.SchemaVersion -eq 5 -and $pkg.PersonalityVersion -eq 1 -and $pkg.Characters[0].SkillId -eq 'backup' -and !$json.Contains('MOCK_ONLY_19D')) 'Package privacy'
 Assert-Demo ($vm.PackagePreview.TryLoad($manifest) -and $vm.PackagePreview.IsIndependent) 'Preview v5'
 Assert-Demo ($d.TryLoad($manifest) -and $d.IsRuleV3) 'Demo v5'
+$start=[PromptMatrixStudio.Services.NormalPlayPackage].GetMethod('StartV3',[Reflection.BindingFlags]'Static,NonPublic')
+$employee=$pkg.Characters[0]
+$employee.ReactionStyleId='early'
+$employee.SkillId='start'
+$play=$start.Invoke($null,@($pkg,$v5,$employee.Id,$pkg.Characters[1].Id,$pkg.Interactions[0].Id,[uint32]42,$null))
+Assert-Demo ($play.TryPlay($play.Cursor,'match_partner') -eq 'None' -and
+    $play.History[0].Personality.Transfer -eq 4 -and $play.History[0].Personality.ActivatedSkill -eq 'start') 'WPF personality transfer'
 $cases=@()
 foreach($case in 'unknown','missing','role','version','rule','style','old'){
     $bad=$json|ConvertFrom-Json
