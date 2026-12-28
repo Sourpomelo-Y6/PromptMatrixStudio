@@ -8,7 +8,7 @@ PRICES = dict(Flyer=300, Social=300, Regulars=250, Large=600)
 SEASONS = ("Spring", "Summer", "Autumn", "Winter")
 
 
-def check_year(daily, player):
+def check_year(daily, player, *, goal_details=False):
     year = rows(player / "year.csv")
     ads = rows(player / "campaign.csv")
     assert len(year) == len(ads) == 1000
@@ -73,10 +73,13 @@ def check_year(daily, player):
                 assert f"diskOperations={generation-1} " in result
     print(counts)
     times = rows(player/"timings.csv")
-    assert len(times)==16
+    operations = {"Reload","AdvanceSave","Analysis","SwitchUI"}
+    if goal_details:
+        operations.add("GoalDetails")
+    assert len(times)==4*len(operations)
     for day in (30,100,365,1000):
         samples = [r for r in times if int(r["Day"])==day]
-        assert {r["Operation"] for r in samples}=={"Reload","AdvanceSave","Analysis","SwitchUI"}
+        assert {r["Operation"] for r in samples}==operations
         assert all(float(r["MaxMs"])>=float(r["MedianMs"])>0 for r in samples)
     print("PASS 365 identical campaign and ledger days, 1000 days reconciled")
 

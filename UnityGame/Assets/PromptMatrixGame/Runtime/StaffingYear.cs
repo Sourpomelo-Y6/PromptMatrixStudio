@@ -60,8 +60,12 @@ namespace PromptMatrixGame.Rules
         }
 
         internal static void VerifyStaffingYear(string root,Func<string,string> resolve,bool restart,
-            Action<BusinessSave,int> render=null,bool equipment=false,bool policies=false,bool training=false,bool endurance=false,bool customers=false,bool marketing=false)
+            Action<BusinessSave,int> render=null,bool equipment=false,bool policies=false,bool training=false,bool endurance=false,bool customers=false,bool marketing=false,
+            Action<BusinessSave,int> editGoals=null, Func<BusinessSave,string> goalSnapshot=null,
+            Action<BusinessAnalysis> inspectGoals=null)
         {
+            bool goals=editGoals!=null;
+            Require(!goals || (marketing && goalSnapshot!=null && inspectGoals!=null));
             var id=Guid.NewGuid();
             var staff=new[]{"staff","staff2","staff3","staff4","staff5"};
             var guests=new[]{"match","other","third","fourth"};
@@ -74,7 +78,7 @@ namespace PromptMatrixGame.Rules
                 seed,seats,capacity:cap,interactions:types,affinity:Match);
             BusinessSave Load(bool create=false)=>new BusinessSave(root,resolve,new string('a',64),id,Factory,
                 create,guests,create?(uint?)42:null,create?staff.Take(4):null,create && equipment,create && policies,create && training,
-                customerFactory:customers ? (Func<ICustomerDay>)Profiles : null,newCampaigns:create && marketing);
+                customerFactory:customers ? (Func<ICustomerDay>)Profiles : null,newCampaigns:create && marketing,newGoals:create && goals);
             ICustomerDay Profiles()=>new CustomerDay(
                 staff.ToDictionary(s=>s,s=>new[]{s,"kind"}),
                 guests.ToDictionary(g=>g,g=>new[]{staff[Array.IndexOf(guests,g)],"kind"}));
@@ -91,6 +95,8 @@ namespace PromptMatrixGame.Rules
             growth?.WriteLine("Day,Employee,Talent,Policy,Service,ServiceXP,Speed,SpeedXP,Stamina,StaminaXP,Credit,Fatigue,Shift,Assigned,Completed");
             using var ads=marketing ? new StreamWriter(resolve(Path.Combine(root,"campaign.csv"))){AutoFlush=true} : null;
             ads?.WriteLine("Day,Ad,Spread,Season,Event,Fallback,Trimmed,AdCost,EventCost,Natural,Advertising,Events,Routes");
+            using var goalLog=goals ? new StreamWriter(resolve(Path.Combine(root,"goals.csv"))){AutoFlush=true} : null;
+            goalLog?.WriteLine("Day,Seats,Score,Wait,Regular,Requests,Met,Staff,Grown,Favorite,Quality,Comfort,Support,Popularity,Title,Badges,Short,Medium,Results,Finished,Best,NewAwards");
             int commits=0;
             for(int day=1;day<=days;day++)
             {
@@ -115,6 +121,12 @@ namespace PromptMatrixGame.Rules
                     commits++;
                     suggestion=b.Suggest(StaffingPolicy.Forecast,4,buy,day==3?new[]{staff[4]}:null);
                     Require(suggestion.Shortfall==0);
+                }
+                if(goals)
+                {
+                    var before=b.Generation;
+                    editGoals(b,day);
+                    commits+=checked((int)(b.Generation-before));
                 }
                 var forecast=b.Tomorrow;
                 string trainee=staff[(day-1)%suggestion.Schedule.Shifts.Count];
@@ -169,7 +181,7 @@ namespace PromptMatrixGame.Rules
                 if(endurance)
                 {
                     var d=b.History.Last();
-                    Require(b.RuleVersion==(marketing?10:customers?9:8) && d.NextTraining[trainee].Policy==focus);
+                    Require(b.RuleVersion==(goals?11:marketing?10:customers?9:8) && d.NextTraining[trainee].Policy==focus);
                     foreach(var key in staff.Where(d.HiredOn.ContainsKey))
                     {
                         var g=d.NextTraining[key];
@@ -204,6 +216,8 @@ namespace PromptMatrixGame.Rules
                 var campaignRow=marketing?CampaignRow(b):null;
                 ads?.WriteLine(campaignRow);
                 var row=b.StaffingRecord();
+                var goalRow=goalSnapshot?.Invoke(b);
+                goalLog?.WriteLine(goalRow);
                 Require(b.CurrentPlan.Kind==forecast && b.Balance==2500+b.book.TotalNet);
                 void Record(string name,List<double> samples)
                 {
@@ -235,6 +249,7 @@ namespace PromptMatrixGame.Rules
                             }
                         }
                         if(marketing) Require(CampaignRow(copy)==campaignRow);
+                        if(goals) Require(goalSnapshot(copy)==goalRow);
                         if(restart) b=copy;
                     }
                     Record("Reload",reload);
@@ -244,11 +259,13 @@ namespace PromptMatrixGame.Rules
                 {
                     var analysis=new List<double>();
                     var ui=new List<double>();
+                    var goalTimes=new List<double>();
                     for(int j=0;j<20;j++)
                     {
                         int window=j%2==0?7:30;
                         var timer=Stopwatch.StartNew();
-                        var period=new BusinessAnalysis(b,window).Current;
+                        var report=new BusinessAnalysis(b,window);
+                        var period=report.Current;
                         if(endurance) Require(period.Training.Total.Completed==period.Completed &&
                             period.Training.Policies.Values.Sum(s=>s.Experience)==period.Training.Total.Experience);
                         if(customers) Require(period.Customers.Stars.Values.Sum(x=>x.Total.Completed)==period.Completed);
@@ -256,12 +273,19 @@ namespace PromptMatrixGame.Rules
                             period.Campaigns.Total.Net==period.Net);
                         analysis.Add(timer.Elapsed.TotalMilliseconds);
                         Require(period.Net==period.Days.Sum(d=>d.Net) && period.Employees.Values.Sum(e=>e.Wages)==period.Wages);
+                        if(goals)
+                        {
+                            timer.Restart();
+                            inspectGoals(report);
+                            goalTimes.Add(timer.Elapsed.TotalMilliseconds);
+                        }
                         if(render==null) continue;
                         timer.Restart();
                         render(b,window);
                         ui.Add(timer.Elapsed.TotalMilliseconds);
                     }
                     Record("Analysis",analysis);
+                    if(goals) Record("GoalDetails",goalTimes);
                     if(render!=null) Record("SwitchUI",ui);
                 }
                 log.WriteLine(row+(policies?$",{choice},{b.Generation}":""));
