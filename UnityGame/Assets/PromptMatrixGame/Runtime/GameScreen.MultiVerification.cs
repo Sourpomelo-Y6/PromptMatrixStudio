@@ -10,8 +10,9 @@ namespace PromptMatrixGame
 {
     public sealed partial class GameScreen
     {
-        private void VerifyMulti(string stage)
+        private void VerifyMulti(string stage, out System.Collections.IEnumerator continuation)
         {
+            continuation=null;
             var root = PackageReader.Resolve(serviceSaveRoot);
             int checks = 0;
             void Check(bool ok, string why)
@@ -52,7 +53,63 @@ namespace PromptMatrixGame
             verifyEquipmentOnly=stage.StartsWith("h13-",StringComparison.Ordinal);
             verifyPolicyOnly=stage.StartsWith("h14-",StringComparison.Ordinal);
             verifyTrainingOnly=stage.StartsWith("h15-",StringComparison.Ordinal) || stage.StartsWith("f15-",StringComparison.Ordinal);
-            verifyCustomersOnly=stage.StartsWith("f16-",StringComparison.Ordinal) || stage.StartsWith("h16-",StringComparison.Ordinal);
+            verifyCustomersOnly=stage=="h17-legacy" || stage.StartsWith("f16-",StringComparison.Ordinal) || stage.StartsWith("h16-",StringComparison.Ordinal);
+            if(stage=="h17-legacy" || stage=="h17-seasons")
+            {
+                Click("Business"); Click("NewBusiness"); Click("CreateTeam");
+                if(stage=="h17-legacy")
+                {
+                    Check(business.RuleVersion==9 && Find("Campaign")==null,"legacy preparation");
+                    Click("Exit"); Click("Business"); Click("Resume0");
+                    Check(business.RuleVersion==9 && Find("Campaign")==null,"legacy resume");
+                    Shot("legacy9"); Click("ModeAutomatic"); Click("Open"); Click("ConfirmOpen"); Click("Run");
+                    for(int t=0;t<60 && multi.Running;t++){nextTick=0;UpdateMulti();}
+                    Check(page==FloorPage.Summary && Find("CampaignResult")==null,"legacy summary");
+                    Click("Analyze"); Check(Find("Tab10")==null,"legacy tabs");
+                    Click("Tab9"); Shot("legacy9-analysis");
+                }
+                else
+                {
+                    continuation=Seasons();
+                    return;
+                }
+                void Finish()=>File.WriteAllText(Path.Combine(root,stage+".txt"),$"{Screen.width}x{Screen.height} checks={checks}");
+                System.Collections.IEnumerator Seasons()
+                {
+                    for(int n=1;n<=120;n++)
+                    {
+                        var calendar=new CampaignCalendar(n);
+                        if(calendar.Active)
+                        {
+                            Check(day==n && business.CurrentPlan.Day==n,"calendar");
+                            ResetStaffing(); DrawMulti();
+                            Click("Campaign"); Click("Event");
+                            if(n==120) {Click("Ad1"); Click("Spread");}
+                            if(calendar.SeasonDay==28) Shot(calendar.Season.ToString());
+                            Click("SaveCampaign");
+                        }
+                        var shifts=business.Suggest(StaffingPolicy.Forecast,4,Equipment.None).Schedule;
+                        business.Open(business.Generation,4,Equipment.None,shifts,false);
+                        var floor=business.Floor;
+                        Check(floor.ChangeMode(floor.Revision,ServiceMode.Automatic),"mode");
+                        for(int t=0;t<60 && !floor.Finished;t++) Check(floor.Advance(floor.Revision),"advance");
+                        business.Close(business.Generation);
+                        Check(business.History.Last().Costs.Campaign.EventCost==(calendar.Active?300:0),"fee");
+                        business.PrepareNext(business.Generation);
+                        day++;
+                        page=FloorPage.Prepare;
+                        // Let Unity release the day's temporary textures before loading the next day.
+                        yield return null;
+                    }
+                    ResetStaffing(); DrawMulti();
+                    Click("Analyze"); Click("Tab10"); Click("Window30"); Click("CampaignView2");
+                    Shot("winter30"); Click("CampaignPrevious"); Shot("autumn30");
+                    Check(new BusinessAnalysis(business,30).Previous.Campaigns.Total.EventDays==3,"previous season");
+                    Finish();
+                }
+                Finish();
+                return;
+            }
             if(stage.StartsWith("h17-",StringComparison.Ordinal))
             {
                 Click("Business");

@@ -9,7 +9,7 @@ Add-Type -CompilerOptions '/define:DEBUG' -Path "$repo/PromptMatrixStudio/Common
     "$runtime/NormalPlaySession.cs","$runtime/NormalPlaySessionV2.cs","$runtime/NormalPlaySessionV3.cs",
     "$runtime/WorkSchedule.cs","$runtime/StaffGrowth.cs","$runtime/ManualFloor.cs","$runtime/AutomaticFloor.cs","$runtime/FloorStorage.cs",
     "$runtime/DailyFinance.cs","$runtime/ServiceRecords.cs","$runtime/OpeningConditions.cs",
-    "$runtime/ArrivalPlan.cs","$runtime/BusinessSave.cs","$PSScriptRoot/ProgressionSaveChecks.cs","$PSScriptRoot/ServiceRecordsChecks.cs","$PSScriptRoot/GrowthChecks.cs"
+    "$runtime/ArrivalPlan.cs","$runtime/BusinessSave.cs","$runtime/CampaignPlan.cs","$runtime/StaffingAdvice.cs","$PSScriptRoot/ProgressionSaveChecks.cs","$PSScriptRoot/ServiceRecordsChecks.cs","$PSScriptRoot/GrowthChecks.cs"
 $legacy=$null
 if($LegacyRun){
     $fp='d'*64

@@ -74,7 +74,7 @@ namespace PromptMatrixGame.Rules
         private readonly HashSet<string> employees;
         private readonly string[] guests;
         private readonly int[] arrivals;
-        private ArrivalSource[] arrivalSources;
+        private ArrivalSource[] arrivalSources = null; // Standalone floor fixtures have only natural arrivals.
         private readonly int capacity;
         private int patience;
         private uint seed;

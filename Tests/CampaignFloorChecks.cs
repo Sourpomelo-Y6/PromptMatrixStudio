@@ -83,7 +83,15 @@ public static class CampaignFloorChecks
         return "PASS: 96 x 365 days, forecast, staffing, funding, manual service, retry and daily receipts";
     }
 
-    static void Trial(string root,int size,int wait,uint seed,char mode)
+    public static string Endurance(string root)
+    {
+        foreach(int seats in new[]{3,5})
+        foreach(uint seed in new uint[]{1,42,99})
+        foreach(char mode in "AUTR") Trial(root,seats,1,seed,mode,1000);
+        return "PASS 24 x 1000 days with 32 guests";
+    }
+
+    static void Trial(string root,int size,int wait,uint seed,char mode,int days=365)
     {
         using var file=new StreamWriter(Path.Combine(root,$"{size}-{wait}-{seed}-{mode}.csv"));
         file.WriteLine("day,kind,extra,fee,profit,done,full,timeout,closing,requests,served,fatigue,levels,balance,ad,events,busy");
@@ -91,7 +99,7 @@ public static class CampaignFloorChecks
         var progress=new OpeningConditions.Progress();
         var block=new ArrivalBlock(seed);
         int seats=Math.Min(4,size);
-        for(int d=1;d<=365;d++)
+        for(int d=1;d<=days;d++)
         {
             if (d==block.FirstDay+10) block=block.Next();
             var m=progress.Next(book.History,book.Customers);
@@ -165,6 +173,18 @@ public static class CampaignFloorChecks
                 $"{r.Count(VisitStatus.Completed)},{r.Count(VisitStatus.Full)},{r.Count(VisitStatus.Timeout)},"+
                 $"{r.Count(VisitStatus.Closing)},{requests.Length},{requests.Count(v=>v.Employee==v.PreferredEmployee)},"+
                 $"{r.NextFatigue.Values.Sum()},{levels},{r.Closing},{plan.Ad},{plan.EventCount},{plan.StaffingKind}");
+        }
+        if(days==1000)
+        {
+            using var distribution=new StreamWriter(Path.Combine(root,$"{size}-{wait}-{seed}-{mode}-staff.csv"));
+            distribution.WriteLine("id,completed,requests,met,first");
+            var done=book.History.SelectMany(d=>d.Visits.Where(v=>v.Status==VisitStatus.Completed)
+                .Select(v=>(d.Day,v.Employee,v.PreferredEmployee))).ToArray();
+            foreach(var id in Staff)
+            {
+                var preferred=done.Where(v=>v.PreferredEmployee==id).ToArray();
+                distribution.WriteLine($"{id},{done.Count(v=>v.Employee==id)},{preferred.Length},{preferred.Count(v=>v.Employee==id)},{preferred.FirstOrDefault().Day}");
+            }
         }
         Check(book.TotalNet+2500==book.Balance,"cumulative");
     }
