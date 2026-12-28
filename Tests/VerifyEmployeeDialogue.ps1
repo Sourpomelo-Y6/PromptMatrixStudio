@@ -116,6 +116,8 @@ try {
     $vm = [PromptMatrixStudio.ViewModels.MainWindowModel]::new($path)
     $vm.AddCharacter.Execute($null)
     $vm.SelectedCharacter.Name = 'Test'
+    $vm.SelectedCharacter.PersonalityId = 'bright'
+    $vm.SelectedCharacter.PersonalityNote = 'mock-personality-19D'
     $vm.InteractionList.AddInteraction.Execute($null)
     $vm.InteractionList.SelectedInteraction.Name = 'Test'
     $vm.Matrix.SelectedCell = $vm.Matrix.Cells[0]
@@ -133,6 +135,9 @@ try {
     $json = @{choices=@(@{message=@{content=$broken}})} | ConvertTo-Json -Depth 6
     foreach ($payload in $json,'bad envelope') {
         $context = Wait-ResponseTask ($listener.GetContextAsync())
+        $request = [IO.StreamReader]::new($context.Request.InputStream).ReadToEnd() | ConvertFrom-Json
+        $prompt = $request.messages.content -join ' '
+        Assert ($prompt.Contains('性格：明るい') -and $prompt.Contains('mock-personality-19D')) 'Staff personality in mock request'
         $context.Response.Close([Text.Encoding]::UTF8.GetBytes($payload), $false)
     }
     Wait-ResponseTask $task

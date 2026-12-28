@@ -48,7 +48,7 @@ namespace PromptMatrixGame
         public void Open(Package package, string path, string fingerprint = null)
         {
             if (!package.FullInteraction)
-                throw new InvalidDataException("収録素材の確認には版3または版4が必要です。");
+                throw new InvalidDataException("収録素材の確認には版3～5が必要です。");
             Dispose();
             Package = package;
             ManifestPath = path;

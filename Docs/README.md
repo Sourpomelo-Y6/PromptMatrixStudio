@@ -8,6 +8,7 @@
 - [実装着手計画](IMPLEMENTATION_PLAN.md) — 最初に作るサンプル、特徴設定、一日分のゲーム試作、生成機能の実装順と完了条件。
 - [第17-G　広告別・イベント別・期間別の集客分析](STAGE_17G_ANALYSIS.md)
 - [第17-H　集客設定・来店予報・営業結果・経営分析のUnity画面](STAGE_17H_UNITY.md)
+- [第19-D　制作側の個性設定と素材連携](STAGE_19D_AUTHORING.md) — WPF編集・文章生成・版5出力とUnity読込。
 - [第19-C　個性の仕様・画面設計](STAGE_19C_DESIGN.md) — [制作・編成・接客・分析の画面案](STAGE_19C_SCREENS.html)
 - [第19-B　キャラクターの個性の比較実験](STAGE_19B_ANALYSIS.md)
 - [第19-A　キャラクターの個性の基本計画](STAGE_19A_PLAN.md)

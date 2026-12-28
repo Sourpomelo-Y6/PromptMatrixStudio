@@ -406,7 +406,7 @@ namespace PromptMatrixGame
             title.text = "PromptMatrixGame　単独交流";
             loadedPath.text = session.ManifestPath ?? "manifest.jsonのパスを入力して読込してください。";
             notice.text = !session.HasPackage ? "版1は固定反応、版2～4は通常交流に対応します。"
-                : session.IsRuleV3 ? "版4　ルール版3　単独交流・1席営業・複数席営業　最大10手"
+                : session.IsRuleV3 ? $"版{session.SchemaVersion}　ルール版3　単独交流・1席営業・複数席営業　最大10手"
                 : session.UsesGauges ? "版4　ルール版2　単独交流・1席営業　最大5手"
                 : session.IsFullInteraction ? (session.Independent ? "版4" : "版3") + "の通常交流　最大3ターン"
                 : session.IsNormalPlay ? "通常交流　最大3ターン" : "検証用　収録セルの固定反応を1回再生";

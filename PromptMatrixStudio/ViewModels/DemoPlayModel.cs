@@ -53,7 +53,7 @@ namespace PromptMatrixStudio.ViewModels
         public bool IsRuleV3 => NormalPlayPackage.RuleVersion(package) == 3;
         public bool UsesGauges => IsRuleV2 || IsRuleV3;
         public bool IsNormalPlay => NormalPlayPackage.Supports(package);
-        public bool IsFullInteraction => CanChooseRole || package?.SchemaVersion == GamePackageStorage.IndependentTextVersion;
+        public bool IsFullInteraction => CanChooseRole || GamePackageStorage.IsIndependent(package?.SchemaVersion);
         public bool CanChooseRole => package?.SchemaVersion == GamePackageStorage.FullInteractionVersion;
         public bool CanContinue => IsNormalPlay && IsShowingResult;
         public int RemainingStamina => Rule2State?.Stamina ?? normalSession?.Stamina ?? 0;
@@ -87,7 +87,7 @@ namespace PromptMatrixStudio.ViewModels
         public IReadOnlyList<KeyValuePair<bool, string>> Roles => PackageSceneText.Roles;
         public bool IsPlayer
         {
-            get => package?.SchemaVersion == GamePackageStorage.IndependentTextVersion
+            get => GamePackageStorage.IsIndependent(package?.SchemaVersion)
                 ? SelectedCustomer?.PartnerRole == Character.PlayerRole : isPlayer;
             set
             {
@@ -195,7 +195,7 @@ namespace PromptMatrixStudio.ViewModels
                 SelectedEmployee = Employees.FirstOrDefault(c => recordedEmployees.Contains(c.Id)) ?? Employees.FirstOrDefault();
                 SelectedCustomer = Customers.FirstOrDefault();
                 SelectedInteraction = Interactions.FirstOrDefault();
-                Message = IsRuleV3 ? "版4パッケージ（ルール版3）を読み込みました。"
+                Message = IsRuleV3 ? $"版{loaded.SchemaVersion}パッケージ（ルール版3）を読み込みました。"
                     : UsesGauges ? "版4パッケージ（ルール版2）を読み込みました。"
                     : IsFullInteraction ? $"版{loaded.SchemaVersion}パッケージを読み込みました。通常交流はルール版1を使用します。"
                     : IsNormalPlay ? "通常交流パッケージを読み込みました。" : "1セル部分パッケージを読み込みました。";

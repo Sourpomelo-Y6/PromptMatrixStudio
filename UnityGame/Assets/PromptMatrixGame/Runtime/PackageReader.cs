@@ -10,11 +10,11 @@ using UnityEngine;
 namespace PromptMatrixGame
 {
     // Field names follow the package export contract. Only Japanese is supported in this slice.
-    [Serializable] public class Package { public int schema_version, rule_version; public Scene FindScene(Cell cell) => scenes.SingleOrDefault(scene => scene.Identity == cell.Identity); public string default_language; public Scope scope; public Feature[] features; public Character[] characters; public Interaction[] interaction_types; public Scene[] scenes;
+    [Serializable] public class Package { public int schema_version, rule_version, personality_version; public Scene FindScene(Cell cell) => scenes.SingleOrDefault(scene => scene.Identity == cell.Identity); public string default_language; public Scope scope; public Feature[] features; public Character[] characters; public Interaction[] interaction_types; public Scene[] scenes;
         public SwitchOut[] switch_outs;
         public TextTrack[] partner_dialogues;
         public Narration[] narrations;
-        public bool Independent => schema_version == PackageReader.IndependentVersion;
+        public bool Independent => schema_version == PackageReader.IndependentVersion || schema_version == Rules.PersonalityContract.Schema;
         public bool FullInteraction => Independent || schema_version == PackageReader.PreviewVersion;
     }
     [Serializable] public class TextTrack : Cell { public Japanese[] lines; }
@@ -26,7 +26,7 @@ namespace PromptMatrixGame
     [Serializable] public class SwitchOut { public string character_id, interaction_type_id, image; public Japanese narration; }
     [Serializable] public class Japanese { public string ja; }
     [Serializable] public class Feature { public string feature_id, name; }
-    [Serializable] public class Character { public string character_id, name, character_type, partner_role; public string[] feature_ids, preferred_feature_ids; }
+    [Serializable] public class Character { public string character_id, name, character_type, partner_role, personality_id, reaction_style_id, skill_id; public string[] feature_ids, preferred_feature_ids; }
     [Serializable] public class Interaction { public string interaction_type_id, name; public Label[] actions, reactions; }
     [Serializable] public class Label { public string id, name; }
 
@@ -79,7 +79,7 @@ namespace PromptMatrixGame
         // Check the original top-level tokens so invalid versions cannot silently select another rule.
         private static void ValidateVersions(string json, Package package)
         {
-            bool schema = false, rule = false, switches = false;
+            bool schema = false, rule = false, personality = false, switches = false;
             try
             {
                 using var reader = JsonReaderWriterFactory.CreateJsonReader(Encoding.UTF8.GetBytes(json), XmlDictionaryReaderQuotas.Max);
@@ -133,14 +133,16 @@ namespace PromptMatrixGame
                         Require((package.switch_outs?.Length ?? 0) == index + 1, "区切り素材の件数が不正です。");
                         continue;
                     }
-                    if (key != "schema_version" && key != "rule_version") continue;
+                    if (key != "schema_version" && key != "rule_version" && key != "personality_version") continue;
+                    bool isPersonality = key == "personality_version";
                     bool isRule = key == "rule_version";
-                    Require(!(isRule ? rule : schema) && reader.GetAttribute("type") == "number",
+                    Require(!(isPersonality ? personality : isRule ? rule : schema) && reader.GetAttribute("type") == "number",
                         key + " は重複しない整数で指定してください。");
                     reader.ReadStartElement();
                     Require(int.TryParse(reader.ReadContentAsString(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int value)
-                        && value == (isRule ? package.rule_version : package.schema_version), key + " は整数で指定してください。");
-                    if (isRule) rule = true;
+                        && value == (isPersonality ? package.personality_version : isRule ? package.rule_version : package.schema_version), key + " は整数で指定してください。");
+                    if (isPersonality) personality = true;
+                    else if (isRule) rule = true;
                     else schema = true;
                 }
             }
@@ -152,6 +154,9 @@ namespace PromptMatrixGame
             Require(p != null && (p.schema_version == 1 || p.schema_version == 2 || p.FullInteraction)
                 && p.default_language == "ja", "未対応の版または言語です。");
             var preview = p.FullInteraction;
+            bool hasPersonality = p.schema_version == Rules.PersonalityContract.Schema;
+            Require(p.personality_version == (hasPersonality ? Rules.PersonalityContract.Version : 0),
+                "個性の版 personality_version が不正です。");
             Require((p.schema_version != 2 && !preview) || NormalPlayPackage.Supports(p), $"未対応の通常交流ルール版です。版{p.schema_version} / rule_version={p.rule_version}");
             var mode = p.scope?.mode;
             var all = preview && mode == AllScope;
@@ -169,6 +174,9 @@ namespace PromptMatrixGame
             foreach (var c in p.characters)
             {
                 Require(!string.IsNullOrWhiteSpace(c.name) && (c.character_type == "employee" || c.character_type == "customer_or_player"), "キャラクター名・種類が不正です。");
+                var error = Rules.PersonalityContract.Error(hasPersonality && c.character_type == "employee",
+                    c.personality_id, c.reaction_style_id, c.skill_id);
+                Require(error == null, c.character_id + " " + error);
                 References(c.feature_ids, p.features, "特徴"); References(c.preferred_feature_ids, p.features, "好みの特徴");
             }
             foreach (var type in p.interaction_types)
@@ -229,7 +237,7 @@ namespace PromptMatrixGame
 
         private static void ValidateIndependent(Package p)
         {
-            Require(p.partner_dialogues != null && p.narrations != null, "版4の文章一覧がありません。");
+            Require(p.partner_dialogues != null && p.narrations != null, "版4／5の文章一覧がありません。");
             foreach (var c in p.characters)
                 Require(c.character_type == "employee" ? string.IsNullOrEmpty(c.partner_role)
                     : c.partner_role == "customer" || c.partner_role == "player", "相手役が不正です。");
@@ -265,13 +273,13 @@ namespace PromptMatrixGame
             Unique(scene.variants, v => v?.id, "採用候補");
             Require(scene.variants.Length == 1 || (version != 1 && scene.variants.Length == 3),
                 "採用した画像・文章が必要です。版2～4では1案または3案を収録できます。");
-            if (version == IndependentVersion)
+            if (version == IndependentVersion || version == Rules.PersonalityContract.Schema)
             {
                 ValidateLines(scene.variants.Select(v => v.dialogue).ToArray());
                 foreach (var v in scene.variants)
                     Require(!string.IsNullOrWhiteSpace(v.image) && v.image == scene.variants[0].image
                         && new[] { v.narration, v.customer_dialogue, v.player_dialogue, v.pre_dialogue_narration }
-                            .All(text => string.IsNullOrEmpty(text?.ja)), "版4の採用画像が不一致、または旧形式の文章が含まれています。");
+                            .All(text => string.IsNullOrEmpty(text?.ja)), "版4／5の採用画像が不一致、または旧形式の文章が含まれています。");
                 return;
             }
             foreach (var variant in scene.variants)

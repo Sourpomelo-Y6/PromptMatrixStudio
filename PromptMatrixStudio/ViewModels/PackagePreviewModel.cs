@@ -20,7 +20,7 @@ namespace PromptMatrixStudio.ViewModels
         private string directory;
         private string packageStatus;
         private string manifestPath = "";
-        private string message = "版3・版4パッケージのmanifest.jsonを開いてください。";
+        private string message = "版3～5パッケージのmanifest.jsonを開いてください。";
         private int selectedEmployeeIndex = -1;
         private int selectedInteractionIndex = -1;
         private int selectedActionIndex = -1;
@@ -30,7 +30,7 @@ namespace PromptMatrixStudio.ViewModels
         private bool isPlayer;
         private GamePackage current;
         private int selectedPartnerIndex = -1;
-        public bool IsIndependent => current?.SchemaVersion == GamePackageStorage.IndependentTextVersion;
+        public bool IsIndependent => GamePackageStorage.IsIndependent(current?.SchemaVersion);
         public bool CanChooseRole => !IsIndependent;
         public IReadOnlyList<PackageCharacter> Partners { get; private set; } = Array.Empty<PackageCharacter>();
         private PackageCharacter SelectedPartner => Partners.ElementAtOrDefault(selectedPartnerIndex);
@@ -146,7 +146,7 @@ namespace PromptMatrixStudio.ViewModels
             {
                 var dialog = new OpenFileDialog
                 {
-                    Title = "版3・版4パッケージのmanifest.jsonを開く", Filter = "manifest.json|manifest.json", CheckFileExists = true
+                    Title = "版3～5パッケージのmanifest.jsonを開く", Filter = "manifest.json|manifest.json", CheckFileExists = true
                 };
                 if (dialog.ShowDialog() == true) TryLoad(dialog.FileName);
             });
@@ -164,8 +164,8 @@ namespace PromptMatrixStudio.ViewModels
                     throw new InvalidDataException("パッケージのmanifest.jsonを指定してください。");
                 var root = Path.GetDirectoryName(fullPath);
                 var package = GamePackageStorage.Load(root);
-                if (package.SchemaVersion is not (GamePackageStorage.FullInteractionVersion or GamePackageStorage.IndependentTextVersion))
-                    throw new InvalidDataException("収録素材の確認には版3または版4が必要です。版1・版2はデモプレイで開いてください。");
+                if (package.SchemaVersion is not (GamePackageStorage.FullInteractionVersion or GamePackageStorage.IndependentTextVersion or GamePackageStorage.PersonalityVersion))
+                    throw new InvalidDataException("収録素材の確認には版3～5が必要です。版1・版2はデモプレイで開いてください。");
                 SetPackage(package, root);
                 return true;
             }

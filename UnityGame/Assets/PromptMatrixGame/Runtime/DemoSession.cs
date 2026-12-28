@@ -30,6 +30,7 @@ namespace PromptMatrixGame
         public Interaction Interaction { get; private set; }
         private bool playerRole;
         public bool IsPlayer => Independent ? Customer?.partner_role == "player" : playerRole;
+        public int SchemaVersion => package?.schema_version ?? 0;
         public bool Independent => package?.Independent == true;
         public Label[] AvailableActions => package == null || Employee == null || Interaction == null ? Array.Empty<Label>()
             : IsNormalPlay ? NormalActions.Where(a => !MissingReactions(a).Any()).ToArray()
@@ -261,7 +262,8 @@ namespace PromptMatrixGame
             Interactions = loaded.interaction_types;
             Employee = Employees.FirstOrDefault(c => recordedEmployees.Contains(c.character_id)) ?? Employees.FirstOrDefault();
             Customer = Customers.FirstOrDefault(); Interaction = Interactions.FirstOrDefault();
-            Message = UsesGauges ? "版4パッケージ（ルール版2）を読み込みました。単独交流または1席営業を選べます。"
+            Message = IsRuleV3 ? $"版{SchemaVersion}パッケージ（ルール版3）を読み込みました。"
+                : UsesGauges ? "版4パッケージ（ルール版2）を読み込みました。単独交流または1席営業を選べます。"
                 : IsFullInteraction ? $"版{package.schema_version}パッケージを読み込みました。通常交流はルール版1を使用します。"
                 : IsNormalPlay ? "通常交流パッケージを読み込みました。" : "1セル部分パッケージを読み込みました。";
         }

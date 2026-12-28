@@ -15,6 +15,34 @@ namespace PromptMatrixStudio.ViewModels
 {
     public partial class DataExportModel
     {
+        private bool includePersonality, omitPersonality;
+        public bool IncludePersonality
+        {
+            get => includePersonality;
+            set
+            {
+                includePersonality = value && UseRuleVersion3;
+                if (includePersonality) omitPersonality = false;
+                RefreshPersonalityOptions();
+            }
+        }
+        public bool OmitPersonality
+        {
+            get => omitPersonality;
+            set
+            {
+                omitPersonality = value;
+                if (value) includePersonality = false;
+                RefreshPersonalityOptions();
+            }
+        }
+        private void RefreshPersonalityOptions()
+        {
+            OnPropertyChanged(nameof(IncludePersonality));
+            OnPropertyChanged(nameof(OmitPersonality));
+            InteractionInspection = InspectInteractionPrompt;
+            SetCompleteInspection(true, "個性の出力設定を変更しました。再検査してください。", Array.Empty<ExportCellIssue>());
+        }
         private bool useRuleVersion3;
         public bool UseRuleVersion3
         {
@@ -24,6 +52,7 @@ namespace PromptMatrixStudio.ViewModels
                 var enabled = UseIndependentText && value;
                 if (enabled == useRuleVersion3) return;
                 useRuleVersion3 = enabled;
+                if (!enabled) IncludePersonality = false;
                 if (enabled) UseRuleVersion2 = false;
                 OnPropertyChanged();
                 InteractionInspection = InspectInteractionPrompt;

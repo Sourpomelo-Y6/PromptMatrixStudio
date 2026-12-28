@@ -201,7 +201,7 @@ namespace PromptMatrixStudio.ViewModels
         }
 
         private static string DescribeScene(Character character, InteractionType interaction, MatrixCell cell, string instruction) =>
-            $"従業員：{character.Name}\n口調：{character.Voice}\n設定：{character.Description}"
+            $"従業員：{character.Name}\n口調：{character.Voice}\n設定：{character.Description}{character.PersonalityPrompt}"
             + $"\n交流：{interaction.Name} {interaction.Description}"
             + $"\n行動：{cell.Action.Label} {cell.Action.Prompt}"
             + $"\n反応：{cell.Reaction.Label} {cell.Reaction.Prompt}"

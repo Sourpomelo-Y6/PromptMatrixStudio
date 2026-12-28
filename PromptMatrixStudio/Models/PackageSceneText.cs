@@ -16,7 +16,7 @@ namespace PromptMatrixStudio.Models
         // Resolve each track independently for one cell visit without changing the manifest.
         internal static IReadOnlyList<PackageVariant> Resolve(GamePackage package, PackageScene scene, PackageCharacter partner)
         {
-            if (package.SchemaVersion != Services.GamePackageStorage.IndependentTextVersion) return scene.Variants;
+            if (!Services.GamePackageStorage.IsIndependent(package.SchemaVersion)) return scene.Variants;
             bool Matches(PackageCell cell) => cell.InteractionId == scene.InteractionId
                 && cell.ActionId == scene.ActionId && cell.ReactionId == scene.ReactionId;
             var speech = package.PartnerDialogues.SingleOrDefault(x => x.CharacterId == partner?.Id && Matches(x));

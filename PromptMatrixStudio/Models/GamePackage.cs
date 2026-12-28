@@ -8,6 +8,7 @@ namespace PromptMatrixStudio.Models
     public class GamePackage
     {
         [JsonPropertyName("schema_version")] public int SchemaVersion { get; set; }
+        [JsonPropertyName("personality_version"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int PersonalityVersion { get; set; }
         [JsonPropertyName("default_language")] public string DefaultLanguage { get; set; }
         [JsonPropertyName("rule_version"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int RuleVersion { get; set; }
         public PackageScene FindScene(PackageCell cell) => Scenes.SingleOrDefault(scene => scene.Key == cell.Key);
@@ -83,6 +84,9 @@ namespace PromptMatrixStudio.Models
         [JsonPropertyName("partner_role"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string PartnerRole { get; set; }
         [JsonPropertyName("character_type")] public string CharacterType { get; set; }
+        [JsonPropertyName("personality_id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string PersonalityId { get; set; }
+        [JsonPropertyName("reaction_style_id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string ReactionStyleId { get; set; }
+        [JsonPropertyName("skill_id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string SkillId { get; set; }
         [JsonPropertyName("feature_ids")] public List<string> FeatureIds { get; set; }
         [JsonPropertyName("preferred_feature_ids")] public List<string> PreferredFeatureIds { get; set; }
     }

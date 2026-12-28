@@ -119,7 +119,7 @@ namespace PromptMatrixStudio.ViewModels
                     if (loaded.Any(c => c == null || string.IsNullOrWhiteSpace(c.Id) || string.IsNullOrWhiteSpace(c.Name) || !c.HasValidRole() || !HasValidFeatures(c))
                         || loaded.Select(c => c.Id).Distinct().Count() != loaded.Count)
                         throw new InvalidDataException("キャラクターのID、名前、種類、または特徴の参照が不正です。");
-                    foreach (var character in loaded) Characters.Add(character);
+                    foreach (var character in loaded) { character.AcceptPersonality(); Characters.Add(character); }
                 }
                 SelectedCharacter = Characters.FirstOrDefault();
                 Message = Characters.Count == 0 ? "「追加」からキャラクターを登録してください。" : "キャラクターを読み込みました。";
@@ -166,6 +166,13 @@ namespace PromptMatrixStudio.ViewModels
                 Message = "キャラクターの種類を選択してください。";
                 return false;
             }
+            var invalidPersonality = Characters.FirstOrDefault(c => c.PersonalityError != null);
+            if (invalidPersonality != null)
+            {
+                SelectedCharacter = invalidPersonality;
+                Message = invalidPersonality.Id + " " + invalidPersonality.PersonalityError;
+                return false;
+            }
             var invalidFeatures = Characters.FirstOrDefault(c => !HasValidFeatures(c));
             if (invalidFeatures != null)
             {
@@ -184,6 +191,7 @@ namespace PromptMatrixStudio.ViewModels
                 string temporaryPath = storagePath + ".tmp";
                 File.WriteAllText(temporaryPath, JsonSerializer.Serialize(Characters, new JsonSerializerOptions { WriteIndented = true }));
                 File.Move(temporaryPath, storagePath, true);
+                foreach (var character in Characters) character.AcceptPersonality();
                 Message = "キャラクター一覧を保存しました。";
                 return true;
             }

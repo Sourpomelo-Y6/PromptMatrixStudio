@@ -181,7 +181,7 @@ namespace PromptMatrixStudio.ViewModels
             {
                 Id = id, Image = "images/image.png",
                 Dialogue = new Dictionary<string, string> { ["ja"] = dialogue },
-                Narration = version == GamePackageStorage.IndependentTextVersion ? null : new Dictionary<string, string> { ["ja"] = narration }
+                Narration = GamePackageStorage.IsIndependent(version) ? null : new Dictionary<string, string> { ["ja"] = narration }
             };
             void AddOptionalText(PackageVariant variant, string customer, string player, string beforeDialogue)
             {
@@ -197,7 +197,7 @@ namespace PromptMatrixStudio.ViewModels
             {
                 if (string.IsNullOrWhiteSpace(dialogue))
                     throw new InvalidDataException($"採用済みの{number}案目に従業員のセリフがありません。");
-                if (version != GamePackageStorage.IndependentTextVersion && string.IsNullOrWhiteSpace(narration))
+                if (!GamePackageStorage.IsIndependent(version) && string.IsNullOrWhiteSpace(narration))
                     throw new InvalidDataException($"採用済みの{number}案目に発言後の描写がありません。版{version}用に「データ出力」で該当セルの「旧版の発言後の描写を編集」を開き、再採用してください。");
             }
 
@@ -316,7 +316,7 @@ namespace PromptMatrixStudio.ViewModels
             var issues = new List<ExportCellIssue>();
             var scenes = new List<PackageScene>();
             var images = new List<(string Path, string Label)>();
-            var version = UseIndependentText ? GamePackageStorage.IndependentTextVersion : GamePackageStorage.FullInteractionVersion;
+            var version = IncludePersonality ? GamePackageStorage.PersonalityVersion : UseIndependentText ? GamePackageStorage.IndependentTextVersion : GamePackageStorage.FullInteractionVersion;
             var scope = all ? GamePackageStorage.AllInteractionsScope : GamePackageStorage.FullInteractionScope;
             var heading = all ? $"全件（従業員 {employees.Count} 人・交流 {interactions.Count} 種類）"
                 : employees[0].Name + "／" + interactions[0].Name;
@@ -366,11 +366,11 @@ namespace PromptMatrixStudio.ViewModels
                 return false;
             }
 
-            if (UseIndependentText) heading = (UseRuleVersion3 ? "版4　ルール版3　" : UseRuleVersion2 ? "版4　ルール版2　" : "版4　ルール版1　") + heading;
+            if (UseIndependentText) heading = (UseRuleVersion3 ? $"版{version}　ルール版3　" : UseRuleVersion2 ? "版4　ルール版2　" : "版4　ルール版1　") + heading;
             heading += $"：対象 {targetCount} セル、採用済み {adoptedCount} セル、出力可能 {scenes.Count} セル";
             try
             {
-                if (version == GamePackageStorage.IndependentTextVersion && (UseRuleVersion2 || UseRuleVersion3))
+                if (GamePackageStorage.IsIndependent(version) && (UseRuleVersion2 || UseRuleVersion3))
                 {
                     int CountCells(string action) => scenes.Count(scene => scene.ActionId == action);
                     heading += Environment.NewLine + $"特殊素材（出力可能セル数） 心をつかむ {CountCells(NormalPlayRulesV2.Capture)}、"
@@ -422,11 +422,20 @@ namespace PromptMatrixStudio.ViewModels
 
         private GamePackage BuildPackage(int version, IEnumerable<InteractionType> interactions, List<PackageScene> scenes, string scope = "partial")
         {
+            bool include = version == GamePackageStorage.PersonalityVersion;
+            foreach (var character in owner.Characters)
+            {
+                if (character.PersonalityError != null)
+                    throw new InvalidDataException(character.Id + " " + character.PersonalityError);
+                if (!include && !OmitPersonality && character.HasPersonality)
+                    throw new InvalidDataException("個性を含めて版5で出力するか、旧形式に個性を含めないことを確認してください。");
+            }
             return new GamePackage
             {
+                PersonalityVersion = include ? PersonalityContract.Version : 0,
                 SchemaVersion = version, DefaultLanguage = "ja",
                 RuleVersion = version == 2 ? 1 :
-                    version == GamePackageStorage.IndependentTextVersion ? (UseRuleVersion3 ? 3 : UseRuleVersion2 ? 2 : 0) : 0,
+                    GamePackageStorage.IsIndependent(version) ? (UseRuleVersion3 ? 3 : UseRuleVersion2 ? 2 : 0) : 0,
                 Scope = new PackageScope { Mode = scope, Cells = scenes.Select(scene => new PackageCell
                 {
                     CharacterId = scene.CharacterId, InteractionId = scene.InteractionId,
@@ -437,6 +446,9 @@ namespace PromptMatrixStudio.ViewModels
                 Characters = owner.Characters.Select(c => new PackageCharacter
                 {
                     Id = c.Id, Name = c.Name, CharacterType = c.CharacterType,
+                    PersonalityId = include && c.CharacterType == Character.EmployeeType ? c.PersonalityId : null,
+                    ReactionStyleId = include && c.CharacterType == Character.EmployeeType ? c.ReactionStyleId : null,
+                    SkillId = include && c.CharacterType == Character.EmployeeType ? c.SkillId : null,
                     FeatureIds = c.FeatureIds?.ToList(), PreferredFeatureIds = c.PreferredFeatureIds?.ToList()
                 }).ToList(),
                 Interactions = interactions.Select(interaction => new PackageInteraction

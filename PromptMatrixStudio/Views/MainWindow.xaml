@@ -171,6 +171,35 @@
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
                                 </StackPanel>
+                                <StackPanel DataContext="{Binding SelectedCharacter}" Margin="0,8,0,16">
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding CharacterType}" Value="employee">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+                                    <TextBlock Text="個性" FontSize="16"/>
+                                    <TextBlock Text="性格"/>
+                                    <ComboBox x:Name="PersonalityPicker" ItemsSource="{Binding Personalities}" SelectedValuePath="Key" DisplayMemberPath="Value"
+                                              SelectedValue="{Binding PersonalityId, Mode=TwoWay}" AutomationProperties.Name="性格" Margin="0,4,0,8"/>
+                                    <TextBlock Text="{Binding Recommendation}"/>
+                                    <Button x:Name="ApplyPersonality" Content="おすすめを適用" Command="{Binding ApplyRecommendation}" HorizontalAlignment="Left" Margin="0,4,0,8"/>
+                                    <TextBlock Text="反応傾向"/>
+                                    <ComboBox ItemsSource="{Binding Styles}" SelectedValuePath="Key" DisplayMemberPath="Value"
+                                              SelectedValue="{Binding ReactionStyleId, Mode=TwoWay}" AutomationProperties.Name="反応傾向" Margin="0,4,0,8"/>
+                                    <TextBlock Text="固有能力"/>
+                                    <ComboBox ItemsSource="{Binding Skills}" SelectedValuePath="Key" DisplayMemberPath="Value"
+                                              SelectedValue="{Binding SkillId, Mode=TwoWay}" AutomationProperties.Name="固有能力" Margin="0,4,0,8"/>
+                                    <TextBlock Text="{Binding SkillDetail}" TextWrapping="Wrap"/>
+                                    <TextBlock Text="性格の補足（文章生成のみ）" Margin="0,8,0,0"/>
+                                    <TextBox Text="{Binding PersonalityNote, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" MinHeight="48" TextWrapping="Wrap" AutomationProperties.Name="性格の補足"/>
+                                    <TextBlock Text="{Binding PersonalityStatus}" TextWrapping="Wrap"/>
+                                    <Button Content="個性を保存値に戻す" Command="{Binding RestorePersonality}" HorizontalAlignment="Left" Margin="0,4"/>
+                                </StackPanel>
                                 <TextBlock Text="キャラクタープロンプト" FontSize="16" Margin="0,0,0,8"/>
                                 <TextBlock Text="共通"/>
                                 <TextBox Text="{Binding SelectedCharacter.Prompt, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" Margin="0,4,0,16" AutomationProperties.Name="キャラクタープロンプト 共通"/>
@@ -794,15 +823,17 @@
                         </WrapPanel>
                         <TextBlock Text="{Binding DataExport.Message}" TextWrapping="Wrap" Margin="0,12,0,0"/>
                         <TextBlock Text="全セル・全件出力の形式" FontSize="20" Margin="0,22,0,8"/>
-                        <CheckBox x:Name="IndependentTextExport" Content="版4で出力する（相手別のセリフ・発言前の描写・発言後の描写を独立して収録）"
+                        <CheckBox x:Name="IndependentTextExport" Content="独立文章で出力する（版4／5・相手別のセリフ・発言前の描写・発言後の描写を独立して収録）"
                                   IsChecked="{Binding DataExport.UseIndependentText, Mode=TwoWay}"/>
-                        <TextBlock Text="オフは従来の版3です。版4は画像と従業員のセリフが必須です。任意の文章は採用分のみ収録します。" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                        <TextBlock Text="オフは従来の版3です。版4／5は画像と従業員のセリフが必須です。任意の文章は採用分のみ収録します。" TextWrapping="Wrap" Margin="0,6,0,0"/>
                         <CheckBox x:Name="RuleVersion2Export" Margin="0,8,0,0" Content="通常交流ルール版2を指定する（版4の全セル・全件出力のみ）"
                                   IsEnabled="{Binding DataExport.UseIndependentText}" IsChecked="{Binding DataExport.UseRuleVersion2, Mode=TwoWay}"/>
                         <CheckBox x:Name="RuleVersion3Export" Margin="0,8,0,0" Content="通常交流ルール版3を指定する（10手・体力17・交流切り替え／WPF単独交流）"
                                   IsEnabled="{Binding DataExport.UseIndependentText}" IsChecked="{Binding DataExport.UseRuleVersion3, Mode=TwoWay}"/>
+                        <CheckBox x:Name="PersonalityExport" Content="個性を含めて版5で出力（独立文章・ルール版3）" IsEnabled="{Binding DataExport.UseRuleVersion3}" IsChecked="{Binding DataExport.IncludePersonality, Mode=TwoWay}"/>
+                        <CheckBox Content="旧形式に個性を含めず出力することを確認" IsChecked="{Binding DataExport.OmitPersonality, Mode=TwoWay}"/>
                         <TextBlock Text="版4でどちらもオフならルール版1です。ルール版3で交流を切り替えるには複数の交流を全件出力してください。" TextWrapping="Wrap"/>
-                        <Expander x:Name="SwitchEditor" Header="交流の切り替え素材（版4・ルール版3用）" Margin="0,12">
+                        <Expander x:Name="SwitchEditor" Header="交流の切り替え素材（版4／5・ルール版3用）" Margin="0,12">
                             <Border Background="#FFF9EC" BorderBrush="#B48A39" BorderThickness="1" Padding="12">
                                 <StackPanel>
                                     <UniformGrid Columns="3">
@@ -1287,7 +1318,7 @@
                         <DockPanel>
                             <Button DockPanel.Dock="Right" Content="参照…" Command="{Binding ChoosePackage}" Padding="12,6" Margin="8,0,0,0"/>
                             <Button DockPanel.Dock="Right" Content="読込" Command="{Binding LoadPackage}" Padding="12,6" Margin="8,0,0,0"/>
-                            <TextBox Text="{Binding ManifestPath, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="版3・版4パッケージのmanifest.json"/>
+                            <TextBox Text="{Binding ManifestPath, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="版3～5パッケージのmanifest.json"/>
                         </DockPanel>
                         <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Margin="0,8,0,12"/>
                         <Grid IsEnabled="{Binding HasPackage}" Margin="0,0,0,16">

@@ -2,7 +2,7 @@ using PromptMatrixStudio.Common;
 
 namespace PromptMatrixStudio.Models
 {
-    public class Character : ObservableObject
+    public partial class Character : ObservableObject
     {
         public System.Collections.ObjectModel.ObservableCollection<string> FeatureIds { get; set; } =
             new System.Collections.ObjectModel.ObservableCollection<string>();

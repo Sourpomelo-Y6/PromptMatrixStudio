@@ -1,4 +1,5 @@
 using PromptMatrixStudio.Common;
+using PromptMatrixGame.Rules;
 using PromptMatrixStudio.Models;
 using System;
 using System.Collections.Generic;
@@ -15,6 +16,8 @@ namespace PromptMatrixStudio.Services
     {
         public const int FullInteractionVersion = 3;
         public const int IndependentTextVersion = 4;
+        public const int PersonalityVersion = PersonalityContract.Schema;
+        public static bool IsIndependent(int? version) => version == IndependentTextVersion || version == PersonalityVersion;
         public const string FullInteractionScope = "interaction";
         public const string AllInteractionsScope = "all";
 
@@ -28,7 +31,7 @@ namespace PromptMatrixStudio.Services
                 throw new InvalidDataException("パッケージの形式が不正です。");
             var versions = new HashSet<string>();
             foreach (var field in document.RootElement.EnumerateObject())
-                if ((field.Name == "schema_version" || field.Name == "rule_version" || field.Name == "switch_outs") && !versions.Add(field.Name))
+                if ((field.Name == "personality_version" || field.Name == "schema_version" || field.Name == "rule_version" || field.Name == "switch_outs") && !versions.Add(field.Name))
                     throw new InvalidDataException(field.Name + " が重複しています。");
             if (document.RootElement.TryGetProperty("switch_outs", out var switches) && switches.ValueKind != JsonValueKind.Array)
                 throw new InvalidDataException("区切り素材には配列が必要です。");
@@ -87,10 +90,13 @@ namespace PromptMatrixStudio.Services
 
         public static void Validate(GamePackage package)
         {
-            if (package == null || package.SchemaVersion is not (1 or 2 or FullInteractionVersion or IndependentTextVersion)
+            if (package == null || package.SchemaVersion is not (1 or 2 or FullInteractionVersion or IndependentTextVersion or PersonalityVersion)
                 || package.DefaultLanguage != "ja")
                 throw new InvalidDataException("未対応の版または言語です。");
-            var independent = package.SchemaVersion == IndependentTextVersion;
+            var independent = IsIndependent(package.SchemaVersion);
+            bool personality = package.SchemaVersion == PersonalityVersion;
+            if (package.PersonalityVersion != (personality ? PersonalityContract.Version : 0))
+                throw new InvalidDataException("個性の版 personality_version が不正です。");
             var complete = package.SchemaVersion == FullInteractionVersion || independent;
             if ((package.SchemaVersion == 2 || complete) && !NormalPlayPackage.Supports(package))
                 throw new InvalidDataException($"未対応の通常交流ルール版です。版{package.SchemaVersion} / rule_version={package.RuleVersion}");
@@ -113,6 +119,9 @@ namespace PromptMatrixStudio.Services
             foreach (var feature in package.Features) CheckName(feature.Name, "特徴名");
             foreach (var character in package.Characters)
             {
+                var error = PersonalityContract.Error(personality && character.CharacterType == Character.EmployeeType,
+                    character.PersonalityId, character.ReactionStyleId, character.SkillId);
+                if (error != null) throw new InvalidDataException(character.Id + " " + error);
                 CheckName(character.Name, "キャラクター名");
                 if (!Character.IsValidType(character.CharacterType)) throw new InvalidDataException("キャラクターの種類が不正です。");
                 CheckReferences(character.FeatureIds, package.Features.Select(f => f.Id), "特徴");
@@ -159,7 +168,7 @@ namespace PromptMatrixStudio.Services
             if (complete) ValidateCompleteScope(package, all);
             if (independent) ValidateIndependentText(package);
             if (package.SwitchOuts == null) return;
-            if (!independent || package.RuleVersion != 3) throw new InvalidDataException("区切り素材は版4・ルール版3専用です。");
+            if (!independent || package.RuleVersion != 3) throw new InvalidDataException("区切り素材は版4／5・ルール版3専用です。");
             var seenSwitches = new HashSet<(string, string)>();
             foreach (var item in package.SwitchOuts)
             {
@@ -177,7 +186,7 @@ namespace PromptMatrixStudio.Services
         private static void ValidateIndependentText(GamePackage package)
         {
             if (package.PartnerDialogues == null || package.Narrations == null)
-                throw new InvalidDataException("版4の相手のセリフ・語り一覧がありません。");
+                throw new InvalidDataException("版4／5の相手のセリフ・語り一覧がありません。");
             foreach (var person in package.Characters)
             {
                 if (person.CharacterType == Character.EmployeeType ? person.PartnerRole != null
@@ -229,13 +238,13 @@ namespace PromptMatrixStudio.Services
         {
             CheckUnique(scene.Variants, v => v?.Id, "採用候補");
             if (scene.Variants.Count != 1 && (version == 1 || scene.Variants.Count != 3))
-                throw new InvalidDataException("採用した画像・文章が必要です。版2～4では1案または3案を収録できます。");
-            if (version == IndependentTextVersion)
+                throw new InvalidDataException("採用した画像・文章が必要です。版2～5では1案または3案を収録できます。");
+            if (IsIndependent(version))
             {
                 ValidateLines(scene.Variants.Select(v => v.Dialogue).ToList(), "従業員のセリフ");
                 if (scene.Variants.Any(v => string.IsNullOrWhiteSpace(v.Image) || v.Image != scene.Variants[0].Image
                     || v.Narration != null || v.PreDialogueNarration != null || v.CustomerDialogue != null || v.PlayerDialogue != null))
-                    throw new InvalidDataException("版4の採用画像が不一致、または旧形式の文章が含まれています。");
+                    throw new InvalidDataException("版4／5の採用画像が不一致、または旧形式の文章が含まれています。");
                 return;
             }
             foreach (var variant in scene.Variants)
@@ -290,15 +299,15 @@ namespace PromptMatrixStudio.Services
 
         public static string ExportInteraction(string parentDirectory, GamePackage package, IReadOnlyList<byte[]> images)
         {
-            if (package?.SchemaVersion is not (FullInteractionVersion or IndependentTextVersion) || package.Scope?.Mode != FullInteractionScope)
-                throw new InvalidDataException("交流全セルの出力には版3または版4が必要です。");
+            if (package?.SchemaVersion is not (FullInteractionVersion or IndependentTextVersion or PersonalityVersion) || package.Scope?.Mode != FullInteractionScope)
+                throw new InvalidDataException("交流全セルの出力には版3～5が必要です。");
             return Publish(parentDirectory, package, images);
         }
 
         internal static string ExportComplete(string parentDirectory, GamePackage package, Action<int, string> writeImage)
         {
-            if (package?.SchemaVersion is not (FullInteractionVersion or IndependentTextVersion))
-                throw new InvalidDataException("全セルの出力には版3または版4が必要です。");
+            if (package?.SchemaVersion is not (FullInteractionVersion or IndependentTextVersion or PersonalityVersion))
+                throw new InvalidDataException("全セルの出力には版3～5が必要です。");
             return Publish(parentDirectory, package, writeImage);
         }
 
@@ -317,6 +326,7 @@ namespace PromptMatrixStudio.Services
             var prefix = package.SchemaVersion switch
             {
                 1 => "cell-",
+                PersonalityVersion => package.Scope.Mode == AllInteractionsScope ? "all-v5-" : "interaction-v5-",
                 IndependentTextVersion => package.Scope.Mode == AllInteractionsScope ? "all-v4-" : "interaction-v4-",
                 FullInteractionVersion => package.Scope.Mode == AllInteractionsScope ? "all-" : "interaction-",
                 _ => "normal-play-"

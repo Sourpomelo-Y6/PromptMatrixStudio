@@ -100,7 +100,7 @@ namespace PromptMatrixStudio.Services
                     var dialogue = variant.Dialogue?.GetValueOrDefault("ja");
                     var narration = variant.Narration?.GetValueOrDefault("ja");
                     var asset = new NormalPlayAsset(variant.Id, path, dialogue, narration,
-                        allowMissingNarration: package.SchemaVersion == GamePackageStorage.IndependentTextVersion,
+                        allowMissingNarration: GamePackageStorage.IsIndependent(package.SchemaVersion),
                         variant.CustomerDialogue?.GetValueOrDefault("ja") ?? variant.PlayerDialogue?.GetValueOrDefault("ja"),
                         variant.PreDialogueNarration?.GetValueOrDefault("ja"));
                     receiveAsset?.Invoke(image, variant);
