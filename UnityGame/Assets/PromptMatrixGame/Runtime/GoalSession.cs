@@ -82,7 +82,22 @@ namespace PromptMatrixGame.Rules
         }
     }
 
-    internal sealed class GoalSession
+    internal interface IGoalProgress
+    {
+        int Day { get; }
+        GoalPeriod Current { get; }
+        GoalPeriod Previous { get; }
+        int NewGuests(bool previous = false);
+        IReadOnlyList<GoalAttempt> Finished { get; }
+        IReadOnlyDictionary<Badge, int> Unlocked { get; }
+        Badge? Title { get; }
+        IReadOnlyList<Badge> LastAwards { get; }
+        IReadOnlyList<GoalAttempt> LastResults { get; }
+        (GoalAttempt Best, int Wins) Record(GoalKind kind, int duration, int seats);
+        GoalAttempt Active(int duration);
+    }
+
+    internal sealed class GoalSession : IGoalProgress
     {
         private readonly DailyLedger ledger;
         private readonly GoalHistory history;
@@ -91,6 +106,7 @@ namespace PromptMatrixGame.Rules
         private readonly Dictionary<(int, GoalKind, int, int), (GoalAttempt Best, int Wins)> records =
             new Dictionary<(int, GoalKind, int, int), (GoalAttempt, int)>();
         private long lastId;
+        internal long NextId => checked(lastId + 1);
 
         internal GoalSession(DailyLedger ledger, int rosterSize)
         {

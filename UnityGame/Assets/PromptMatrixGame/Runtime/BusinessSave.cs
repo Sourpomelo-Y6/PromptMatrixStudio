@@ -28,7 +28,22 @@ namespace PromptMatrixGame.Rules
         private const int TrainingRule = 8;
         private const int CustomerRule = 9;
         private const int CampaignRule = 10;
-        public bool UsesCampaigns => RuleVersion == CampaignRule;
+        private const int GoalRule = 11;
+        public bool UsesGoals => RuleVersion == GoalRule;
+        public bool UsesCampaigns => RuleVersion == CampaignRule || UsesGoals;
+
+        // Earlier standalone rule fixtures omit the goal module. Fail closed for format 11.
+        partial void InitializeGoals(ref bool ready);
+        partial void WriteGoalActions(BinaryWriter writer);
+        partial void ReadGoalActions(BinaryReader reader, int lastMorning);
+        partial void ReplayGoalMorning();
+        private void InitializeGoalModule()
+        {
+            if (!UsesGoals) return;
+            bool ready = false;
+            InitializeGoals(ref ready);
+            Require(ready);
+        }
 
         // Keep the natural forecast inputs from the first selection, even after a manual
         // shift, purchase or hiring edit. Never persist mutable UI state or RNG state.
@@ -213,11 +228,12 @@ namespace PromptMatrixGame.Rules
             IEnumerable<string> arrivalRoster = null, uint? newArrivalSeed = null,
             IEnumerable<string> initialEmployees = null, bool newEquipment = false, bool newPolicies = false,
             bool newTraining = false, IReadOnlyDictionary<string, StaffTalent> talents = null,
-            Func<ICustomerDay> customerFactory = null, bool newCampaigns = false)
+            Func<ICustomerDay> customerFactory = null, bool newCampaigns = false, bool newGoals = false)
         {
             if (id == Guid.Empty) throw new ArgumentException(nameof(id));
             if (create && customerFactory != null && !newTraining) throw new ArgumentException(nameof(customerFactory));
             if (newCampaigns && (!create || customerFactory == null)) throw new ArgumentException(nameof(newCampaigns));
+            if (newGoals && !newCampaigns) throw new ArgumentException(nameof(newGoals));
             this.customerFactory = customerFactory;
             Id = id;
             roster = arrivalRoster?.ToArray();
@@ -242,11 +258,12 @@ namespace PromptMatrixGame.Rules
                 arrivalSeed = newArrivalSeed.GetValueOrDefault();
                 if (initialEmployees != null)
                 {
-                    RuleVersion = newCampaigns ? CampaignRule : customerFactory != null ? CustomerRule : newTraining ? TrainingRule : newPolicies ? PolicyRule : newEquipment ? EquipmentRule : StaffingRule;
+                    RuleVersion = newGoals ? GoalRule : newCampaigns ? CampaignRule : customerFactory != null ? CustomerRule : newTraining ? TrainingRule : newPolicies ? PolicyRule : newEquipment ? EquipmentRule : StaffingRule;
                     eligible = factory(2, 4, 2).PlayableEmployees();
                     starters = initialEmployees.OrderBy(id => id, StringComparer.Ordinal).ToArray();
                     book = new DailyLedger(eligible, starters, equipmentEnabled: UsesEquipment,
                         trainingEnabled: UsesTraining, talents: talents, customers: InitialCustomers());
+                    InitializeGoalModule();
                 }
                 Save(BusinessPhase.Preparing);
             }
@@ -692,6 +709,7 @@ namespace PromptMatrixGame.Rules
                     {
                         WriteRoster(w);
                         w.Write(checked(draftWrites + (editing ? 1 : 0)));
+                        if (UsesGoals) WriteGoalActions(w);
                     }
                 }
             }
@@ -788,7 +806,7 @@ namespace PromptMatrixGame.Rules
         {
             using var r = new BinaryReader(new MemoryStream(bytes));
             int version = r.ReadInt32();
-            Require(version >= 1 && version <= CampaignRule && r.ReadString() == file.Fingerprint &&
+            Require(version >= 1 && version <= GoalRule && r.ReadString() == file.Fingerprint &&
                 new Guid(r.ReadBytes(16)) == Id);
             Generation = r.ReadInt64();
             Phase = (BusinessPhase)r.ReadByte();
@@ -817,6 +835,8 @@ namespace PromptMatrixGame.Rules
                         draftWrites = r.ReadInt64();
                         Require(draftWrites >= 0 && draftWrites < Generation);
                         expected = checked(expected + draftWrites);
+                        InitializeGoalModule();
+                        if (UsesGoals) ReadGoalActions(r, Phase == BusinessPhase.Preparing ? checked(days + 1) : days);
                     }
                 }
                 if (purchase > 0) PurchaseDay = purchase;
@@ -828,6 +848,7 @@ namespace PromptMatrixGame.Rules
             }
             for (int i = 0; i < days; i++)
             {
+                if (UsesGoals) ReplayGoalMorning();
                 Require(r.ReadInt32() == book.NextDay);
                 var waiting = Waiting(PurchaseDay == book.NextDay);
                 var buy = UsesEquipment ? (Equipment)r.ReadByte() : waiting;
@@ -870,6 +891,7 @@ namespace PromptMatrixGame.Rules
                     active = payload;
                 }
             }
+            if (UsesGoals && Phase == BusinessPhase.Preparing) ReplayGoalMorning();
             if (UsesProgression && Phase == BusinessPhase.Preparing) RestoreMorning(r);
             if (UsesStaffing && Phase == BusinessPhase.Preparing)
             {

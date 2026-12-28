@@ -53,6 +53,7 @@ namespace PromptMatrixGame
             verifyEquipmentOnly=stage.StartsWith("h13-",StringComparison.Ordinal);
             verifyPolicyOnly=stage.StartsWith("h14-",StringComparison.Ordinal);
             verifyTrainingOnly=stage.StartsWith("h15-",StringComparison.Ordinal) || stage.StartsWith("f15-",StringComparison.Ordinal);
+            verifyCampaignsOnly=stage.StartsWith("f17-",StringComparison.Ordinal) || stage.StartsWith("h17-",StringComparison.Ordinal);
             verifyCustomersOnly=stage=="h17-legacy" || stage.StartsWith("f16-",StringComparison.Ordinal) || stage.StartsWith("h16-",StringComparison.Ordinal);
             if(stage=="h17-legacy" || stage=="h17-seasons")
             {

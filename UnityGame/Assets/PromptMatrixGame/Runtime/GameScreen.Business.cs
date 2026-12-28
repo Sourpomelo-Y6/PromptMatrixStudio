@@ -12,7 +12,7 @@ namespace PromptMatrixGame
         private int chosenDay, slotOffset;
         private FloorPage historySource, receiptSource;
         private string testBusinessRoot;
-        private bool verifyEquipmentOnly, verifyPolicyOnly, verifyTrainingOnly, verifyCustomersOnly;
+        private bool verifyEquipmentOnly, verifyPolicyOnly, verifyTrainingOnly, verifyCustomersOnly, verifyCampaignsOnly;
 
         // Unity has no reference to the WPF assembly. Use the same Debug data directory.
         private static class StudioStorage
@@ -38,6 +38,7 @@ namespace PromptMatrixGame
                 standalone.Guests.Select(g => g.character_id), arrivalSeed, create && !verifyLegacyBusiness && !verifyPlanOnly ? founding : null,
                 newEquipment: equipment, newPolicies: equipment && !verifyEquipmentOnly,
                 newTraining: training, newCampaigns: training && !verifyTrainingOnly && !verifyCustomersOnly,
+                newGoals: training && !verifyTrainingOnly && !verifyCustomersOnly && !verifyCampaignsOnly,
                 customerFactory: !create || (training && !verifyTrainingOnly) ? new Func<ICustomerDay>(Customers) : null);
             business = saved;
             selected = null;
